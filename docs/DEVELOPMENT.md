@@ -30,10 +30,12 @@ each time something changes.
 
 ### Current state
 
-- **Step 3 is merged (PR #11). The second real run failed:** the drone hit an obstacle and
-  tipped over (details in [Step 3: Status](#step-3-survey)). A fix is in review (pull request
-  open): the pilot holds, then lands, when PX4 stops following the SLAM pose; slower flight;
-  explore_lite picks a new goal less often; the survey ends even when "landed" never comes.
+- **Step 3 is merged (PR #11), with the safety fix (PR #12).** The third real run: no crash,
+  the pilot held and then landed safely, the recording closed (26 pictures). But the survey
+  stopped at 20 %: NavFn failed again and again, the drone stood still, Nav2's spin recovery
+  turned it, PX4's and the SLAM heading went 27 deg apart, and the pilot landed. A fix is in
+  review (pull request open): the Smac 2D planner instead of NavFn, a slower spin, and both
+  poses in the "differ" warning.
 - `./run ci static tests`: lint and 80 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
@@ -127,6 +129,9 @@ Newest first:
 - 2026-12-06: `./run setup` stops when `.venv` exists but was not made by setup, and names the
   fix. `./run doctor` says when the rclpy, numpy and cv2 problems come from a wrong `.venv`,
   and checks the repo files with the system's Python, so an active venv cannot fail them.
+- 2026-12-06: step-3 fix 2: Smac 2D planner instead of NavFn (new package nav2_smac_planner:
+  `./run setup` installs it); spin recovery at most 0.4 rad/s; slam_to_px4 logs both poses
+  when they differ.
 - 2026-12-06: step-3 fix after the crash: the pilot flies Nav2's commands only while PX4 follows
   the SLAM pose (else it holds; after 10 s it lands); Nav2's speed limits lowered (vx 0.5, vy 0.3,
   wz 0.6); explore_lite planner_frequency 0.15; the survey ends 90 s after "land" even if PX4
@@ -154,12 +159,13 @@ Newest first:
 | A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
 | Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
+| NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
 ### Next step
 
-1. You merge the step-3 fix pull request and run it again (the commands are in
-   [Step 3: Test](#step-3-survey)).
+1. You merge the step-3 fix pull request, run `./run setup` (it installs nav2_smac_planner),
+   and run it again (the commands are in [Step 3: Test](#step-3-survey)).
 2. You send the result (screenshots, `./run logs 80`, and the drone's log lines around the first
    "does not follow" warning, if one comes). Each broken link gets a fix.
 3. When the drone maps the warehouse by itself, step 3 is done: 3 of 6, 3 left.
@@ -562,6 +568,15 @@ Log:
   planner_frequency 0.15 (its sample's) instead of 0.5; the survey ends 90 s after "land" without
   "landed". 80 tests pass. Not proven: what made PX4 and SLAM disagree first. The next run's
   logs around the first "does not follow" warning should show it.
+- 2026-12-06: merged (PR #12). Third real run: no crash. The pilot held when PX4's heading went
+  27 deg from the SLAM heading (position 0.06 m apart), during Nav2's spin recovery, and landed
+  after 10 s; the survey saved the map and closed the recording (26 pictures, `ros2 bag info`
+  fine). Map at 20 % only: NavFn failed toward the goals for 3 minutes, so the drone stood near
+  (5, 0.2) and the recoveries spun it.
+- 2026-12-06: fix 2 (pull request): Smac 2D planner (nav2_smac_planner 1.5.3, released for
+  Lyrical: rosdistro lyrical/distribution.yaml); spin recovery 0.4 rad/s at most; the "differ"
+  warning names both poses. Not proven: that Smac 2D plans where NavFn failed; why PX4's
+  heading left the SLAM heading by 27 deg.
 
 ---
 

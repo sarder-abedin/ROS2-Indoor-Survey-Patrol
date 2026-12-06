@@ -31,7 +31,7 @@
   <exec_depend>nav2_bt_navigator</exec_depend>
   <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>nav2_mppi_controller</exec_depend>
-  <exec_depend>nav2_navfn_planner</exec_depend>
+  <exec_depend>nav2_smac_planner</exec_depend>
   <exec_depend>nav2_costmap_2d</exec_depend>
   <!-- step 3: the survey. explore_lite is built from source (survey.repos): rosdep skips it -->
   <exec_depend>explore_lite</exec_depend>

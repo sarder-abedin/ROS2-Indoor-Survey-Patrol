@@ -54,6 +54,7 @@ class SlamToPx4(Node):
         self.last_stamp = None
         self.sent = 0
         self.px4_seen = None
+        self.px4_pose = None           # PX4's last pose (x, y, yaw)
         self.said = None
         self.get_logger().info(f"waiting for the SLAM pose ({self.map_frame} -> "
                                f"{self.base_frame}) ...")
@@ -86,8 +87,8 @@ class SlamToPx4(Node):
         self.px4_seen = self.now()
         if self.slam is not None:
             p = msg.pose
-            self.agreement.update(self.now(), (p.position.x, p.position.y,
-                                               yaw_of(p.orientation)), self.slam)
+            self.px4_pose = (p.position.x, p.position.y, yaw_of(p.orientation))
+            self.agreement.update(self.now(), self.px4_pose, self.slam)
 
     def publish_agreement(self):
         t = self.now()
@@ -103,8 +104,17 @@ class SlamToPx4(Node):
             self.get_logger().warning(
                 f"PX4's position is {self.agreement.last_distance_m:.2f} m and "
                 f"{math.degrees(self.agreement.last_yaw_rad):.0f} deg from the SLAM pose: PX4 "
-                "does not use it (yet)")
+                "does not use it (yet). " + self.both())
         self.said = state
+
+    def both(self):
+        """Both poses, so a log shows which one moved."""
+        if self.px4_pose is None or self.slam is None:
+            return ""
+        px, py, pyaw = self.px4_pose
+        sx, sy, syaw = self.slam
+        return (f"PX4 ({px:.2f}, {py:.2f}) {math.degrees(pyaw):.0f} deg, "
+                f"SLAM ({sx:.2f}, {sy:.2f}) {math.degrees(syaw):.0f} deg")
 
     def report(self):
         if self.slam is None:

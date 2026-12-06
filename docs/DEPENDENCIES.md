@@ -42,7 +42,7 @@ Checked in `ros/rosdistro` (`lyrical/distribution.yaml`) on 2026-12-06:
 | mavros, mavros_msgs, mavros_extras | 2.17.0 | The link between ROS 2 and each PX4 (mavros_extras: `vision_pose`, step 2) |
 | ros_gz (ros_gz_bridge, ros_gz_sim) | 3.0.12 | Gazebo sensor topics into ROS 2 |
 | slam_toolbox | 2.10.0 | The drone's map and position (step 2) |
-| Nav2 (nav2_controller, nav2_planner, nav2_behaviors, nav2_bt_navigator, nav2_lifecycle_manager, nav2_mppi_controller, nav2_navfn_planner, nav2_costmap_2d) | 1.5.3 | The drone's flight (step 2); AMCL and Nav2 for the rover (step 5) |
+| Nav2 (nav2_controller, nav2_planner, nav2_behaviors, nav2_bt_navigator, nav2_lifecycle_manager, nav2_mppi_controller, nav2_smac_planner, nav2_costmap_2d) | 1.5.3 | The drone's flight (step 2); AMCL and Nav2 for the rover (step 5) |
 | pointcloud_to_laserscan | 2.1.1 | The 3D lidar as a level 2D slice for SLAM (step 2) |
 | robot_localization | 3.11.0 | The drone's odometry from PX4's velocity (step 2); the rover's (step 5) |
 | nav2_map_server | 1.5.3 | Saves the drone's map at the end of the survey (step 3) |
