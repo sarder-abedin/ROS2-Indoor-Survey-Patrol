@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 1: PX4 starts; Gazebo mixed two installs; fixed, run again next).
+Last updated: 2026-12-06 (step 1: Gazebo mix of two installs; first fix wrong; corrected; run again next).
 
 Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
 [What is real](#what-is-real), [Folders](#folders), then one section for each step.
@@ -33,8 +33,8 @@ each time something changes.
   **`./run doctor` is all green**. First `./run`: PX4 stopped at once ("cannot open
   etc/init.d-posix/rcS"), so Gazebo never started. Fixed (PR #5). Second `./run`: PX4 starts
   and sets its parameters, but Gazebo stops at once: the vendor's simulator ran with
-  `~/gz_ws`'s libraries. Fixed (see the table below); the next run shows if the world and both
-  robots come up.
+  `~/gz_ws`'s libraries. The first fix (PR #6) was wrong; the third run showed the same error.
+  Corrected (see the table below); the next run shows if the world and both robots come up.
 - Confirmed by the real test: Ubuntu 26.04, tmux, ROS 2 Lyrical, rosdep (every dependency of
   `src/` installed), explore_lite at the pinned commit, GeographicLib data, Gazebo Jetty 10.7.0
   (from `~/gz_ws`), PX4 v1.17.0 built with its Gazebo bridge and optical-flow plugin, OpenCV,
@@ -62,6 +62,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: `scripts/env.sh` takes ROS's vendor Gazebo folders out of `GZ_CONFIG_PATH` when
+  `~/gz_ws` is used, so `gz` sees only `~/gz_ws`'s simulator. Doctor checks that no other
+  Gazebo's `sim*.yaml` is on the path. (Replaces the PR #6 change, which did not work.)
 - 2026-12-06: `scripts/env.sh` moves `~/gz_ws`'s Gazebo config folder to the front of
   `GZ_CONFIG_PATH` each time, so `gz sim` starts `~/gz_ws`'s simulator, not the vendor's.
   `./run doctor` checks that `gz` and the simulator it starts are from the same Gazebo.
@@ -90,6 +93,7 @@ Newest first:
 | `./run stop` matching `survey_patrol/` | Too wide | It could match an editor with a file of the project open. | It matches `lib/survey_patrol/` (installed nodes only). |
 | Setup's ERR trap | Did not fire inside functions | Bash needs `set -E` for that. | `set -Eeo pipefail`. |
 | Commit the missing `external/PX4-Autopilot` folder | Ruled out | It would delete the PX4 submodule from the repo. | The empty folder is kept where PX4 is not checked out. |
+| Put `~/gz_ws`'s Gazebo config folder FIRST on `GZ_CONFIG_PATH` (PR #6) | Same error in the third run. | Wrong reasoning: of two configs with the same command and version, `gz` keeps the LAST one, not the first (gz-tools2 `src/gz.in`, `commands[key].update`; checked by running that code on two test folders). | With `~/gz_ws`, ROS's vendor Gazebo folders are removed from `GZ_CONFIG_PATH`. Doctor checks that no other `sim*.yaml` is on the path. |
 | `~/gz_ws`'s Gazebo config folder added to `GZ_CONFIG_PATH` only when missing | Gazebo stopped at start: "symbol lookup error ... gz-sim-main: undefined symbol ... gz::transport", then "Version mismatch". | `gz sim` runs the simulator named by the first `sim*.yaml` on `GZ_CONFIG_PATH`. The workspace overlay sources ROS again, which puts the vendor's folder first again. The vendor's `gz-sim-main` then loaded `~/gz_ws`'s libraries. Doctor did not see it: `gz sim --versions` worked. | `env.sh` moves `~/gz_ws`'s folder to the front every time. Doctor checks which simulator `gz sim` starts. A test shows the old fault and the fix. |
 | Start PX4 with `-w rootfs/N` (and `-s` for the drone) but no data folder | PX4 stopped: "cannot open etc/init.d-posix/rcS", return value 512. Gazebo never started. | PX4 fills in its data folder and working folder by itself only when none of `-s`, `-w` and the data folder is given. With `-w`, it looks for `etc/` in the empty working folder. | The data folder `build/px4_sitl_default/etc` is passed as the last argument; PX4 links `rootfs/N/etc` to it. The rover had the same fault, hidden because it starts second. |
 | A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
@@ -100,7 +104,7 @@ Newest first:
 
 1. Done: `.venv` made again, `./run doctor` all green.
 2. Done: first `./run`; PX4's start fixed (PR #5).
-3. Done: second `./run`; the Gazebo mix fixed.
+3. Done: second and third `./run`; the Gazebo mix found, the first fix wrong, corrected.
 4. Next: `./run stop`, `git pull`, `./run doctor`, `./run`, and check the drone's topics.
 5. If something fails: `./run logs` or the doctor output. The broken part is fixed first.
 6. When it passes: step 1 is marked done, and step 2 starts (drone flight without GPS).
@@ -255,6 +259,8 @@ Log:
   `scripts/sim.sh`; waiting parts now give up when the simulator has stopped.
 - 2026-12-06: second `./run`: PX4 starts; Gazebo stopped (the vendor's simulator with
   `~/gz_ws`'s libraries). Fixed in `scripts/env.sh`; doctor checks it.
+- 2026-12-06: third `./run`: the same Gazebo error. The PR #6 fix was wrong (`gz` keeps the last
+  config, not the first). Corrected: the vendor Gazebo folders are taken out of the path.
 
 ---
 

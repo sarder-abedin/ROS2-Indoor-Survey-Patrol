@@ -85,24 +85,32 @@ def test_explore_lite_is_pinned_to_a_commit():
     assert len(entry["version"]) == 40
 
 
-def test_env_sh_keeps_source_built_gazebo_first(sandbox, tmp_path):
-    """ROS's vendor Gazebo must not win after the overlay sources ROS again: the vendor's
-    simulator would run with ~/gz_ws's libraries and stop (found in the first real run)."""
+def test_env_sh_hides_vendor_gazebo_when_gz_ws_is_used(sandbox, tmp_path):
+    """With ~/gz_ws, ROS's vendor Gazebo folders must leave GZ_CONFIG_PATH: of two sim configs at
+    the same version, `gz` takes the LAST one (gz-tools2 src/gz.in), and the vendor's simulator
+    then runs with ~/gz_ws's libraries and stops (found in the first real runs)."""
+    env, _ = sandbox
+    vendor = "/opt/ros/lyrical/opt/gz_sim_vendor/share/gz"
+    other = "/opt/other/share/gz"
+    ros = tmp_path / "no_ros" / "setup.bash"
+    ros.parent.mkdir()
+    ros.write_text(f'export GZ_CONFIG_PATH="{vendor}:{other}"\n')
+    gz_ws = tmp_path / "gz_ws" / "install"
+    gz_ws.mkdir(parents=True)
+    (gz_ws / "setup.bash").write_text("")
+    overlay = tmp_path / "overlay_setup.bash"   # install/setup.bash sources ROS again
+    overlay.write_text(f'export GZ_CONFIG_PATH="{vendor}${{GZ_CONFIG_PATH:+:$GZ_CONFIG_PATH}}"\n')
+    env = dict(env, GZ_WS=str(tmp_path / "gz_ws"), SURVEY_OVERLAY_SETUP=str(overlay))
+    done = run(["bash", "-c", 'source scripts/env.sh; echo "$GZ_CONFIG_PATH"'], env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().split(":") == [str(gz_ws / "share" / "gz"), other]
+
+
+def test_env_sh_keeps_vendor_gazebo_without_gz_ws(sandbox, tmp_path):
     env, _ = sandbox
     vendor = "/opt/ros/lyrical/opt/gz_sim_vendor/share/gz"
     ros = tmp_path / "no_ros" / "setup.bash"
     ros.parent.mkdir()
-    prepend = f'export GZ_CONFIG_PATH="{vendor}${{GZ_CONFIG_PATH:+:$GZ_CONFIG_PATH}}"\n'
-    ros.write_text(prepend)
-    gz_ws = tmp_path / "gz_ws" / "install"
-    gz_ws.mkdir(parents=True)
-    (gz_ws / "setup.bash").write_text("")
-    overlay = tmp_path / "overlay_setup.bash"
-    overlay.write_text(prepend)          # what install/setup.bash does: ROS again, vendor first
-    env = dict(env, GZ_WS=str(tmp_path / "gz_ws"), SURVEY_OVERLAY_SETUP=str(overlay))
+    ros.write_text(f'export GZ_CONFIG_PATH="{vendor}"\n')
     done = run(["bash", "-c", 'source scripts/env.sh; echo "$GZ_CONFIG_PATH"'], env)
-    assert done.returncode == 0, done.stderr
-    parts = done.stdout.strip().split(":")
-    assert parts[0] == str(gz_ws / "share" / "gz")
-    assert parts.count(str(gz_ws / "share" / "gz")) == 1
-    assert vendor in parts
+    assert done.stdout.strip() == vendor

@@ -32,16 +32,23 @@ _gz_source() {
     [ -f "$_gz_ws" ] || return 0
     # shellcheck disable=SC1090
     source "$_gz_ws"
-    # `gz sim` runs the gz-sim-main named by the FIRST sim*.yaml on GZ_CONFIG_PATH. ROS's vendor
-    # packages put their own folder first, and sourcing ROS again (the workspace overlay does)
-    # puts it first again. Then the vendor's gz-sim-main runs with ~/gz_ws's libraries and stops:
-    # "symbol lookup error ... undefined symbol ... gz::transport" (found in the first real run).
-    # So ~/gz_ws's folder is MOVED to the front, not only added when it is missing.
-    local share="${_gz_ws%/setup.bash}/share/gz" rest
-    rest=":${GZ_CONFIG_PATH:-}:"
-    rest="${rest//:$share:/:}"
-    rest="${rest#:}"; rest="${rest%:}"
-    export GZ_CONFIG_PATH="$share${rest:+:$rest}"
+    # The `gz` tool reads every *.yaml on GZ_CONFIG_PATH. When two folders have the same command
+    # at the same version (ROS's vendor packages and ~/gz_ws both have sim 10.7.0), the LAST one
+    # wins (gz-tools2 src/gz.in: commands[key].update). The vendor's gz-sim-main then runs with
+    # ~/gz_ws's libraries and stops: "symbol lookup error ... undefined symbol ... gz::transport"
+    # (found in the first real runs). So with ~/gz_ws, ROS's vendor Gazebo folders are taken out
+    # of GZ_CONFIG_PATH: only ~/gz_ws's commands are seen. ROS sourced again re-adds them, so this
+    # runs again after the workspace overlay.
+    local share="${_gz_ws%/setup.bash}/share/gz" entry kept=""
+    local -a entries
+    IFS=: read -r -a entries <<<"${GZ_CONFIG_PATH:-}"
+    for entry in "${entries[@]}"; do
+        case "$entry" in
+            ""|"$share"|*/opt/gz_*_vendor/*) ;;
+            *) kept+="${kept:+:}$entry" ;;
+        esac
+    done
+    export GZ_CONFIG_PATH="$share${kept:+:$kept}"
 }
 _gz_source
 for _lib in "$HOME/ogre_next_install/lib" "$HOME/dart_install/lib"; do

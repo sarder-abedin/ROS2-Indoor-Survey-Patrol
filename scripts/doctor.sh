@@ -65,19 +65,24 @@ if [ -n "$gz_version" ] && [ "${gz_version%%.*}" = 10 ]; then
 else
     bad "Gazebo Jetty: 'gz sim --versions' says '${gz_version:-nothing}' ($gz_now)" "SETUP_STEPS=3 ./run setup"
 fi
-# `gz sim` runs the simulator named by the first sim*.yaml on GZ_CONFIG_PATH. It must belong to the
-# same Gazebo as the `gz` in use; a mix stops at start ("symbol lookup error ... gz::transport").
-sim_yaml=""
+# `gz` reads every sim*.yaml on GZ_CONFIG_PATH; of two at the same version the LAST wins. With
+# ~/gz_ws, a sim*.yaml of another Gazebo (ROS's vendor) would start that Gazebo's simulator with
+# ~/gz_ws's libraries ("symbol lookup error ... gz::transport"). env.sh takes those folders out.
+other_sim=""
 IFS=: read -r -a cfg_dirs <<<"${GZ_CONFIG_PATH:-}"
 for d in "${cfg_dirs[@]}"; do
-    f="$(compgen -G "$d/sim*.yaml" | head -n 1)"
-    if [ -n "$f" ]; then sim_yaml="$f"; break; fi
+    for f in "$d"/sim*.yaml; do
+        [ -e "$f" ] || continue
+        [[ "$f" == "$HOME/gz_ws/"* ]] || other_sim+=" $f"
+    done
 done
-if [[ "$gz_now" == "$HOME/gz_ws/"* ]] && [[ "$sim_yaml" != "$HOME/gz_ws/"* ]]; then
-    bad "'gz sim' would start ${sim_yaml:-no} simulator, not ~/gz_ws's (a mix of two Gazebos)" \
-        "git pull (scripts/env.sh puts ~/gz_ws first), then ./run doctor again"
-elif [ -n "$sim_yaml" ]; then
-    ok "'gz sim' starts the simulator of the same Gazebo ($sim_yaml)"
+if [[ "$gz_now" == "$HOME/gz_ws/"* ]]; then
+    if [ -n "$other_sim" ]; then
+        bad "'gz sim' could start another Gazebo's simulator:$other_sim (a mix of two Gazebos)" \
+            "git pull (scripts/env.sh takes ROS's vendor Gazebo out of GZ_CONFIG_PATH), then ./run doctor"
+    else
+        ok "'gz sim' sees only ~/gz_ws's simulator"
+    fi
 fi
 
 echo "PX4"
