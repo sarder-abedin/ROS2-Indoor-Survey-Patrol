@@ -1,0 +1,3 @@
+# Tools for developing and testing, installed by ./run setup into .venv beside requirements.txt.
+pytest==9.2.0
+flake8==7.5.0

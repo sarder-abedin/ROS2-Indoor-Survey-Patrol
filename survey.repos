@@ -1,0 +1,12 @@
+# ROS packages this project needs that are NOT released for ROS 2 Lyrical, built from source.
+# ./run setup imports them into src/vendor/ (git-ignored) with vcstool:  vcs import --input survey.repos src/vendor
+# Pinned to exact commits. Checked on 2026-12-06 in ros/rosdistro lyrical/distribution.yaml: no
+# m-explore / explore_lite entry.
+repositories:
+  # explore_lite (frontier exploration, step 3) from m-explore-ros2, branch main. BSD licence.
+  # Only explore/ and explore_lite_msgs/ are built: ./run setup puts a COLCON_IGNORE in map_merge/.
+  # Built on Lyrical: not yet confirmed (the first ./run setup will show); patched only if needed.
+  m-explore-ros2:
+    type: git
+    url: https://github.com/robo-friends/m-explore-ros2.git
+    version: 326cf8a0b487c34246bb8f3326afbcd69576dc60

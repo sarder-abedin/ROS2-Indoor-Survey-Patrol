@@ -1,0 +1,32 @@
+# The settings of ./run: one file. A top-level setting can be changed for one run on the command
+# line, in capitals:   ./run HEADLESS=1      (or HEADLESS=1 ./run)
+# The lists (fleet, faults) are changed here only. scripts/settings.py reads and checks this file.
+
+# true: no Gazebo window (the simulation still runs).
+headless: false
+
+# Gazebo's console detail for the simulator (0 = errors only ... 4 = everything).
+gz_verbose: 1
+
+# The robots and the dock each one starts on (docks: maps/warehouse_docks.yaml). The ids are fixed:
+# every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).
+fleet:
+  drone: {model: x500_survey, dock: D1}
+  rover: {model: r1_rover_survey, dock: D4}
+
+# THE FAULT TABLE (used from step 4 on). Gazebo has no heat, leak or gauge needle, so this table
+# decides what the screening "suspects" on an asset and what the rover's close-up then shows:
+#   class + at   the asset it is about: a detected asset of that class within 1.5 m of `at` (x, y)
+#   suspect      what the screening reports on it
+#   close_up     confirmed (the close-up shows the fault) or cleared (a false alarm)
+# Everything else (mapping, detection, positions, navigation, the visit order) is real processing.
+faults:
+  - {class: motor, at: [38.0, 27.0], suspect: hot spot on the housing, close_up: confirmed}
+  - {class: pump, at: [30.8, 21.4], suspect: oil under the seal, close_up: cleared}
+  - {class: gauge, at: [26.0, 6.15], suspect: needle in the red, close_up: confirmed}
+  - {class: panel, at: [39.7, 22.2], suspect: hot spot on the door, close_up: cleared}
+
+# Random seeds, so a run can be repeated (used from step 4 on).
+seeds:
+  dataset: 1           # where the training pictures are taken
+  training: 1          # YOLO's training

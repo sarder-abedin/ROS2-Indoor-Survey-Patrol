@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The one command of the project. README.md explains each; docs/DEPENDENCIES.md the setup.
+set -eo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+S="$HERE/scripts"
+usage() {
+    cat <<'TXT'
+usage: ./run [what]
+
+  ./run                 the whole survey patrol (= ./run survey-patrol): starts everything in
+                        tabs (sim, drone, rover, scenario); settings: scenario.yaml, changed for
+                        one run with NAME=value, e.g.  ./run HEADLESS=1
+  ./run stop            stops everything, checks nothing is left running
+  ./run logs [N]        the last N lines (default 30) of every part, to paste into a chat
+  ./run view            RViz on the running survey
+  ./run shell           a terminal with ROS 2 and the workspace loaded
+  ./run setup           installs everything, once (safe to repeat)
+  ./run doctor          checks the install and says what to fix
+  ./run ci [jobs]       the local test suite (--list shows the jobs)
+TXT
+}
+case "${1:-}" in
+    ""|survey-patrol) [ $# -gt 0 ] && shift; exec "$S/session.sh" "$@" ;;
+    [A-Z]*=*)   exec "$S/session.sh" "$@" ;;
+    stop)       exec "$S/stop.sh" ;;
+    logs)       shift; exec "$S/logs.sh" "$@" ;;
+    view)       exec "$S/view.sh" ;;
+    shell)      exec "$S/shell.sh" ;;
+    setup)      exec "$S/setup.sh" ;;
+    doctor)     exec "$S/doctor.sh" ;;
+    ci)         shift; exec "$S/ros.sh" python3 "$HERE/tools/ci_local.py" "$@" ;;
+    -h|--help|help) usage ;;
+    *) echo "unknown: $1" >&2; usage >&2; exit 2 ;;
+esac

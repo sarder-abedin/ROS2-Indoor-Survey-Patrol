@@ -1,0 +1,11 @@
+# Python-only libraries the project uses, installed by ./run setup into the venv .venv, which also
+# sees ROS's Python packages (python3 -m venv --system-site-packages). Exact versions.
+# Never here: numpy, opencv-python or anything else ROS's own Python packages (cv_bridge,
+# rosbag2_py) are built against: those come from apt. ./run setup pins numpy to the system's
+# version (constraints) and refuses if pip installed its own copy.
+#
+# Google OR-Tools: the rover's visit order (routing solver, step 6). Apache-2.0.
+# 9.15.6755 has Python 3.14 wheels (Ubuntu 26.04's Python); it needs numpy>=2.0.2, which the
+# system's numpy 2.3.5 (Ubuntu 26.04) meets, so pip leaves numpy alone.
+ortools==9.15.6755
+# The YOLO detector (ultralytics, AGPL-3.0) and PyTorch come in step 4: see docs/DEPENDENCIES.md.

@@ -1,0 +1,48 @@
+# The project's CI, in GitHub Actions' workflow format, but NOT under .github/workflows: GitHub
+# Actions is not used. ./run ci (tools/ci_local.py) reads this file and runs the same jobs on
+# this computer, one after the other. Steps that install things are skipped there (install once:
+# ./run setup, or requirements-ci.txt).
+name: CI
+
+on:
+  workflow_dispatch:
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  static:
+    name: Lint and smoke check
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get install -y --no-install-recommends shellcheck libxml2-utils
+      - run: pip install -r requirements-ci.txt
+      - name: flake8, shellcheck, bash -n, xmllint, YAML, generated files, settings
+        run: python tools/smoke.py
+
+  tests:
+    name: Unit tests (no ROS, no simulator)
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get install -y --no-install-recommends tmux
+      - run: pip install -r requirements-ci.txt
+      - run: python -m pytest -q tests
+
+  ros-build:
+    name: ROS 2 Lyrical build (colcon)
+    runs-on: ubuntu-26.04
+    container: ros:lyrical-ros-base
+    steps:
+      - uses: actions/checkout@v5
+      - run: rosdep install --from-paths src --ignore-src --rosdistro lyrical -y
+      - name: colcon build
+        run: |
+          source scripts/env.sh
+          python -m colcon build --base-paths src --event-handlers console_direct+
+      - name: The packages load
+        run: |
+          source install/setup.bash
+          ros2 pkg executables survey_patrol | grep -q readiness
+          ros2 launch survey_patrol_bringup vehicle_link.launch.py --show-args > /dev/null

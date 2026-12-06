@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Reads scenario.yaml (the settings of ./run), checks it, and answers the shell scripts.
+
+    settings.py env [NAME=value ...]   `export NAME=value` lines for the run's settings
+    settings.py ids                    the robots' ids, one per line
+    settings.py vehicle <id> <field>   one value of a robot (fields: see VEHICLE_FIELDS)
+    settings.py bridge <id>            the robot's ros_gz_bridge config (YAML) on stdout
+    settings.py check                  check everything; exit 1 with the reason
+
+A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
+capitals: as an argument (./run HEADLESS=1, checked: a typo is refused) or in the environment
+(HEADLESS=1 ./run). An argument wins over the environment, the environment over the file.
+
+Only the standard library and PyYAML (ROS installs it).
+"""
+
+import argparse
+import math
+import os
+import shlex
+import sys
+
+import yaml
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BRINGUP = os.path.join(REPO, "src", "survey_patrol_bringup")
+DEFAULT_FILE = os.path.join(REPO, "scenario.yaml")
+DOCKS_FILE = os.path.join(BRINGUP, "maps", "warehouse_docks.yaml")
+ASSETS_FILE = os.path.join(BRINGUP, "maps", "warehouse_assets.yaml")
+MODELS_DIR = os.path.join(BRINGUP, "models")
+WORLD = "warehouse"
+
+# The two robots. Fixed, so every topic and frame name is known in advance:
+# PX4 instance N listens for MAVROS on UDP 14540 + N and is MAVLink system 1 + N (PX4's rcS:
+# MAV_SYS_ID = px4_instance + 1). Get tgt_system wrong and PX4 ignores arming and mode
+# commands while the link looks healthy (learned in ROS2-Gazebo-Simulation).
+ROLES = {
+    "drone": {"instance": 1, "autostart": 4001},   # PX4 airframe 4001_gz_x500
+    "rover": {"instance": 2, "autostart": 4009},   # PX4 airframe 4009_gz_r1_rover
+}
+SCALARS = {"headless": bool, "gz_verbose": int}     # what NAME=value may change
+VEHICLE_FIELDS = ("type", "instance", "fcu_url", "tgt_system", "model", "gz_model", "autostart",
+                  "dock", "pose")
+FAULT_RADIUS_M = 1.5
+
+
+class SettingsError(ValueError):
+    """scenario.yaml (or a NAME=value) is wrong; the message says where and why."""
+
+
+def _bool(text):
+    value = str(text).strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off", ""):
+        return False
+    raise ValueError(f"{text!r} is not true/false (1/0)")
+
+
+def _read_yaml(path, what):
+    try:
+        with open(path) as handle:
+            return yaml.safe_load(handle)
+    except OSError as exc:
+        raise SettingsError(f"cannot read {what} {path}: {exc.strerror}") from None
+    except yaml.YAMLError as exc:
+        raise SettingsError(f"{path} is not valid YAML: {exc}") from None
+
+
+def load(path=None, overrides=(), environ=None):
+    """The checked settings: a dict. `overrides` are "NAME=value" texts (arguments)."""
+    path = path or DEFAULT_FILE
+    environ = os.environ if environ is None else environ
+    data = _read_yaml(path, "the settings file")
+    if not isinstance(data, dict):
+        raise SettingsError(f"{path} must be a mapping of settings.")
+    known = set(SCALARS) | {"fleet", "faults", "seeds"}
+    unknown = set(data) - known
+    if unknown:
+        raise SettingsError(f"{path}: unknown setting(s) {sorted(unknown)}; "
+                            f"known: {sorted(known)}.")
+    given = {}
+    for text in overrides:
+        name, sep, value = text.partition("=")
+        if not sep or name.lower() not in SCALARS or name != name.upper():
+            names = ", ".join(n.upper() for n in SCALARS)
+            raise SettingsError(f"{text!r}: not a setting. Settings that NAME=value can change: "
+                                f"{names}.")
+        given[name.lower()] = value
+    settings = {}
+    for name, kind in SCALARS.items():
+        if name not in data:
+            raise SettingsError(f"{path}: setting {name!r} is missing.")
+        raw, source = data[name], path
+        if name.upper() in environ:
+            raw, source = environ[name.upper()], f"the environment ({name.upper()})"
+        if name in given:
+            raw, source = given[name], f"the command line ({name.upper()})"
+        try:
+            settings[name] = _bool(raw) if kind is bool else int(raw)
+        except ValueError as exc:
+            raise SettingsError(f"{name} from {source}: {exc}") from None
+    settings["fleet"] = _fleet(data.get("fleet"), path)
+    settings["faults"] = _faults(data.get("faults") or [], path)
+    seeds = data.get("seeds") or {}
+    if not isinstance(seeds, dict) or not all(isinstance(v, int) for v in seeds.values()):
+        raise SettingsError(f"{path}: seeds must be a mapping of whole numbers.")
+    settings["seeds"] = seeds
+    return settings
+
+
+def docks():
+    """{dock id: (x, y, heading_deg)} from maps/warehouse_docks.yaml."""
+    data = _read_yaml(DOCKS_FILE, "the docks file")
+    return {d["id"]: (float(d["at"][0]), float(d["at"][1]), float(d.get("heading_deg", 0.0)))
+            for d in data["docks"]}
+
+
+def _fleet(fleet, path):
+    if not isinstance(fleet, dict) or set(fleet) != set(ROLES):
+        raise SettingsError(f"{path}: fleet must name exactly {sorted(ROLES)} "
+                            f"(got {sorted(fleet) if isinstance(fleet, dict) else fleet!r}).")
+    known_docks = docks()
+    out, used = {}, {}
+    for vid, entry in fleet.items():
+        if not isinstance(entry, dict) or set(entry) != {"model", "dock"}:
+            raise SettingsError(f"{path}: fleet.{vid} needs exactly model and dock.")
+        model, dock = str(entry["model"]), str(entry["dock"])
+        if not os.path.isfile(os.path.join(MODELS_DIR, model, "model.sdf")):
+            have = sorted(d for d in os.listdir(MODELS_DIR)
+                          if os.path.isfile(os.path.join(MODELS_DIR, d, "model.sdf")))
+            raise SettingsError(f"{path}: fleet.{vid}.model {model!r} is not in "
+                                f"src/survey_patrol_bringup/models (have: {', '.join(have)}).")
+        if dock not in known_docks:
+            raise SettingsError(f"{path}: fleet.{vid}.dock {dock!r} does not exist "
+                                f"(have: {', '.join(sorted(known_docks))}).")
+        if dock in used:
+            raise SettingsError(f"{path}: {used[dock]} and {vid} both start on dock {dock}.")
+        used[dock] = vid
+        out[vid] = Vehicle(vid, model, dock, known_docks[dock])
+    return out
+
+
+def _faults(faults, path):
+    if not isinstance(faults, list):
+        raise SettingsError(f"{path}: faults must be a list.")
+    truth = _read_yaml(ASSETS_FILE, "the assets file")
+    classes = truth["classes"]
+    out = []
+    for i, f in enumerate(faults):
+        where = f"{path}: faults[{i}]"
+        if not isinstance(f, dict) or set(f) != {"class", "at", "suspect", "close_up"}:
+            raise SettingsError(f"{where} needs exactly class, at, suspect and close_up.")
+        if f["class"] not in classes:
+            raise SettingsError(f"{where}: class {f['class']!r} is not one of {classes}.")
+        try:
+            x, y = (float(v) for v in f["at"])
+        except (TypeError, ValueError):
+            raise SettingsError(f"{where}: at must be [x, y] in metres.") from None
+        if f["close_up"] not in ("confirmed", "cleared"):
+            raise SettingsError(f"{where}: close_up must be confirmed or cleared.")
+        # A typo in `at` would make a fault that can never be found: check it names a real asset.
+        near = [a["id"] for a in truth["assets"] if a["class"] == f["class"]
+                and ((a["at"][0] - x) ** 2 + (a["at"][1] - y) ** 2) ** 0.5 <= FAULT_RADIUS_M]
+        if not near:
+            raise SettingsError(f"{where}: no {f['class']} within {FAULT_RADIUS_M} m of "
+                                f"({x:g}, {y:g}) in the warehouse.")
+        out.append({"class": f["class"], "at": [x, y], "suspect": str(f["suspect"]),
+                    "close_up": f["close_up"]})
+    return out
+
+
+class Vehicle:
+    """One robot with its derived values."""
+
+    def __init__(self, vid, model, dock, dock_pose):
+        self.id, self.model, self.dock = vid, model, dock
+        self.type = vid
+        self.instance = ROLES[vid]["instance"]
+        self.autostart = ROLES[vid]["autostart"]
+        self.x, self.y, self.heading_deg = dock_pose
+
+    @property
+    def fcu_url(self):
+        """MAVROS's connection: PX4 instance N sends to UDP port 14540 + N."""
+        return f"udp://:{14540 + self.instance}@"
+
+    @property
+    def tgt_system(self):
+        return 1 + self.instance
+
+    @property
+    def gz_model(self):
+        """The model's name in Gazebo (PX4 appends the instance number)."""
+        return f"{self.model}_{self.instance}"
+
+    @property
+    def pose(self):
+        """PX4_GZ_MODEL_POSE: x,y,z,roll,pitch,yaw (yaw in radians)."""
+        return f"{self.x:g},{self.y:g},0,0,0,{math.radians(self.heading_deg):g}"
+
+    def field(self, name):
+        if name not in VEHICLE_FIELDS:
+            raise SettingsError(f"unknown field {name!r}; have {', '.join(VEHICLE_FIELDS)}.")
+        return getattr(self, name)
+
+
+def bridge_yaml(vehicle):
+    """The robot's ros_gz_bridge config: config/bridge_<id>.yaml with {world} and {model}."""
+    path = os.path.join(BRINGUP, "config", f"bridge_{vehicle.id}.yaml")
+    entries = _read_yaml(path, "the bridge template")
+    if not isinstance(entries, list) or not entries:
+        raise SettingsError(f"{path} must be a non-empty list of bridge entries.")
+    out = []
+    for entry in entries:
+        entry = dict(entry)
+        entry["gz_topic_name"] = entry["gz_topic_name"].format(world=WORLD, model=vehicle.gz_model)
+        if not entry["ros_topic_name"].startswith(vehicle.id + "/"):
+            raise SettingsError(f"{path}: ros_topic_name {entry['ros_topic_name']!r} must start "
+                                f"with '{vehicle.id}/'.")
+        out.append(entry)
+    return yaml.safe_dump(out, sort_keys=False)
+
+
+def env_lines(settings):
+    """`export NAME=value` lines (true/false as 1/0) for the shell."""
+    lines = []
+    for name in SCALARS:
+        value = settings[name]
+        if isinstance(value, bool):
+            value = int(value)
+        lines.append(f"export {name.upper()}={shlex.quote(str(value))}")
+    return lines
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--file", default=os.environ.get("SCENARIO_FILE"))
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("env")
+    e.add_argument("overrides", nargs="*")
+    sub.add_parser("ids")
+    sub.add_parser("check")
+    v = sub.add_parser("vehicle")
+    v.add_argument("id")
+    v.add_argument("field")
+    b = sub.add_parser("bridge")
+    b.add_argument("id")
+    args = parser.parse_args(argv)
+    try:
+        settings = load(args.file, getattr(args, "overrides", ()))
+        fleet = settings["fleet"]
+        if args.cmd == "env":
+            print("\n".join(env_lines(settings)))
+        elif args.cmd == "ids":
+            print("\n".join(fleet))
+        elif args.cmd == "check":
+            robots = ", ".join(f"{v.id} ({v.model} on {v.dock})" for v in fleet.values())
+            print(f"settings ok: {robots}; {len(settings['faults'])} fault(s) in the table")
+        else:
+            if args.id not in fleet:
+                raise SettingsError(f"no robot {args.id!r} (have: {', '.join(fleet)}).")
+            if args.cmd == "vehicle":
+                print(fleet[args.id].field(args.field))
+            else:
+                sys.stdout.write(bridge_yaml(fleet[args.id]))
+    except SettingsError as exc:
+        print(f"scenario.yaml: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ROS 2 discovery on this computer only, for up to 100 ROS 2 processes. scripts/env.sh sets
+FASTDDS_DEFAULT_PROFILES_FILE to this file and ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT (so ROS
+leaves Fast DDS to this file), in every tab, ./run shell, ./run ci and the tools alike.
+
+Copied from ROS2-Gazebo-Simulation (config/fastdds_localhost.xml). It is what
+ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST sets up in rmw_fastrtps (no multicast, 127.0.0.1 as the
+initial peer), with two changes learned in real runs there:
+* room for 100 processes: LOCALHOST looks for at most 32 (maxInitialPeersRange 32, fixed in the
+  code), and a run has about 40. Processes started after the first 32 never found each other
+  (Nav2 never got the rover's transforms, the rover did not move).
+* UDP only, no shared memory: shared memory works through lock files in /dev/shm, and a process
+  killed hard leaves them locked. Messages were then lost without a word ("[RTPS_TRANSPORT_SHM
+  Error] Failed init_port ... open_and_lock_file failed"). UDP on this computer leaves nothing behind.
+-->
+<dds xmlns="http://www.eprosima.com">
+  <profiles>
+    <transport_descriptors>
+      <transport_descriptor>
+        <transport_id>udp_localhost</transport_id>
+        <type>UDPv4</type>
+        <maxInitialPeersRange>100</maxInitialPeersRange>
+      </transport_descriptor>
+    </transport_descriptors>
+    <participant profile_name="ros2_localhost" is_default_profile="true">
+      <rtps>
+        <userTransports>
+          <transport_id>udp_localhost</transport_id>
+        </userTransports>
+        <useBuiltinTransports>false</useBuiltinTransports>
+        <builtin>
+          <!-- a unicast locator only: no multicast discovery -->
+          <metatrafficUnicastLocatorList>
+            <locator>
+              <udpv4/>
+            </locator>
+          </metatrafficUnicastLocatorList>
+          <initialPeersList>
+            <locator>
+              <udpv4>
+                <address>127.0.0.1</address>
+              </udpv4>
+            </locator>
+          </initialPeersList>
+        </builtin>
+      </rtps>
+    </participant>
+  </profiles>
+</dds>

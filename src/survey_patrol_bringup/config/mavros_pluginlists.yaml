@@ -1,0 +1,26 @@
+# The MAVROS plugins loaded for each robot: only the ones the project uses (launch/vehicle_link.launch.py).
+#
+# Why (learned in ROS2-Gazebo-Simulation): MAVROS loads almost every plugin by default, each with
+# its own topics and services. With several robots, ROS 2 discovery then dropped what nodes
+# announced (a service never seen, Nav2 never got the map). Fewer plugins, far fewer topics.
+#
+# How MAVROS reads it: a plugin matching plugin_denylist is not loaded unless it also matches
+# plugin_allowlist. "*" in the denylist and the plugins below in the allowlist load only these.
+# Names checked against MAVROS 2.17.0 (mavros/mavros_plugins.xml, mavros_extras/mavros_plugins.xml).
+#   sys_status      mavros/state (connected, armed, mode), mavros/set_mode
+#   sys_time        MAVROS's clock sync with PX4 (time stamps)
+#   command         mavros/cmd/arming, take-off and landing commands
+#   imu             mavros/imu/data
+#   local_position  mavros/local_position/pose, velocity_local (where PX4 thinks it is)
+# Later steps add what they use (e.g. odometry: the SLAM pose to PX4; setpoint_velocity: Nav2's
+# speeds to PX4), each with its reason here.
+/**:
+  ros__parameters:
+    plugin_denylist:
+      - "*"
+    plugin_allowlist:
+      - sys_status
+      - sys_time
+      - command
+      - imu
+      - local_position

@@ -1,0 +1,72 @@
+"""log_view, weights and the local CI runner."""
+import hashlib
+import io
+
+import pytest
+
+import ci_local
+import log_view
+import weights
+
+
+def test_log_view_robot_keeps_important_lines(tmp_path):
+    (tmp_path / "link_drone.log").write_text(
+        "noise 1\n[INFO] FCU: connected\n[INFO] FCU: connected\nnoise 2\n\n"
+        + "".join(f"tail {i}\n" for i in range(20)) + "### STOPPED (exit 1) ###\n")
+    out = io.StringIO()
+    log_view.follow("robot", str(tmp_path), ["link_drone", "absent"], out=out, once=True)
+    lines = out.getvalue().splitlines()
+    assert lines.count("link_drone | [INFO] FCU: connected") == 1
+    assert "link_drone | noise 1" not in lines
+    assert lines[-1] == "link_drone | ### STOPPED (exit 1) ###"
+    assert "link_drone | tail 19" in lines and "link_drone | tail 4" not in lines
+
+
+def test_log_view_scenario_shows_every_line(tmp_path):
+    (tmp_path / "readiness.log").write_text("a\nb\n")
+    out = io.StringIO()
+    log_view.follow("scenario", str(tmp_path), ["readiness"], out=out, once=True)
+    assert out.getvalue() == "a\nb\n"
+
+
+def test_weights_check_and_bad_lock(tmp_path):
+    cache = tmp_path / "weights"
+    cache.mkdir()
+    (cache / "m.pt").write_bytes(b"model")
+    good = hashlib.sha256(b"model").hexdigest()
+    lock = tmp_path / "weights.lock"
+    lock.write_text(f"# comment\nm.pt {good} https://example.invalid/m.pt\n"
+                    f"n.pt {'0' * 64} https://example.invalid/n.pt\n")
+    assert weights.problems(str(cache), str(lock)) == [("n.pt", "missing")]
+    (cache / "n.pt").write_bytes(b"other")
+    assert weights.problems(str(cache), str(lock)) == [("n.pt", "checksum differs")]
+    lock.write_text("m.pt short\n")
+    with pytest.raises(ValueError):
+        weights.entries(str(lock))
+
+
+def test_repo_weights_lock_parses():
+    weights.entries()
+
+
+def test_ci_reads_the_workflow_and_skips_installs():
+    jobs = {j.key: j for j in ci_local.load_jobs()}
+    assert set(jobs) == {"static", "tests", "ros-build"}
+    assert jobs["ros-build"].needs_ros and not jobs["tests"].needs_ros
+    for job in jobs.values():
+        for _, command, _ in job.steps:
+            assert not ci_local.INSTALL.search(command)
+    assert any("pytest" in c for _, c, _ in jobs["tests"].steps)
+
+
+def test_ci_localizes_colcon_and_python():
+    cmd = ("source scripts/env.sh\npython -m colcon build --base-paths src\n"
+           "source install/setup.bash")
+    out = ci_local.localize(cmd, "/venv/python")
+    assert "/venv/python -m colcon --log-base \"$CI_LOCAL_TMP/log\" build" in out
+    assert '--install-base "$CI_LOCAL_TMP/install"' in out
+    assert 'source "$CI_LOCAL_TMP"/install/setup.bash' in out
+
+
+def test_ci_last_result():
+    assert ci_local.last_result("x\n==== 12 passed in 1.0s ====\n") == "12 passed in 1.0s"

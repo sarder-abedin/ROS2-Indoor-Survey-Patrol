@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>survey_patrol_bringup</name>
+  <version>0.1.0</version>
+  <description>
+    The simulation side of the indoor survey patrol: the warehouse world and its generator, the
+    drone and rover models, the sensor-bridge and MAVROS configuration, launch files, RViz view.
+  </description>
+  <maintainer email="sarder.abedin@gmail.com">sarder-abedin</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- THE list of ROS packages this package needs at run time: ./run setup installs them with
+       rosdep (apt). Gazebo Jetty comes with ros_gz_sim (ROS's gz vendor packages). -->
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>mavros</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+  <exec_depend>ros2topic</exec_depend>
+  <!-- scripts/settings.py and scripts/make_warehouse.py -->
+  <exec_depend>python3-yaml</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

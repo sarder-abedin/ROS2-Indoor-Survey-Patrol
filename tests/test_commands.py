@@ -1,0 +1,138 @@
+"""./run's shell scripts, run for real, but in a sandbox (conftest.py): temporary HOME, own tmux
+socket, stub tmux/pgrep/gz. Nothing here can touch a real run."""
+import os
+import signal
+import subprocess
+import time
+
+from conftest import REPO, run
+
+
+def test_run_dry_run_lists_the_tabs(sandbox):
+    env, _ = sandbox
+    done = run(["./run", "HEADLESS=1"], dict(env, DRY_RUN="1"))
+    assert done.returncode == 0, done.stderr
+    out = done.stdout
+    assert "settings: HEADLESS=1" in out
+    for tab, part in (("sim", "sim"), ("drone", "bridge_drone"), ("drone", "link_drone"),
+                      ("rover", "bridge_rover"), ("rover", "link_rover"),
+                      ("scenario", "readiness")):
+        assert f"tab {tab}: part {part}:" in out
+    assert "wait_for_sim.sh" not in out.split("part sim:")[1].splitlines()[0]
+    assert os.path.join(env["HOME"], "survey_logs") in out
+
+
+def test_run_refuses_a_typo_and_starts_nothing(sandbox):
+    env, calls = sandbox
+    done = run(["./run", "HEADLES=1"], env)
+    assert done.returncode == 2
+    assert "Nothing was started" in done.stderr
+    assert calls.read_text() == ""
+
+
+def test_run_refuses_without_setup(sandbox):
+    env, calls = sandbox
+    done = run(["./run"], dict(env, BUILD="0"))
+    assert done.returncode == 1
+    assert "./run setup" in done.stderr
+    assert f"tmux -L {env['SURVEY_TMUX_SOCKET']} has-session" in calls.read_text()
+
+
+def test_run_unknown_command(sandbox):
+    env, _ = sandbox
+    done = run(["./run", "fly"], env)
+    assert done.returncode == 2 and "unknown: fly" in done.stderr
+
+
+def test_stop_ends_the_run_groups_and_uses_the_test_socket(sandbox, tmp_path):
+    env, calls = sandbox
+    logs = tmp_path / "home" / "survey_logs"
+    run_dir = logs / "20260101_000000"
+    run_dir.mkdir(parents=True)
+    (logs / "latest").symlink_to(run_dir)
+    child = subprocess.Popen(["setsid", "sleep", "300"])
+    try:
+        (run_dir / "sim.pgid").write_text(f"{child.pid}\n")
+        done = run(["scripts/stop.sh"], env)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "Everything is stopped." in done.stdout
+        assert child.wait(timeout=5) == -signal.SIGTERM
+        recorded = calls.read_text()
+        assert f"tmux -L {env['SURVEY_TMUX_SOCKET']} kill-server" in recorded
+        assert "-L survey " not in recorded
+    finally:
+        if child.poll() is None:
+            child.kill()
+
+
+def group_alive(pgid):
+    """Does a process of the group still run (zombies do not count)?"""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/stat") as handle:
+                fields = handle.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if int(fields[2]) == pgid and fields[0] != "Z":
+            return True
+    return False
+
+
+def test_group_logs_each_part_and_marks_stopped(sandbox, tmp_path):
+    env, _ = sandbox
+    log_dir = tmp_path / "logs"
+    tab = subprocess.Popen(["scripts/group.sh", "robot", "t", str(log_dir), "a",
+                            "echo started a; exit 3", "b", "sleep 300"],
+                           cwd=REPO, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 10
+        log = log_dir / "a.log"
+        while time.monotonic() < deadline and (
+                not log.exists() or "STOPPED" not in log.read_text()):
+            time.sleep(0.1)
+        assert "started a" in log.read_text()
+        assert "### STOPPED (exit 3) ###" in log.read_text()
+        b_group = int((log_dir / "b.pgid").read_text())
+        os.killpg(b_group, 0)                   # part b still runs, in its own group
+        tab.terminate()                         # closing the tab stops its parts
+        tab.wait(timeout=10)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and group_alive(b_group):
+            time.sleep(0.1)
+        assert not group_alive(b_group)
+    finally:
+        if tab.poll() is None:
+            tab.kill()
+
+
+def test_logs_prints_every_part(sandbox, tmp_path):
+    env, _ = sandbox
+    logs = tmp_path / "home" / "survey_logs"
+    run_dir = logs / "r"
+    run_dir.mkdir(parents=True)
+    (logs / "latest").symlink_to(run_dir)
+    (run_dir / "sim.log").write_text("".join(f"line {i}\n" for i in range(50)))
+    (run_dir / "link_drone.log").write_text("x\n### STOPPED (exit 1) ###\n")
+    done = run(["scripts/logs.sh", "5"], env)
+    assert done.returncode == 0
+    assert "line 49" in done.stdout and "line 44" not in done.stdout
+    assert "link_drone: ### STOPPED (exit 1) ###" in done.stdout
+    assert "sim: (ended with the run)" in done.stdout
+    assert run(["scripts/logs.sh", "x"], env).returncode == 2
+
+
+def test_logs_without_a_run(sandbox):
+    env, _ = sandbox
+    done = run(["scripts/logs.sh"], env)
+    assert done.returncode == 1 and "No logs yet" in done.stderr
+
+
+def test_setup_dry_run_prints_and_runs_nothing(sandbox):
+    env, calls = sandbox
+    done = run(["scripts/setup.sh"], dict(env, DRY_RUN="1", SETUP_STEPS="2"))
+    if os.geteuid() == 0:
+        assert done.returncode == 1 and "do not run setup as root" in done.stderr
+        return
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "$ vcs import --input survey.repos src/vendor" in done.stdout
+    assert not os.path.exists(os.path.join(REPO, "src", "vendor")) or calls.read_text() == ""

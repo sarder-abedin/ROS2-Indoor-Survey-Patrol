@@ -1,0 +1,7 @@
+# What ./run ci needs to run its jobs WITHOUT ROS (the tests use stand-ins for rclpy where needed).
+# ./run ci checks these are importable before it runs anything. In the project's .venv they are
+# (PyYAML from the system, the others from requirements-dev.txt). On another machine:
+#   python3 -m venv /tmp/ci && /tmp/ci/bin/pip install -r requirements-ci.txt
+PyYAML>=6.0
+pytest==9.2.0
+flake8==7.5.0

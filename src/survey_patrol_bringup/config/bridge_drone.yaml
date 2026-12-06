@@ -1,0 +1,35 @@
+# ros_gz_bridge (parameter_bridge) entries for the drone's sensors: Gazebo -> ROS 2.
+# scripts/settings.py fills in {world} (warehouse) and {model} (the Gazebo model's name, e.g.
+# x500_survey_1) and writes the file the drone tab's bridge reads (scripts/bridge.sh).
+# Keys checked against ros_gz (lyrical) ros_gz_bridge/src/bridge_config.cpp.
+#
+# qos_profile SENSOR_DATA: best-effort, as sensor topics should be (a reliable subscriber never
+# gets them; `ros2 topic hz` adapts by itself). frame_id: every frame starts with the robot's id,
+# so the two robots' frames never clash (Nav2 and slam_toolbox get them later).
+# lazy: true on the images: nothing is converted while nobody listens (they are big).
+# Where the gz topic names come from: models/x500_survey/model.sdf (its header).
+- ros_topic_name: "drone/points"
+  gz_topic_name: "/world/{world}/model/{model}/link/lidar3d_link/sensor/lidar_3d/scan/points"
+  ros_type_name: "sensor_msgs/msg/PointCloud2"
+  gz_type_name: "gz.msgs.PointCloudPacked"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: "drone/lidar3d_link"
+
+- ros_topic_name: "drone/camera/image_raw"
+  gz_topic_name: "/world/{world}/model/{model}/link/camera_link/sensor/IMX214/image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: "drone/camera_link"
+  lazy: true
+
+- ros_topic_name: "drone/camera/depth"
+  gz_topic_name: "/depth_camera"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: "drone/camera_link"
+  lazy: true

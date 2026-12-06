@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- ROS2-Indoor-Survey-Patrol ---
+# colcon's output (build/ is ignored above), the venvs, imported sources, downloaded weights
+install/
+log/
+.venv/
+.venv-px4/
+src/vendor/
+weights/
