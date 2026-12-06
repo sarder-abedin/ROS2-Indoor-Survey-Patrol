@@ -123,7 +123,18 @@ check ".venv has a COLCON_IGNORE" "touch .venv/COLCON_IGNORE" test -f "$REPO/.ve
 if [ -x "$REPO/.venv/bin/python" ]; then
     py="$REPO/.venv/bin/python"
     check "rclpy importable in .venv" "$(venv_fix 'SETUP_STEPS=3 ./run setup')" "$py" -c "import rclpy"
-    check "requirements.txt installed (ortools)" "SETUP_STEPS=5 ./run setup" "$py" -c "import ortools"
+    uv_want="$(sed -n 's/^UV_VERSION=//p' "$REPO/scripts/setup.sh")"
+    uv_have="$("$REPO/.tools/uv/uv" --version 2>/dev/null | awk '{print $2}')"
+    check "uv $uv_want (.tools/uv: installs the venv's packages)" "SETUP_STEPS=5 ./run setup" \
+        test "$uv_have" = "$uv_want"
+    check "requirements.txt installed (ortools, ultralytics, torch)" "SETUP_STEPS=5 ./run setup" \
+        "$py" -c "import ortools, ultralytics, torch, torchvision"
+    torch_build="$("$py" -c "import torch; print(torch.__version__)" 2>/dev/null || echo none)"
+    case "$torch_build" in
+        *+cpu) ok "PyTorch $torch_build (CPU build)" ;;
+        none) ;;   # reported above
+        *) ok "PyTorch $torch_build (a GPU build: TORCH_BACKEND)" ;;
+    esac
     check "requirements-dev.txt installed (pytest, flake8)" "SETUP_STEPS=5 ./run setup" \
         "$py" -c "import pytest, flake8"
     # numpy and OpenCV must be the system's (what ROS is built against), not pip's copies
@@ -132,7 +143,7 @@ if [ -x "$REPO/.venv/bin/python" ]; then
         case "$where" in
             /usr/lib/python3/*) ok "$mod is the system's ($where)" ;;
             missing) bad "$mod is not importable" "$(venv_fix "SETUP_STEPS=3 ./run setup (rosdep installs python3-$mod)")" ;;
-            *) bad "$mod comes from $where, not the system" "$(venv_fix ".venv/bin/python -m pip uninstall -y ${mod/cv2/opencv-python}")" ;;
+            *) bad "$mod comes from $where, not the system" "$(venv_fix ".tools/uv/uv pip uninstall --python .venv/bin/python ${mod/cv2/opencv-python}")" ;;
         esac
     done
 fi
@@ -141,6 +152,8 @@ check "PX4's build venv (.venv-px4) with empy 3" "SETUP_STEPS=4 ./run setup" \
 if [ -x "$REPO/.venv/bin/python" ]; then
     check "model weights (weights.lock)" "SETUP_STEPS=6 ./run setup" "$REPO/.venv/bin/python" scripts/weights.py check
 fi
+if [ -f "$REPO/data/detector.pt" ]; then ok "the trained detector (data/detector.pt)"
+else echo "  info     no trained detector yet (data/detector.pt): ./run dataset, then ./run train"; fi
 
 echo "Workspace"
 check "built (install/setup.bash)" "SETUP_STEPS=7 ./run setup" test -f "$REPO/install/setup.bash"

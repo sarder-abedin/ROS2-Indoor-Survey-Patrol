@@ -1,0 +1,10 @@
+# Packages uv must never install into .venv (uv pip install --excludes), even when a library in
+# requirements.txt asks for them: the system's copies must be used.
+#   numpy, OpenCV  ROS's cv_bridge and rosbag2_py are built against the system's (apt)
+#   setuptools     colcon builds the workspace with the system's
+numpy
+opencv-python
+opencv-python-headless
+opencv-contrib-python
+opencv-contrib-python-headless
+setuptools

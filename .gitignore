@@ -230,3 +230,7 @@ log/
 .venv-px4/
 src/vendor/
 weights/
+
+# step 4: the screening data (training pictures, trained models) and the pinned uv
+data/
+.tools/

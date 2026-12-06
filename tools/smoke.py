@@ -19,8 +19,8 @@ import sys
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIP_DIRS = {".git", ".venv", ".venv-px4", "build", "install", "log", "external", "vendor",
-             "weights", "__pycache__", ".pytest_cache"}
+SKIP_DIRS = {".git", ".venv", ".venv-px4", ".tools", "build", "install", "log", "external",
+             "vendor", "weights", "data", "__pycache__", ".pytest_cache"}
 
 
 def files(*patterns):

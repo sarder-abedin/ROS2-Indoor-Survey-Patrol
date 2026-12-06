@@ -5,12 +5,14 @@ What `./run setup` installs, where it comes from, and why. `./run doctor` checks
 ## The rules
 
 1. Every algorithm comes from a standard package. The project's own code is glue only.
-2. Never `pip install` into the system Python. Never `sudo pip`.
+2. Never `pip install` into the system Python. Never `sudo pip`. The venv's packages are
+   installed by uv (your decision, step 4): a pinned uv in `.tools/uv`, never system-wide.
 3. Python libraries go into the project's venv `.venv`. It is made with
    `--system-site-packages`, so it also sees ROS's Python packages (rclpy, cv_bridge, ...).
-4. Never pip-install numpy, OpenCV or anything else ROS is built against. They come from apt.
-   Setup pins numpy to the system's version (a pip constraints file) and stops if pip put its
-   own copy of numpy or OpenCV into the venv.
+4. Never install numpy, OpenCV or anything else ROS is built against into the venv. They come
+   from apt. uv does not count the system's packages as installed (unlike pip), so
+   `requirements-exclude.txt` keeps numpy, OpenCV and setuptools out (`uv pip install
+   --excludes`). Setup stops if a copy of numpy or OpenCV still lands in the venv.
 5. Heavy machine learning (PyTorch, YOLO) stays out of the ROS nodes. It runs as separate
    tools that read and write files.
 6. Model weights are downloaded once into `weights/` (git-ignored) and checked by SHA-256
@@ -26,7 +28,7 @@ What `./run setup` installs, where it comes from, and why. `./run doctor` checks
 | 2 | ROS packages that Lyrical does not release (explore_lite) | `survey.repos`, pinned commit, with `vcs import` |
 | 3 | Every ROS package our `package.xml` files name, and MAVROS's GeographicLib data | `rosdep install` (apt) |
 | 4 | PX4 v1.17.0, built for simulation | git submodule, `make px4_sitl_default` |
-| 5 | The venv `.venv` and the Python libraries | `requirements.txt`, `requirements-dev.txt` |
+| 5 | uv, the venv `.venv` and the Python libraries | uv's GitHub release (pinned, checksum); `requirements.txt`, `requirements-dev.txt` with uv |
 | 6 | Model weights | `weights.lock` |
 | 7 | The workspace | `python -m colcon build` with the venv active |
 
@@ -77,33 +79,73 @@ Setup does not run PX4's `Tools/setup/ubuntu.sh`: it pip-installs with
 
 ## Python libraries (.venv)
 
+Installed by uv 0.13.13 (MIT or Apache-2.0). Ubuntu 26.04 has no uv package, so setup downloads
+the release archive from GitHub into `.tools/uv/` and checks its SHA-256 (the release's own
+`.sha256` files, pinned in `scripts/setup.sh` for x86_64 and aarch64).
+
+`requirements.txt` and `requirements-dev.txt` pin every package with `==`, also the packages the
+libraries need: the whole set was resolved with uv for Python 3.14 on Linux (x86_64 and aarch64
+give the same set).
+
 | Library | Version | Licence | Used for |
 |---|---|---|---|
+| ultralytics | 8.4.228 | AGPL-3.0 | YOLO: training and detection (step 4) |
+| torch | 2.15.0 (CPU build) | BSD-3-Clause | ultralytics' engine |
+| torchvision | 0.29.2 | BSD-3-Clause | ultralytics' image operations |
 | ortools | 9.15.6755 | Apache-2.0 | The rover's visit order (step 6) |
 | pytest | 9.2.0 | MIT | Tests (requirements-dev.txt) |
 | flake8 | 7.5.0 | MIT | Lint (requirements-dev.txt) |
 
-ortools 9.15.6755 has wheels for Python 3.14 and needs numpy 2.0.2 or newer. Ubuntu 26.04's numpy
-is 2.3.5, so pip leaves it alone.
+From the system, never from the venv: numpy, OpenCV (cv2), PyYAML, setuptools, rclpy,
+rosbag2_py.
 
 `requirements-ci.txt` holds only what `./run ci` needs without ROS: PyYAML, pytest, flake8.
 
-## Step 4: the detector (not installed yet)
+## Step 4: the detector
 
-The plan is **ultralytics** (YOLO), version pinned when step 4 is made.
+**Licence.** ultralytics and its model weights are AGPL-3.0. Your decision: accepted, the
+project is open source. If you share a program that uses it (also as a network service), its
+source must be shared under the AGPL too.
 
-**Licence: ultralytics is AGPL-3.0.** If you share a program that uses it (also as a network
-service), you must share its source under the AGPL too. For a private simulation project this is
-usually fine, but it is your decision. Setup will not install it before you agree.
+**Where it runs.** Only in the screening tools (`screening/`, `./run dataset`, `./run train`,
+`./run screen`), plain Python in `.venv`. No ROS node imports it.
 
-If you do not want AGPL code, the alternative is a detector with a permissive licence, for
-example torchvision's Faster R-CNN or RetinaNet (BSD-3-Clause). It is slower to train and less
-accurate on small objects, but it needs no other change to the plan.
+**PyTorch, CPU build (the default).** `uv pip install --torch-backend cpu` takes torch and
+torchvision from PyTorch's own CPU index (torch `2.15.0+cpu`). The first setup downloads about
+300 MB in all (an estimate: download.pytorch.org could not be reached where this was written).
 
-PyTorch comes as the CPU-only wheel from PyTorch's own index, into `.venv` only. It is large, and no ROS node
-imports it.
+**PyTorch for an NVIDIA GPU.** Run `TORCH_BACKEND=cu130 SETUP_STEPS=5 ./run setup` (or `auto`:
+uv picks the build for your driver). Setup then replaces torch and torchvision. The CUDA build
+is large: the torch wheel alone is 514 MB, and with NVIDIA's libraries the venv grows by about
+5 GB. Then train with `./run train --device 0`. Back to CPU: `TORCH_BACKEND=cpu SETUP_STEPS=5
+./run setup`.
+
+**Model weights** (`weights.lock`, downloaded by setup step 6 into `weights/`):
+
+| File | Size | From |
+|---|---|---|
+| `yolo26n.pt` | 5.5 MB | YOLO26 nano (COCO), Ultralytics' assets release v8.4.0 |
+| `Ultralytics/Arial.ttf` | 0.8 MB | Ultralytics' assets release v0.0.0 |
+
+The font: ultralytics looks for it in its settings folder before training and downloads it
+when it is missing. The tools set `YOLO_CONFIG_DIR=weights`, so it finds it there. They also
+set `YOLO_OFFLINE=1` (no usage events) and `YOLO_AUTOINSTALL=false` (ultralytics never installs
+packages by itself). Training uses `plots=False` and `amp=False`: both would otherwise make
+ultralytics download files.
+
+**Your data** (git-ignored, in `data/`): `data/dataset/` (the training pictures, about 200 MB for
+1000), `data/train/` (ultralytics' training files), `data/detector.pt` (the trained model).
 
 ## Not verified yet
+
+Step 4 (written where Gazebo, ROS and PyTorch's own index were not available):
+
+- the CPU build `torch==2.15.0+cpu` and `torchvision==0.29.2+cpu` on download.pytorch.org for
+  Python 3.14 (the PyPI builds of the same versions were installed and run here);
+- that Gazebo Jetty's bounding-box camera saves the pictures and boxes as gz-sensors' source
+  says (`images/image_N.png`, `boxes/boxes_N.csv`), and gives ONE box for an asset made of
+  several parts (pumps). Look at `data/dataset/preview/` after `./run dataset`;
+- that `gz service ... set_pose` moves the dataset camera (a model without gravity).
 
 These could not be tested in the environment the project was written in (no access to the ROS
 apt repositories there). The first `./run setup` and `./run` on Ubuntu 26.04 will show them:
