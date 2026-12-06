@@ -8,7 +8,8 @@
 #   frames            drone/map (slam_toolbox), drone/odom, drone/base_link (robot_localization)
 #   odom_topic        /drone/odometry/filtered (robot_localization)
 #   FollowPath (MPPI) motion_model omni (mppi::OmniMotionModel: a multicopter moves sideways
-#                     too), vx_max 0.8, vx_min -0.4, vy_max 0.5, wz_max 1.0, visualize false;
+#                     too), vx_max 0.5, vx_min -0.3, vy_max 0.3, wz_max 0.6, visualize false
+#                     (slow: room to stop, and the 7 Hz lidar sees the wall in time);
 #                     min_y_velocity_threshold 0.001 (the sample's 0.5 is for a robot that cannot
 #                     move sideways)
 #   global costmap    the drone's map (/drone/map, slam_toolbox) as the static layer, plus what
@@ -114,10 +115,10 @@
         vx_std: 0.2
         vy_std: 0.2
         wz_std: 0.4
-        vx_max: 0.8
-        vx_min: -0.4
-        vy_max: 0.5
-        wz_max: 1.0
+        vx_max: 0.5
+        vx_min: -0.3
+        vy_max: 0.3
+        wz_max: 0.6
         iteration_count: 1
         temperature: 0.3
         gamma: 0.015
