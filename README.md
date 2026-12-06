@@ -65,16 +65,17 @@ robot, the fault table and the random seeds. A top-level setting can be changed 
 ## Steps
 
 The project is built in six steps, one pull request each. Each step is tested in a real run
-before the next one starts.
+before the next one starts. **`docs/STEPS.md`** has, for each step: what, why, how, which
+packages, where the files are, the test, and the current status.
 
-| Step | Adds | Status |
-|---|---|---|
-| 1 | Skeleton: setup, doctor, the warehouse, both robots on their docks, sensors and MAVROS links, local CI | this step |
-| 2 | The drone flies without GPS: take-off from and landing on its dock | |
-| 3 | Exploration and mapping (slam_toolbox, explore_lite), recording (rosbag2) | |
-| 4 | Asset detection (YOLO) and asset positions on the map | |
-| 5 | Rover on the saved map (AMCL, Nav2) | |
-| 6 | Visit order (OR-Tools), close-ups, the HTML report | |
+| Step | What |
+|---|---|
+| 1 | Skeleton: setup, doctor, the warehouse, both robots on their docks, sensors and MAVROS links, local CI |
+| 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height |
+| 3 | Survey: exploration, recording, map saved, landing |
+| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions |
+| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 |
+| 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario |
 
 ## Test of step 1
 
@@ -110,4 +111,4 @@ If something does not come up: `./run logs` and paste the output.
 | `config/` | The Fast DDS profile (ROS 2 discovery on this computer only). |
 | `tests/` | Unit tests. No ROS, no simulator, never a real run. |
 | `tools/` | The CI (`ci.yml`, `ci_local.py`, `smoke.py`). |
-| `docs/` | `DEPENDENCIES.md`: what is installed, from where, and why. |
+| `docs/` | `STEPS.md`: each step and its status. `DEPENDENCIES.md`: what is installed, from where, and why. |
