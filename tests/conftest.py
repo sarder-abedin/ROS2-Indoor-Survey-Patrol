@@ -43,7 +43,10 @@ def sandbox(tmp_path):
     env.update(HOME=str(home), PATH=f"{bin_dir}:{os.environ['PATH']}",
                SURVEY_TMUX_SOCKET=f"test-{uuid.uuid4().hex[:8]}",
                ROS_SETUP_BASH=str(tmp_path / "no_ros" / "setup.bash"),
-               GZ_WS=str(tmp_path / "no_gz_ws"))
+               GZ_WS=str(tmp_path / "no_gz_ws"),
+               # not the real install/setup.bash: once the workspace is built, it would source the
+               # real ROS (and its Gazebo paths) into every test
+               SURVEY_OVERLAY_SETUP=str(tmp_path / "no_overlay" / "setup.bash"))
     return env, calls
 
 

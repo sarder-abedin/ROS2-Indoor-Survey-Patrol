@@ -129,6 +129,10 @@ Newest first:
 - 2026-12-06: `./run setup` stops when `.venv` exists but was not made by setup, and names the
   fix. `./run doctor` says when the rclpy, numpy and cv2 problems come from a wrong `.venv`,
   and checks the repo files with the system's Python, so an active venv cannot fail them.
+- 2026-12-06: `./run ci` failed on your computer only (lint and 1 test), passed here. Lint: ROS's
+  apt flake8 plugins (quotes, ...) are seen by `.venv`; setup.cfg now selects flake8's own
+  checks only (E, W, F, C90) with its default ignore list. Test: the test sandbox sourced the
+  real built `install/setup.bash`; it now gets a missing one. Both shown failing, then passing.
 - 2026-12-06: step-3 fix 2: Smac 2D planner instead of NavFn (new package nav2_smac_planner:
   `./run setup` installs it); spin recovery at most 0.4 rad/s; slam_to_px4 logs both poses
   when they differ.
@@ -159,6 +163,7 @@ Newest first:
 | A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
 | Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
+| `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
