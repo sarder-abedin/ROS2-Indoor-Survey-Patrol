@@ -32,9 +32,10 @@ _gz_source() {
     [ -f "$_gz_ws" ] || return 0
     # shellcheck disable=SC1090
     source "$_gz_ws"
-    # The `gz` tool reads every *.yaml on GZ_CONFIG_PATH. When two folders have the same command
-    # at the same version (ROS's vendor packages and ~/gz_ws both have sim 10.7.0), the LAST one
-    # wins (gz-tools2 src/gz.in: commands[key].update). The vendor's gz-sim-main then runs with
+    # The `gz` tool reads every *.yaml on GZ_CONFIG_PATH and runs the NEWEST version of a command
+    # (gz-tools2 src/gz.in; of equal versions, the last folder). ROS's vendor sim can be newer
+    # than ~/gz_ws's (10.7.0 against 10.5.0 on the first test computer), so the order of the
+    # folders does not help. The vendor's gz-sim-main then runs with
     # ~/gz_ws's libraries and stops: "symbol lookup error ... undefined symbol ... gz::transport"
     # (found in the first real runs). So with ~/gz_ws, ROS's vendor Gazebo folders are taken out
     # of GZ_CONFIG_PATH: only ~/gz_ws's commands are seen. ROS sourced again re-adds them, so this
