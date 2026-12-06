@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 1: first real test; a wrong .venv found and handled).
+Last updated: 2026-12-06 (step 1: first `./run`; PX4 did not start; fixed, run again next).
 
 Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
 [What is real](#what-is-real), [Folders](#folders), then one section for each step.
@@ -23,12 +23,16 @@ each time something changes.
 - Every algorithm is a standard package. The project's own code is glue only.
 - Only the fault table in `scenario.yaml` is made up. Everything else is real processing.
 - Six steps, one pull request each. Each step is tested in a real run before the next starts.
+- Every change is pushed to a branch and opened as a pull request at once; you merge it.
 
 ### Current state
 
 - Step 1 (skeleton) is merged (PR #1). First real test on Ubuntu 26.04: `./run doctor` showed
   10 problems, all from one cause, a `.venv` made without `--system-site-packages` (see the
-  table below). Setup and doctor now catch it. The run itself is **not yet tested**.
+  table below). Setup and doctor now catch it (PR #4). After a new `.venv`,
+  **`./run doctor` is all green**. First `./run`: PX4 stopped at once ("cannot open
+  etc/init.d-posix/rcS"), so Gazebo never started. Fixed (see the table below); the next run
+  shows if the world and both robots come up.
 - Confirmed by the real test: Ubuntu 26.04, tmux, ROS 2 Lyrical, rosdep (every dependency of
   `src/` installed), explore_lite at the pinned commit, GeographicLib data, Gazebo Jetty 10.7.0
   (from `~/gz_ws`), PX4 v1.17.0 built with its Gazebo bridge and optical-flow plugin, OpenCV,
@@ -37,9 +41,8 @@ each time something changes.
 - `./run ci static tests` passes: lint, smoke checks, 45 unit tests. The `ros-build` job is
   skipped where ROS is not installed.
 - Not verified yet. The first real setup and run will show these:
-  - that the pinned explore_lite commit builds on Lyrical (its source is there; the build did
-    not run yet);
-  - the Gazebo topic names of the sensors.
+  - the Gazebo topic names of the sensors (the first `./run` shows them).
+  - Now confirmed: the pinned explore_lite commit builds on Lyrical, unchanged.
   - The vendor-Gazebo build of PX4 is not tested: your computer uses `~/gz_ws`, which works.
 
 ### Files involved
@@ -57,6 +60,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: `scripts/sim.sh` gives PX4 its data folder (`build/px4_sitl_default/etc`) as the
+  last argument. The sim tab stops waiting when PX4 has stopped, and the other tabs stop waiting
+  when the sim part has stopped, instead of waiting 3 and 15 minutes.
+- 2026-12-06: your `./run doctor` is all green: the venv sees ROS's numpy and cv2, and the
+  workspace (survey_patrol, survey_patrol_bringup, explore_lite) is built.
 - 2026-12-06: `./run setup` stops when `.venv` exists but was not made by setup, and names the
   fix. `./run doctor` says when the rclpy, numpy and cv2 problems come from a wrong `.venv`,
   and checks the repo files with the system's Python, so an active venv cannot fail them.
@@ -77,16 +85,18 @@ Newest first:
 | `./run stop` matching `survey_patrol/` | Too wide | It could match an editor with a file of the project open. | It matches `lib/survey_patrol/` (installed nodes only). |
 | Setup's ERR trap | Did not fire inside functions | Bash needs `set -E` for that. | `set -Eeo pipefail`. |
 | Commit the missing `external/PX4-Autopilot` folder | Ruled out | It would delete the PX4 submodule from the repo. | The empty folder is kept where PX4 is not checked out. |
+| Start PX4 with `-w rootfs/N` (and `-s` for the drone) but no data folder | PX4 stopped: "cannot open etc/init.d-posix/rcS", return value 512. Gazebo never started. | PX4 fills in its data folder and working folder by itself only when none of `-s`, `-w` and the data folder is given. With `-w`, it looks for `etc/` in the empty working folder. | The data folder `build/px4_sitl_default/etc` is passed as the last argument; PX4 links `rootfs/N/etc` to it. The rover had the same fault, hidden because it starts second. |
 | A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
 | Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
 
 ### Next step
 
-1. You remove the wrong `.venv` and run setup steps 5 to 7 again, then `./run doctor`.
-2. When doctor is all green: `./run`, and check the drone's topics.
-3. If something fails: `./run logs` or the doctor output. The broken part is fixed first.
-4. When it passes: step 1 is marked done, and step 2 starts (drone flight without GPS).
+1. Done: `.venv` made again, `./run doctor` all green.
+2. Done: first `./run`; PX4's start fixed.
+3. Next: `./run stop`, `git pull`, `./run`, and check the drone's topics.
+4. If something fails: `./run logs` or the doctor output. The broken part is fixed first.
+5. When it passes: step 1 is marked done, and step 2 starts (drone flight without GPS).
 
 ## Steps
 
@@ -111,7 +121,7 @@ your test*, *done* (your real run passed).
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | in test: fixing what the first real test found |
+| 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | in test: first run found a PX4 start fault, fixed; run again next |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | planned |
 | 3 | Survey: exploration, recording, map saved, landing | planned |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
@@ -232,6 +242,10 @@ Log:
 - 2026-12-06: Handoff section added at the top of this file.
 - 2026-12-06: first real test. Doctor: 10 problems from one cause, a `.venv` not made by setup.
   Setup now refuses such a `.venv`; doctor names the cause.
+- 2026-12-06: `.venv` made again by setup; `./run doctor` all green. explore_lite builds on
+  Lyrical.
+- 2026-12-06: first `./run`: PX4 stopped (no data folder given with `-w`). Fixed in
+  `scripts/sim.sh`; waiting parts now give up when the simulator has stopped.
 
 ---
 
