@@ -12,6 +12,13 @@ gz_verbose: 1
 # 3D lidar at this height, and Nav2 flies it at this height.
 flight_height_m: 2.0
 
+# true: once the drone flies, it explores the warehouse by itself, records the survey, saves the
+# map and lands on its dock (step 3). false: it only flies to goals clicked in RViz (step 2).
+survey: true
+
+# The longest exploration, minutes (1 .. 240): then the map is saved and the drone flies home.
+survey_timeout_min: 30
+
 # The robots and the dock each one starts on (docks: maps/warehouse_docks.yaml). The ids are fixed:
 # every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).
 fleet:

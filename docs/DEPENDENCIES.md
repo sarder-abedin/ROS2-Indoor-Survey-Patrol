@@ -45,7 +45,10 @@ Checked in `ros/rosdistro` (`lyrical/distribution.yaml`) on 2026-12-06:
 | Nav2 (nav2_controller, nav2_planner, nav2_behaviors, nav2_bt_navigator, nav2_lifecycle_manager, nav2_mppi_controller, nav2_navfn_planner, nav2_costmap_2d) | 1.5.3 | The drone's flight (step 2); AMCL and Nav2 for the rover (step 5) |
 | pointcloud_to_laserscan | 2.1.1 | The 3D lidar as a level 2D slice for SLAM (step 2) |
 | robot_localization | 3.11.0 | The drone's odometry from PX4's velocity (step 2); the rover's (step 5) |
-| rosbag2, vision_opencv, rviz2 | | Recording, images, viewing |
+| nav2_map_server | 1.5.3 | Saves the drone's map at the end of the survey (step 3) |
+| rosbag2 (ros2bag, rosbag2_storage_mcap) | 0.33.4 | Records the survey's pictures (step 3) |
+| python3-opencv, python3-numpy (apt) | | The survey pictures as JPEG (step 3) |
+| vision_opencv, rviz2 | | Images, viewing |
 
 **explore_lite is not released for Lyrical.** Setup builds it from source:
 `robo-friends/m-explore-ros2`, commit `326cf8a0b487c34246bb8f3326afbcd69576dc60` (BSD licence).

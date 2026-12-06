@@ -1,5 +1,7 @@
 # RViz view of ./run view. Step 2: the drone's map (/drone/map, slam_toolbox), its level lidar
 # slice, its 3D lidar, Nav2's path and the drone's frames, with the map as the fixed frame.
+# Step 3: explore_lite's frontiers (the edges still to explore) and where the last survey
+# picture was taken.
 # "2D Goal Pose" (the toolbar) sends a goal to the drone's Nav2 (/drone/goal_pose).
 # Later steps add the rover and the detections. RViz's File > Save Config As keeps your changes.
 Panels:
@@ -48,6 +50,28 @@ Visualization Manager:
         Reliability Policy: Reliable
         Durability Policy: Volatile
       Color: 80; 200; 255
+    - Class: rviz_default_plugins/MarkerArray
+      Name: drone frontiers (explore_lite, step 3)
+      Enabled: true
+      Topic:
+        Value: /drone/explore/frontiers
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Pose
+      Name: drone survey pictures (camera pose, step 3)
+      Enabled: true
+      Topic:
+        Value: /drone/survey/camera_pose
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+      Shape: Arrow
+      Color: 255; 200; 0
+      Shaft Length: 0.4
+      Head Length: 0.15
     - Class: rviz_default_plugins/TF
       Name: frames
       Enabled: true
