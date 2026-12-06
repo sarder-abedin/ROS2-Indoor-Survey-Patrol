@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 1 merged, waiting for your test).
+Last updated: 2026-12-06 (step 1: first real test; a wrong .venv found and handled).
 
 Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
 [What is real](#what-is-real), [Folders](#folders), then one section for each step.
@@ -26,15 +26,21 @@ each time something changes.
 
 ### Current state
 
-- Step 1 (skeleton) is merged (PR #1). It is **not yet tested in a real run**.
+- Step 1 (skeleton) is merged (PR #1). First real test on Ubuntu 26.04: `./run doctor` showed
+  10 problems, all from one cause, a `.venv` made without `--system-site-packages` (see the
+  table below). Setup and doctor now catch it. The run itself is **not yet tested**.
+- Confirmed by the real test: Ubuntu 26.04, tmux, ROS 2 Lyrical, rosdep (every dependency of
+  `src/` installed), explore_lite at the pinned commit, GeographicLib data, Gazebo Jetty 10.7.0
+  (from `~/gz_ws`), PX4 v1.17.0 built with its Gazebo bridge and optical-flow plugin, OpenCV,
+  `.venv-px4` with empy 3, the discovery profile.
 - `docs/DEVELOPMENT.md` and the short README are merged (PR #2).
 - `./run ci static tests` passes: lint, smoke checks, 45 unit tests. The `ros-build` job is
   skipped where ROS is not installed.
 - Not verified yet. The first real setup and run will show these:
-  - that the pinned explore_lite commit builds on Lyrical;
-  - the apt package names on Ubuntu 26.04;
-  - the Gazebo topic names of the sensors;
-  - that PX4's build finds the vendor Gazebo.
+  - that the pinned explore_lite commit builds on Lyrical (its source is there; the build did
+    not run yet);
+  - the Gazebo topic names of the sensors.
+  - The vendor-Gazebo build of PX4 is not tested: your computer uses `~/gz_ws`, which works.
 
 ### Files involved
 
@@ -51,6 +57,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: `./run setup` stops when `.venv` exists but was not made by setup, and names the
+  fix. `./run doctor` says when the rclpy, numpy and cv2 problems come from a wrong `.venv`,
+  and checks the repo files with the system's Python, so an active venv cannot fail them.
 - 2026-12-06: added this Handoff section.
 - 2026-12-06: README made short. Steps, robots, what is real and folders moved here (PR #2).
 - 2026-12-06: step 1 merged (PR #1).
@@ -68,14 +77,16 @@ Newest first:
 | `./run stop` matching `survey_patrol/` | Too wide | It could match an editor with a file of the project open. | It matches `lib/survey_patrol/` (installed nodes only). |
 | Setup's ERR trap | Did not fire inside functions | Bash needs `set -E` for that. | `set -Eeo pipefail`. |
 | Commit the missing `external/PX4-Autopilot` folder | Ruled out | It would delete the PX4 submodule from the repo. | The empty folder is kept where PX4 is not checked out. |
+| A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
 | Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
 
 ### Next step
 
-1. You run the step-1 test on Ubuntu 26.04 (see [Step 1: Test](#step-1-skeleton)).
-2. If something fails: `./run logs` or the doctor output. The broken part is fixed first.
-3. When it passes: step 1 is marked done, and step 2 starts (drone flight without GPS).
+1. You remove the wrong `.venv` and run setup steps 5 to 7 again, then `./run doctor`.
+2. When doctor is all green: `./run`, and check the drone's topics.
+3. If something fails: `./run logs` or the doctor output. The broken part is fixed first.
+4. When it passes: step 1 is marked done, and step 2 starts (drone flight without GPS).
 
 ## Steps
 
@@ -100,7 +111,7 @@ your test*, *done* (your real run passed).
 
 | Step | What | Status |
 |---|---|---|
-| 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | merged, waiting for your test |
+| 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | in test: fixing what the first real test found |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | planned |
 | 3 | Survey: exploration, recording, map saved, landing | planned |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
@@ -219,6 +230,8 @@ Log:
 - 2026-12-06: README made short (description and how to run). The steps, the robots, what is
   real and the folders moved to this file.
 - 2026-12-06: Handoff section added at the top of this file.
+- 2026-12-06: first real test. Doctor: 10 problems from one cause, a `.venv` not made by setup.
+  Setup now refuses such a `.venv`; doctor names the cause.
 
 ---
 
