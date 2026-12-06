@@ -43,7 +43,7 @@ each time something changes.
     pictures on 4 CPU cores), detection to map points, merging, the asset list and the score
     on made-up pictures. Not tested here: Gazebo's dataset world, and a real survey recording
     (no Gazebo, ROS or PyTorch CPU index here). See DEPENDENCIES.md, "Not verified yet".
-- `./run ci static tests`: lint and 95 unit tests pass.
+- `./run ci static tests`: lint and 100 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -118,10 +118,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 Newest first:
 
 - 2026-12-06: step 4 started and built (pull request open). Your decisions: ultralytics, and uv.
-  Setup downloads a pinned uv and installs the venv's packages with it (PyTorch CPU build);
+  Setup downloads a pinned uv and installs the venv's packages with it (PyTorch: GPU build when there is a GPU, else CPU);
   setup step 6 downloads YOLO26n's weights and ultralytics' font. New commands `./run dataset`
   (pictures from Gazebo, labelled by Gazebo's bounding-box camera), `./run train` (YOLO) and
   `./run screen` (the survey's pictures -> `survey/assets.yaml`, with precision and recall).
+  Then: training on your AMD GPU (ROCm), with the CPU as failsafe.
 - 2026-12-06: step 3 started and built (pull request open). Once the drone flies, explore_lite
   explores by itself; a picture pair is recorded each metre (rosbag2); at the end Nav2's
   map_saver saves the map, and the drone flies back to its dock and lands. The scenario tab tells
@@ -637,7 +638,7 @@ rover visits.
   and is within 1 m of the true asset's box.
 - The truth is used only for the dataset's labels and aim, and for the score.
 
-**Which.** ultralytics 8.4.228 (AGPL-3.0), PyTorch 2.15.0 (CPU), Gazebo's bounding-box camera
+**Which.** ultralytics 8.4.228 (AGPL-3.0), PyTorch 2.15.0 (ROCm GPU, else CPU), Gazebo's bounding-box camera
 and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS node.
 
 **Where.**
@@ -652,19 +653,23 @@ and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS no
 
 **Test.** In this order:
 
-1. `git pull`, then `SETUP_STEPS="5 6 7" ./run setup`: uv, the libraries (about 300 MB the first
-   time), the weights. Then `./run doctor`: all green.
+1. `git pull`, then `SETUP_STEPS="5 6 7" ./run setup`: uv, the libraries (with your AMD GPU: the
+   ROCm build of PyTorch, several GB; without a GPU build: the CPU build, about 300 MB), the
+   weights. Then `./run doctor`: all green, and the line that says which device training uses.
 2. `./run dataset`: about 10 minutes. It ends with the boxes per class. Look at
    `data/dataset/preview/`: each asset must have one green box with its class name.
-3. `./run train`: slow on a CPU (measured here: 3 s per batch of 16 at 640 px on 4 cores, about
-   1 to 1.5 hours for 30 epochs; faster with more cores). It ends with precision, recall and
-   mAP50 on the validation pictures (expect above 0.9 on made-up pictures this simple).
+3. `./run train`: its first line says the device. On the GPU, minutes; on the CPU (the failsafe)
+   slow: measured here 3 s per batch of 16 at 640 px on 4 cores, about 1 to 1.5 hours for 30
+   epochs. It ends with precision, recall and mAP50 on the validation pictures.
 4. `./run screen`: on the last survey (`~/survey_logs/latest`; another run: `./run screen
    ~/survey_logs/<run>`). It prints the asset list and the score.
 5. Passed when precision and recall are both at least 0.8 ("PASS" at the end).
 
 **Status.** In review (pull request open).
 - 2026-12-06: built. Waiting for your real run.
+- 2026-12-06: your AMD GPU (ROCm): setup's PyTorch build is `auto` (uv finds the GPU through
+  ROCm), with the CPU build as failsafe. `./run train` and `./run screen` test the GPU and use
+  it, else the CPU; training that fails on the GPU starts again on the CPU. Doctor says which.
 
 ---
 

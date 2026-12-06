@@ -90,7 +90,7 @@ give the same set).
 | Library | Version | Licence | Used for |
 |---|---|---|---|
 | ultralytics | 8.4.228 | AGPL-3.0 | YOLO: training and detection (step 4) |
-| torch | 2.15.0 (CPU build) | BSD-3-Clause | ultralytics' engine |
+| torch | 2.15.0 (ROCm, CUDA or CPU build) | BSD-3-Clause | ultralytics' engine |
 | torchvision | 0.29.2 | BSD-3-Clause | ultralytics' image operations |
 | ortools | 9.15.6755 | Apache-2.0 | The rover's visit order (step 6) |
 | pytest | 9.2.0 | MIT | Tests (requirements-dev.txt) |
@@ -110,15 +110,39 @@ source must be shared under the AGPL too.
 **Where it runs.** Only in the screening tools (`screening/`, `./run dataset`, `./run train`,
 `./run screen`), plain Python in `.venv`. No ROS node imports it.
 
-**PyTorch, CPU build (the default).** `uv pip install --torch-backend cpu` takes torch and
-torchvision from PyTorch's own CPU index (torch `2.15.0+cpu`). The first setup downloads about
-300 MB in all (an estimate: download.pytorch.org could not be reached where this was written).
+**PyTorch: which build.** Setup step 5 runs `uv pip install --torch-backend <build>`. The build
+is `TORCH_BACKEND`; default `auto`, and after that the build chosen last time
+(`.venv/torch-backend`).
 
-**PyTorch for an NVIDIA GPU.** Run `TORCH_BACKEND=cu130 SETUP_STEPS=5 ./run setup` (or `auto`:
-uv picks the build for your driver). Setup then replaces torch and torchvision. The CUDA build
-is large: the torch wheel alone is 514 MB, and with NVIDIA's libraries the venv grows by about
-5 GB. Then train with `./run train --device 0`. Back to CPU: `TORCH_BACKEND=cpu SETUP_STEPS=5
-./run setup`.
+- `auto`: uv looks for a GPU. AMD: it asks ROCm's `rocm_agent_enumerator` for the GPU
+  architecture (gfx1100, ...) and takes the newest ROCm build of PyTorch that supports it
+  (rocm7.2, 7.1 or 7.0). NVIDIA: the CUDA build for the driver. No GPU: the CPU build.
+- `cpu`, `rocm7.2`, `rocm7.1`, `cu130`, ...: that build.
+- **The failsafe:** when the chosen GPU build cannot be installed (for example PyTorch has no
+  build of the pinned version for that ROCm), setup says so and installs the CPU build.
+- Change it: `TORCH_BACKEND=rocm7.1 SETUP_STEPS=5 ./run setup` (setup then replaces torch and
+  torchvision). Back to the GPU after a fallback: `TORCH_BACKEND=auto SETUP_STEPS=5 ./run setup`.
+- Sizes: the CPU build, about 300 MB in all (an estimate). A GPU build is several GB (the CUDA
+  torch wheel alone is 514 MB, and the venv grows by about 5 GB with NVIDIA's libraries; the
+  ROCm build is of the same order). download.pytorch.org could not be reached where this was
+  written, so the CPU and ROCm sizes are estimates.
+
+**Training on the GPU, the CPU as failsafe.** `./run train` and `./run screen` choose the device
+(`--device auto`, the default):
+
+1. PyTorch must see a GPU (AMD GPUs with ROCm count as `cuda` devices in PyTorch), and a small
+   test on it (a matrix product) must pass. Else they use the CPU and say why.
+2. If training on the GPU fails later (memory, a missing kernel), `./run train` starts again on
+   the CPU, from the base weights. `./run screen` does the same.
+3. `--device cpu` forces the CPU.
+
+`./run doctor` says which device training will use. On an AMD GPU, when it says the CPU:
+- your user must be in the groups `render` and `video`: `sudo usermod -aG render,video $USER`,
+  then log out and in again;
+- `rocminfo` must list the GPU;
+- a GPU that ROCm does not support officially (for example some Radeon RX 6000 cards) may work
+  with `HSA_OVERRIDE_GFX_VERSION` (10.3.0 for RDNA2, 11.0.0 for RDNA3), set before `./run train`.
+  This is AMD's own workaround, not tested here.
 
 **Model weights** (`weights.lock`, downloaded by setup step 6 into `weights/`):
 
@@ -140,8 +164,9 @@ ultralytics download files.
 
 Step 4 (written where Gazebo, ROS and PyTorch's own index were not available):
 
-- the CPU build `torch==2.15.0+cpu` and `torchvision==0.29.2+cpu` on download.pytorch.org for
-  Python 3.14 (the PyPI builds of the same versions were installed and run here);
+- the CPU and ROCm builds of torch 2.15.0 and torchvision 0.29.2 on download.pytorch.org for
+  Python 3.14, and which ROCm versions have them (the PyPI builds of the same versions were
+  installed and run here; training on a real GPU was not tested: there is no GPU here);
 - that Gazebo Jetty's bounding-box camera saves the pictures and boxes as gz-sensors' source
   says (`images/image_N.png`, `boxes/boxes_N.csv`), and gives ONE box for an asset made of
   several parts (pumps). Look at `data/dataset/preview/` after `./run dataset`;

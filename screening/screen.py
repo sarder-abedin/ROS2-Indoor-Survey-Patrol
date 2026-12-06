@@ -161,7 +161,7 @@ def main(argv=None):
     parser.add_argument("--model", default=common.DETECTOR)
     parser.add_argument("--conf", type=float, default=0.5, help="YOLO's confidence threshold")
     parser.add_argument("--imgsz", type=int, default=640)
-    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--device", default="auto", help="auto (GPU if it works), cpu, 0")
     parser.add_argument("--max-range", type=float, default=12.0,
                         help="detections farther than this (metres) are not used")
     parser.add_argument("--merge-m", type=float, default=0.7)
@@ -189,7 +189,17 @@ def main(argv=None):
     pictures = read_pictures(bag)
     print(f"screen: {len(pictures)} pictures in {bag}")
     model = YOLO(args.model)
-    detections = detect(pictures, model, args, np, cv2)
+    args.device, why = common.pick_device(args.device)
+    print(f"screen: YOLO on {why}")
+    try:
+        detections = detect(pictures, model, args, np, cv2)
+    except Exception as exc:
+        if args.device == "cpu":
+            raise
+        print(f"screen: the GPU failed ({type(exc).__name__}: {exc}); again on the CPU",
+              file=sys.stderr)
+        args.device = "cpu"
+        detections = detect(pictures, YOLO(args.model), args, np, cv2)
     print(f"screen: {len(detections)} detections with a depth, {time.time() - start:.0f} s")
     merged = geo.merge(detections, radius=args.merge_m, min_views=args.min_views)
     for a in merged:

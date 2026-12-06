@@ -16,6 +16,9 @@ bad() {  # bad <what> <fix command>
     printf '  PROBLEM  %s\n           fix: %s\n' "$1" "$2"
     problems=$((problems + 1))
 }
+warn() {  # warn <what> <what to do>: worth fixing, but nothing fails without it
+    printf '  WARN     %s\n           do: %s\n' "$1" "$2"
+}
 check() {  # check <what> <fix> <command...>: ok when the command succeeds
     local what="$1" fix="$2"; shift 2
     if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what" "$fix"; fi
@@ -130,10 +133,17 @@ if [ -x "$REPO/.venv/bin/python" ]; then
     check "requirements.txt installed (ortools, ultralytics, torch)" "SETUP_STEPS=5 ./run setup" \
         "$py" -c "import ortools, ultralytics, torch, torchvision"
     torch_build="$("$py" -c "import torch; print(torch.__version__)" 2>/dev/null || echo none)"
+    # The GPU for training (./run train): not required, the CPU is the failsafe, so a warning only
+    gpu="$(cd "$REPO" && "$py" -c "from screening.common import pick_device; print(pick_device()[1])" 2>/dev/null)"
     case "$torch_build" in
-        *+cpu) ok "PyTorch $torch_build (CPU build)" ;;
         none) ;;   # reported above
-        *) ok "PyTorch $torch_build (a GPU build: TORCH_BACKEND)" ;;
+        *+cpu) ok "PyTorch $torch_build (CPU build): ./run train uses the CPU"
+               echo "  info     for a GPU: TORCH_BACKEND=auto SETUP_STEPS=5 ./run setup" ;;
+        *) case "$gpu" in
+               GPU*) ok "PyTorch $torch_build: ./run train uses $gpu" ;;
+               *) warn "PyTorch $torch_build is a GPU build, but ./run train will use ${gpu:-the CPU}" \
+                      "AMD: groups render and video (sudo usermod -aG render,video \$USER, then log in again); rocminfo must list the GPU; a GPU ROCm does not list may need HSA_OVERRIDE_GFX_VERSION (see docs/DEPENDENCIES.md)" ;;
+           esac ;;
     esac
     check "requirements-dev.txt installed (pytest, flake8)" "SETUP_STEPS=5 ./run setup" \
         "$py" -c "import pytest, flake8"

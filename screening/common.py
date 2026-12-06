@@ -47,6 +47,31 @@ def quiet_ultralytics():
     os.environ["YOLO_AUTOINSTALL"] = "false"
 
 
+def pick_device(want="auto"):
+    """The device to run YOLO on: ("0", what) for the first GPU when it works, else ("cpu", why).
+
+    want: "auto" (the GPU if it works), "cpu", or a GPU number ("0"). A GPU must pass a small
+    test (a matrix product on it), not only be listed: a ROCm GPU that the PyTorch build does not
+    support is listed but fails at its first kernel. AMD GPUs (ROCm) and NVIDIA GPUs (CUDA) are
+    both "cuda" devices in PyTorch. Never fails: the CPU is the failsafe."""
+    if str(want) == "cpu":
+        return "cpu", "the CPU (asked)"
+    import torch
+    build = f"ROCm {torch.version.hip}" if torch.version.hip else (
+        f"CUDA {torch.version.cuda}" if torch.version.cuda else "CPU only")
+    if not torch.cuda.is_available():
+        return "cpu", f"the CPU: PyTorch ({torch.__version__}, {build}) sees no usable GPU"
+    index = 0 if str(want) == "auto" else int(want)
+    try:
+        x = torch.ones(256, 256, device=f"cuda:{index}")
+        (x @ x).sum().item()
+        name = torch.cuda.get_device_name(index)
+    except Exception as exc:   # any failure of the GPU test means: use the CPU
+        first = (str(exc).splitlines() or [type(exc).__name__])[0]
+        return "cpu", f"the CPU: the GPU test failed ({build}): {first}"
+    return str(index), f"GPU {index}: {name} ({build})"
+
+
 def need_file(path, how):
     if not os.path.isfile(path):
         print(f"missing: {path}\n  {how}", file=sys.stderr)

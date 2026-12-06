@@ -16,7 +16,10 @@
 #
 #   SETUP_STEPS="5 7" ./run setup   only these steps (e.g. after a requirements change)
 #   DRY_RUN=1 ./run setup           print the commands, run nothing
-#   TORCH_BACKEND=cu130 SETUP_STEPS=5 ./run setup   PyTorch for an NVIDIA GPU (default: cpu)
+#   TORCH_BACKEND=cpu SETUP_STEPS=5 ./run setup    which PyTorch build (default: auto, then the
+#                                                  last one chosen): auto = uv finds the GPU
+#                                                  (AMD: ROCm; NVIDIA: CUDA), else CPU; or cpu,
+#                                                  rocm7.2, rocm7.1, cu130 ...
 set -Eeo pipefail   # -E: the ERR trap also fires inside functions and ( ... )
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -34,7 +37,8 @@ declare -A UV_SHA256=(
     [aarch64]=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
 )
 UV="$REPO/.tools/uv/uv"
-TORCH_BACKEND="${TORCH_BACKEND:-cpu}"
+# PyTorch's build: as asked, else as chosen before (.venv/torch-backend), else auto
+TORCH_BACKEND="${TORCH_BACKEND:-$(cat "$REPO/.venv/torch-backend" 2>/dev/null || echo auto)}"
 
 fail() {
     echo "" >&2
@@ -206,11 +210,23 @@ if step 5 "the project's Python venv (.venv)"; then
     if [ -f .venv/torch-backend ] && [ "$(cat .venv/torch-backend)" != "$TORCH_BACKEND" ]; then
         reinstall=(--reinstall-package torch --reinstall-package torchvision)
     fi
-    echo "  (PyTorch: $TORCH_BACKEND build. The first time this downloads about 300 MB for the CPU build.)"
-    run "$UV" pip install --python .venv/bin/python --torch-backend "$TORCH_BACKEND" \
-        --excludes requirements-exclude.txt "${reinstall[@]}" -r requirements.txt -r requirements-dev.txt
+    echo "  PyTorch build: $TORCH_BACKEND. The first time this downloads about 300 MB (CPU build) or"
+    echo "  several GB (a GPU build: ROCm or CUDA)."
+    venv_install() {
+        run "$UV" pip install --python .venv/bin/python --torch-backend "$1" \
+            --excludes requirements-exclude.txt "${@:2}" -r requirements.txt -r requirements-dev.txt
+    }
+    if ! venv_install "$TORCH_BACKEND" "${reinstall[@]}"; then
+        [ "$TORCH_BACKEND" != cpu ] || fail "uv could not install requirements.txt (its output is above)."
+        # the failsafe: PyTorch may have no $TORCH_BACKEND build of the pinned version
+        echo "  WARNING: no PyTorch '$TORCH_BACKEND' build could be installed (see above): installing" \
+             "the CPU build instead. Training then runs on the CPU." >&2
+        TORCH_BACKEND=cpu
+        venv_install cpu --reinstall-package torch --reinstall-package torchvision
+    fi
     if [ -z "${DRY_RUN:-}" ]; then
         echo "$TORCH_BACKEND" > .venv/torch-backend
+        .venv/bin/python -c "import torch; print('  PyTorch', torch.__version__, '- GPU usable:', torch.cuda.is_available())" || true
         own="$(find .venv/lib -maxdepth 3 -path '*/site-packages/*' \( -iname 'numpy*' -o -iname 'opencv*' \
                -o -iname 'cv2*' \) -printf '%f ' 2>/dev/null || true)"
         [ -z "$own" ] || fail "uv put its own copy of $own into .venv (it would hide the system's)." \

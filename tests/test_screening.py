@@ -167,7 +167,8 @@ def test_requirements_pinned_and_never_what_ros_is_built_with(name):
 def test_setup_installs_with_pinned_uv_and_excludes():
     text = open(os.path.join(REPO, "scripts", "setup.sh")).read()
     assert "--excludes requirements-exclude.txt" in text
-    assert '--torch-backend "$TORCH_BACKEND"' in text
+    assert '--torch-backend "$1"' in text and "venv_install cpu" in text   # CPU failsafe
+    assert "echo auto" in text   # default: uv finds the GPU (ROCm, CUDA), else CPU
     assert "UV_VERSION=" in text and "sha256sum -c" in text
 
 
@@ -175,3 +176,93 @@ def test_weights_lock_has_the_base_weights():
     import weights
     names = [name for name, _, _ in weights.entries()]
     assert "yolo26n.pt" in names and "Ultralytics/Arial.ttf" in names
+
+
+class FakeTorch:
+    """A stand-in for torch: a GPU that is missing, broken or working."""
+
+    def __init__(self, gpu="works", hip="7.2.1"):
+        import types
+        self.__version__ = "2.15.0+rocm7.2" if hip else "2.15.0+cpu"
+        self.version = types.SimpleNamespace(hip=hip, cuda=None)
+        state = gpu
+
+        class Cuda:
+            @staticmethod
+            def is_available():
+                return state != "missing"
+
+            @staticmethod
+            def get_device_name(index):
+                return "AMD Radeon RX 7900 XTX"
+        self.cuda = Cuda()
+        self.gpu = gpu
+
+    def ones(self, *shape, device):
+        if self.gpu == "broken":
+            raise RuntimeError("HIP error: invalid device function\nmore")
+        return _Tensor()
+
+
+class _Tensor:
+    def __matmul__(self, other):
+        return self
+
+    def sum(self):
+        return self
+
+    def item(self):
+        return 1.0
+
+
+@pytest.mark.parametrize("gpu, want, device, says", [
+    ("works", "auto", "0", "GPU 0: AMD Radeon RX 7900 XTX (ROCm 7.2.1)"),
+    ("works", "cpu", "cpu", "asked"),
+    ("missing", "auto", "cpu", "sees no usable GPU"),
+    ("broken", "auto", "cpu", "the GPU test failed (ROCm 7.2.1): HIP error: invalid device"),
+])
+def test_device_is_the_gpu_only_when_it_works(monkeypatch, gpu, want, device, says):
+    import sys
+    from screening import common
+    monkeypatch.setitem(sys.modules, "torch", FakeTorch(gpu))
+    got, why = common.pick_device(want)
+    assert got == device and says in why
+
+
+def test_training_falls_back_to_the_cpu_when_the_gpu_fails(monkeypatch, tmp_path, capsys):
+    """The failsafe: training that fails on the GPU starts again on the CPU."""
+    import sys
+    import types
+    from screening import common, train
+    devices = []
+
+    class YOLO:
+        def __init__(self, path):
+            pass
+
+        def train(self, device, **kw):
+            devices.append(device)
+            if device != "cpu":
+                raise RuntimeError("HIP out of memory")
+            best = tmp_path / "train" / "run" / "weights"
+            best.mkdir(parents=True)
+            (best / "best.pt").write_text("model")
+
+        def val(self, device, **kw):
+            devices.append(f"val:{device}")
+            box = types.SimpleNamespace(mp=0.9, mr=0.9, map50=0.95)
+            return types.SimpleNamespace(box=box)
+
+    monkeypatch.setitem(sys.modules, "torch", FakeTorch("works"))
+    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=YOLO))
+    data, weights = tmp_path / "data.yaml", tmp_path / "yolo26n.pt"
+    data.write_text("x")
+    weights.write_text("x")
+    monkeypatch.setattr(common, "BASE_WEIGHTS", str(weights))
+    monkeypatch.setattr(common, "TRAIN_RUNS", str(tmp_path / "train"))
+    monkeypatch.setattr(common, "DETECTOR", str(tmp_path / "detector.pt"))
+    monkeypatch.setattr(common, "quiet_ultralytics", lambda: None)
+    assert train.main(["--data", str(data), "--seed", "1"]) == 0
+    assert devices == ["0", "cpu", "val:cpu"]
+    assert "training again on the CPU" in capsys.readouterr().err
+    assert (tmp_path / "detector.pt").read_text() == "model"
