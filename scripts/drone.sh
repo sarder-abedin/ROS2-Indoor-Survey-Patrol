@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# The drone's step-2 parts of the drone tab (./run):
+# The drone's parts of the drone tab (./run):
 #   drone.sh slam     its map and position without GPS (launch/drone_slam.launch.py)
 #   drone.sh flight   Nav2 and the pilot (launch/drone_flight.launch.py), started only once the
 #                     drone's odometry exists: Nav2's costmaps need its transforms (lesson 6)
-# FLIGHT_HEIGHT_M (scenario.yaml flight_height_m) is the flying height.   DRY_RUN=1 prints
+#   drone.sh survey   the survey (launch/drone_survey.launch.py), started only once the drone
+#                     flies: explore_lite, the recording, the map, back to the dock, landing
+# FLIGHT_HEIGHT_M (scenario.yaml flight_height_m) is the flying height, SURVEY_TIMEOUT_MIN the
+# longest exploration. The survey goes to $SURVEY_LOG_DIR/survey (the run's log folder).
+# DRY_RUN=1 prints the command.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WHAT="${1:?usage: drone.sh slam|flight}"
+WHAT="${1:?usage: drone.sh slam|flight|survey}"
 HEIGHT="${FLIGHT_HEIGHT_M:-2.0}"
+OUT="${SURVEY_LOG_DIR:-$HOME/survey_logs/$(date +%Y%m%d_%H%M%S)}/survey"
 case "$WHAT" in
     slam)   cmd=(ros2 launch survey_patrol_bringup drone_slam.launch.py "height_m:=$HEIGHT") ;;
     flight) cmd=(ros2 launch survey_patrol_bringup drone_flight.launch.py "height_m:=$HEIGHT") ;;
-    *) echo "usage: drone.sh slam|flight" >&2; exit 2 ;;
+    survey) cmd=(ros2 launch survey_patrol_bringup drone_survey.launch.py "out_dir:=$OUT"
+                 "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}") ;;
+    *) echo "usage: drone.sh slam|flight|survey" >&2; exit 2 ;;
 esac
 if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD RUN: ${cmd[*]}"
@@ -31,5 +38,23 @@ if [ "$WHAT" = flight ]; then
         fi
     done
     echo "The odometry is there: starting Nav2 and the pilot."
+fi
+if [ "$WHAT" = survey ]; then
+    # The pilot says its state once per change, "latched" (transient local): ask for that, or a
+    # late listener would never hear "flying".
+    echo "Waiting until the drone flies (/drone/pilot/state, the flight_drone part) ..."
+    SECONDS=0
+    until timeout 10 ros2 topic echo --once /drone/pilot/state --field data \
+            --qos-durability transient_local --qos-reliability reliable 2>/dev/null \
+            | grep -qx flying; do
+        if [ "$SECONDS" -ge "${FLY_WAIT_S:-900}" ]; then
+            echo "The drone did not fly within ${FLY_WAIT_S:-900} s: the survey is not started." \
+                 "Look at the flight_drone lines (the pilot says why)." >&2
+            exit 1
+        fi
+        sleep 2
+    done
+    mkdir -p "$OUT"
+    echo "The drone flies: starting the survey (map and recording: $OUT)."
 fi
 exec "${cmd[@]}"

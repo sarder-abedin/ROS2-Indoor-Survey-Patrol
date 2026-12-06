@@ -5,7 +5,8 @@
 #
 #   sim       Gazebo and both PX4s                              (scripts/sim.sh)
 #   drone     everything of the drone: sensor bridge, MAVROS,    (bridge.sh, link.sh,
-#             its map and position (slam_drone), Nav2 and pilot   drone.sh slam|flight)
+#             its map and position (slam_drone), Nav2 and pilot   drone.sh slam|flight|survey)
+#             (flight_drone), the survey (survey_drone)
 #   rover     everything of the rover: sensor bridge, MAVROS
 #   scenario  the story of the run, one short line per event    (survey_patrol's readiness node)
 #
@@ -89,6 +90,9 @@ while read -r id; do
     PARTS+=("$id|bridge_$id|$WAIT $S/bridge.sh $id" "$id|link_$id|$WAIT $S/link.sh $id")
     if [ "$id" = drone ]; then     # step 2: the drone maps and flies
         PARTS+=("drone|slam_drone|$WAIT $S/drone.sh slam" "drone|flight_drone|$WAIT $S/drone.sh flight")
+        if [ "$SURVEY" = 1 ]; then     # step 3: it surveys the warehouse by itself
+            PARTS+=("drone|survey_drone|$WAIT $S/drone.sh survey")
+        fi
     fi
 done < <(python3 "$S/settings.py" ids)
 PARTS+=("scenario|readiness|$WAIT $S/ros.sh ros2 run survey_patrol readiness")
@@ -111,7 +115,8 @@ for entry in "${PARTS[@]}"; do
 done
 
 if [ -n "${DRY_RUN:-}" ]; then
-    echo "settings: HEADLESS=$HEADLESS GZ_VERBOSE=$GZ_VERBOSE FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M"
+    echo "settings: HEADLESS=$HEADLESS GZ_VERBOSE=$GZ_VERBOSE FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" \
+         "SURVEY=$SURVEY SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN"
     for entry in "${PARTS[@]}"; do
         rest="${entry#*|}"
         echo "tab ${entry%%|*}: part ${rest%%|*}: ${rest#*|}"
@@ -124,7 +129,7 @@ mkdir -p "$LOG_DIR"
 ln -sfn "$LOG_DIR" "$HOME/survey_logs/latest"
 # Everything a part needs from this start: the settings and where the logs go
 ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
-      "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M")
+      "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" "SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN")
 "${TMUX_CMD[@]}" -f /dev/null new-session -d -s "$SESSION" -n "${TABS[0]}" -c "$REPO" \
     "$(printf '%q ' "${ENVS[@]}")${CMDS[0]}"
 # a tab whose program stopped stays on screen, so its error can be read

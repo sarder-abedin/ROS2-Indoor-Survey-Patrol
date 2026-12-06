@@ -19,6 +19,11 @@ echo "  ros2 topic echo --once /drone/pilot/state    the drone: waiting, flying,
 echo "  ros2 topic hz /drone/scan               the lidar slice the map is made of (10 Hz)"
 echo "  ros2 service call /drone/land std_srvs/srv/Trigger      land the drone"
 echo "  ros2 service call /drone/takeoff std_srvs/srv/Trigger   take off again"
+echo "  ros2 topic echo /drone/survey/events     the survey's story (step 3)"
+echo "  ros2 topic echo --once /drone/explore/status   explore_lite: exploring or complete"
+echo "  ros2 topic hz /drone/survey/camera_pose  survey pictures (one each metre flown)"
+echo "  ros2 topic pub --once /drone/explore/resume std_msgs/msg/Bool '{data: false}'  stop exploring"
+echo "  ros2 bag info ~/survey_logs/latest/survey/bag   the recording (after the survey)"
 cd "$REPO"
 rm -f "$rc"
 RC

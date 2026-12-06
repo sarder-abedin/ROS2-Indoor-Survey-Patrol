@@ -9,7 +9,9 @@ and each sensor stream, and prints one short line per event:
     everything is up: 7 of 7 ...
 
 From step 2 on it also tells the drone's flight (its pilot's state: taking off, flying, ...) and
-how its map grows ("drone: map 412 m2 known"), the test of step 2.
+how its map grows ("drone: map 412 m2 known"), the test of step 2. From step 3 on it tells the
+survey's story (survey_mission's /drone/survey/events: "survey: 40% of the floor mapped", ...);
+the map lines then stop, the survey's own lines say it in %.
 
 A stream's rate is measured over `rate_window_s` after its first message. When everything is up
 it stops listening to the sensors (the bridge's lazy image topics then stop converting) and keeps
@@ -119,7 +121,7 @@ PILOT_STATES = {
     "waiting": "waiting until PX4 flies on the SLAM position",
     "ready": "PX4 flies on the SLAM position: ready to take off",
     "taking_off": "taking off",
-    "flying": "flying: click a goal in RViz (./run view, '2D Goal Pose')",
+    "flying": "flying (without the survey, SURVEY=0: click a goal in RViz, '2D Goal Pose')",
     "landing": "landing",
     "px4_control": "PX4 took over (failsafe?): look at the sim and drone tabs",
     "landed": "landed",
@@ -179,6 +181,10 @@ def main(args=None):
             self.growth = MapGrowth()
             self.create_subscription(String, "/drone/pilot/state", self.on_pilot, latched)
             self.create_subscription(OccupancyGrid, "/drone/map", self.on_map, latched)
+            self.surveying = False
+            self.create_subscription(
+                String, "/drone/survey/events", self.on_survey,
+                QoSProfile(depth=50, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL))
             self.create_timer(0.5, self.tick)
             print("checking that every part is up ...", flush=True)
 
@@ -188,7 +194,13 @@ def main(args=None):
         def on_pilot(self, msg):
             self.say("drone: " + PILOT_STATES.get(msg.data, msg.data))
 
+        def on_survey(self, msg):
+            self.surveying = True
+            self.say("survey: " + msg.data)
+
         def on_map(self, msg):
+            if self.surveying:
+                return
             line = self.growth.update(known_area_m2(msg.data, msg.info.resolution),
                                       time.monotonic())
             if line:

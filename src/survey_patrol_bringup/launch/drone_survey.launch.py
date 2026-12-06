@@ -1,0 +1,108 @@
+"""The drone's survey (step 3): the `survey_drone` part of the drone tab, started once it flies.
+
+    ros2 launch survey_patrol_bringup drone_survey.launch.py out_dir:=~/survey_logs/latest/survey
+
+* explore_lite (m-explore-ros2, built from source)  frontier exploration: sends Nav2
+                         (/drone/navigate_to_pose) to the nearest edge between known and unknown
+                         space on Nav2's global costmap, until none is left
+* map_saver (Nav2) + its lifecycle manager          saves the map when asked
+* survey_camera (survey_patrol)                     a colour + depth picture each metre, with the
+                                                    camera's pose: /drone/survey/...
+* rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
+* survey_mission (survey_patrol)                    the order: explore, save the map, back to the
+                                                    dock, land. When it ends, this launch ends,
+                                                    and rosbag2 closes the recording.
+
+Frames and topics as in the flight (launch/drone_flight.launch.py): namespace /drone, frames
+drone/..., /tf not remapped.
+"""
+
+import os
+
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, OpaqueFunction,
+                            RegisterEventHandler)
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
+from launch_ros.actions import Node
+
+NS = "drone"
+# What rosbag2 records: everything survey_camera gives per picture, and the story
+RECORDED = ["survey/image", "survey/depth", "survey/camera_pose", "survey/camera_info",
+            "survey/depth_info", "survey/events"]
+
+
+def explore_params():
+    """explore_lite's parameters: its sample config/params.yaml (m-explore-ros2 326cf8a), with the
+    drone's frame, Nav2's global costmap (unknown space kept: track_unknown_space) instead of the
+    raw map, and no return to the start (survey_mission flies back itself, then lands)."""
+    return {
+        "robot_base_frame": f"{NS}/base_link",
+        "costmap_topic": "global_costmap/costmap",
+        "costmap_updates_topic": "global_costmap/costmap_updates",
+        "visualize": True,                    # /drone/explore/frontiers (RViz)
+        "planner_frequency": 0.5,             # a new choice every 2 s (sample: 0.15)
+        "progress_timeout": 30.0,             # no progress for 30 s: that edge is given up
+        "potential_scale": 3.0,
+        "orientation_scale": 0.0,
+        "gain_scale": 1.0,
+        "transform_tolerance": 0.3,
+        "min_frontier_size": 0.75,
+        "return_to_init": False,
+        "use_sim_time": False,
+    }
+
+
+def floor_m2(world_yaml):
+    """The warehouse's floor area inside its outer walls (worlds/warehouse.yaml `size`). Used only
+    for the "% mapped" lines."""
+    with open(world_yaml) as handle:
+        x, y = yaml.safe_load(handle)["size"]
+    return float(x) * float(y)
+
+
+def bag_command(out_dir):
+    return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap",
+            "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
+
+
+def _nodes(context):
+    out_dir = os.path.expanduser(context.launch_configurations["out_dir"])
+    timeout = float(context.launch_configurations["timeout_min"])
+    share = get_package_share_directory("survey_patrol_bringup")
+    common = {"use_sim_time": False}
+    mission = Node(package="survey_patrol", executable="survey_mission", namespace=NS,
+                   output="screen",
+                   parameters=[common, {"out_dir": out_dir, "timeout_min": timeout,
+                                        "floor_m2": floor_m2(os.path.join(share, "worlds",
+                                                                          "warehouse.yaml"))}])
+    return [
+        Node(package="explore_lite", executable="explore", name="explore_node", namespace=NS,
+             output="screen", parameters=[explore_params()]),
+        Node(package="nav2_map_server", executable="map_saver_server", name="map_saver",
+             namespace=NS, output="screen",
+             parameters=[common, {"save_map_timeout": 5.0}]),
+        Node(package="nav2_lifecycle_manager", executable="lifecycle_manager",
+             name="lifecycle_manager_survey", namespace=NS, output="screen",
+             parameters=[common, {"autostart": True, "bond_timeout": 0.0,
+                                  "node_names": ["map_saver"]}]),
+        Node(package="survey_patrol", executable="survey_camera", namespace=NS, output="screen",
+             parameters=[common]),
+        ExecuteProcess(cmd=bag_command(out_dir), name="survey_bag", output="screen"),
+        mission,
+        # the mission ended: stop everything here (rosbag2 then closes the recording)
+        RegisterEventHandler(OnProcessExit(target_action=mission, on_exit=[
+            EmitEvent(event=Shutdown(reason="the survey is over"))])),
+    ]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument("out_dir", default_value="~/survey_logs/latest/survey",
+                              description="where the map and the recording go"),
+        DeclareLaunchArgument("timeout_min", default_value="30",
+                              description="the longest exploration (minutes)"),
+        OpaqueFunction(function=_nodes),
+    ])

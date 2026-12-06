@@ -18,7 +18,8 @@ def load(name):
 
 
 # The launch files' helpers are plain Python; the launch libraries are stand-ins here (no ROS).
-STAND_INS = ("launch", "launch.actions", "launch.substitutions",
+STAND_INS = ("launch", "launch.actions", "launch.substitutions", "launch.event_handlers",
+             "launch.events",
              "launch.launch_description_sources", "launch_ros", "launch_ros.actions",
              "launch_ros.descriptions", "ament_index_python", "ament_index_python.packages")
 

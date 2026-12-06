@@ -39,7 +39,7 @@ ROLES = {
     "rover": {"instance": 2, "autostart": 4009},   # PX4 airframe 4009_gz_r1_rover
 }
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
-           "flight_height_m": float}
+           "flight_height_m": float, "survey": bool, "survey_timeout_min": float}
 # the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
 FLIGHT_HEIGHT_RANGE_M = (1.0, 4.0)
 VEHICLE_FIELDS = ("type", "instance", "fcu_url", "tgt_system", "model", "gz_model", "autostart",
@@ -107,6 +107,9 @@ def load(path=None, overrides=(), environ=None):
     if not low <= settings["flight_height_m"] <= high:
         raise SettingsError(f"flight_height_m {settings['flight_height_m']:g} is outside "
                             f"{low:g} .. {high:g} m.")
+    if not 1.0 <= settings["survey_timeout_min"] <= 240.0:
+        raise SettingsError(f"survey_timeout_min {settings['survey_timeout_min']:g} is outside "
+                            "1 .. 240 minutes.")
     settings["fleet"] = _fleet(data.get("fleet"), path)
     settings["faults"] = _faults(data.get("faults") or [], path)
     seeds = data.get("seeds") or {}

@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>
     The glue of the indoor survey patrol: the nodes that tell the run's story and tie the
-    standard packages together (readiness check, the drone's frames, SLAM pose to PX4 and pilot; later the mission steps, asset list, dispatch,
+    standard packages together (readiness check, the drone's frames, SLAM pose to PX4 and pilot, the survey's pictures and mission; later asset list, dispatch,
     report). Every algorithm is a standard package's; this package only connects them.
   </description>
   <maintainer email="sarder.abedin@gmail.com">sarder-abedin</maintainer>
@@ -19,6 +19,12 @@
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>mavros_msgs</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
+  <!-- step 3: the survey (survey_camera, survey_mission) -->
+  <exec_depend>action_msgs</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>explore_lite_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

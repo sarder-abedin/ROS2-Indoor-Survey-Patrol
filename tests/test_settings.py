@@ -104,3 +104,17 @@ def test_env_lines_and_cli(capsys):
     assert capsys.readouterr().out.strip() == "1"
     assert settings.main(["vehicle", "nobody", "instance"]) == 2
     assert settings.main(["env", "BOGUS=1"]) == 2
+
+
+def test_survey_settings(tmp_path):
+    base = open(settings.DEFAULT_FILE).read()
+    got = settings.load(overrides=["SURVEY=0", "SURVEY_TIMEOUT_MIN=5"], environ={})
+    assert got["survey"] is False and got["survey_timeout_min"] == 5.0
+    bad = tmp_path / "s.yaml"
+    bad.write_text(base.replace("survey_timeout_min: 30", "survey_timeout_min: 0.5"))
+    try:
+        settings.load(str(bad), environ={})
+    except settings.SettingsError as exc:
+        assert "survey_timeout_min" in str(exc)
+    else:
+        raise AssertionError("a timeout under 1 minute was accepted")

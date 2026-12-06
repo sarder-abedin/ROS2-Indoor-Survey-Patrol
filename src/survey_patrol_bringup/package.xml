@@ -33,6 +33,11 @@
   <exec_depend>nav2_mppi_controller</exec_depend>
   <exec_depend>nav2_navfn_planner</exec_depend>
   <exec_depend>nav2_costmap_2d</exec_depend>
+  <!-- step 3: the survey. explore_lite is built from source (survey.repos): rosdep skips it -->
+  <exec_depend>explore_lite</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
   <exec_depend>survey_patrol</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 2 done: your real run passed).
+Last updated: 2026-12-06 (step 3 built, pull request open; waiting for your real run).
 
 **Progress: 2 of 6 steps done. 4 steps left (3, 4, 5, 6).** The count changes only when your
 real run of a step passes.
@@ -30,6 +30,9 @@ each time something changes.
 
 ### Current state
 
+- **Step 3 is built and in review** (pull request open). It is not tested in a real run yet.
+  What only a real run can show is listed in [Step 3: Status](#step-3-survey).
+- `./run ci static tests`: lint and 78 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -64,6 +67,14 @@ each time something changes.
 
 ### Files involved
 
+Step 3 (all listed in [Step 3: Where](#step-3-survey)):
+
+- `src/survey_patrol/survey_patrol/`: `survey.py` (the logic), `survey_mission.py`,
+  `survey_camera.py`; `readiness.py` (the survey's lines).
+- `src/survey_patrol_bringup/launch/drone_survey.launch.py`; `rviz/survey.rviz`.
+- `scripts/drone.sh`, `scripts/session.sh`, `scripts/settings.py`, `scenario.yaml` (`survey`,
+  `survey_timeout_min`).
+
 Step 2 (all listed in [Step 2: Where](#step-2-drone-flight-without-gps)):
 
 - `src/survey_patrol/survey_patrol/`: `flight.py` (the logic), `drone_frames.py`,
@@ -87,6 +98,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: step 3 started and built (pull request open). Once the drone flies, explore_lite
+  explores by itself; a picture pair is recorded each metre (rosbag2); at the end Nav2's
+  map_saver saves the map, and the drone flies back to its dock and lands. The scenario tab tells
+  the survey ("40% of the floor mapped", ...). `./run SURVEY=0` keeps step 2's clicked goals.
 - 2026-12-06: step 2 done: your real run passed. The drone took off by itself, flew to a
   clicked goal, and the map grew from 5 to 70 m2.
 - 2026-12-06: step 2 started and built (PR #9). The drone gets its position from
@@ -136,9 +151,11 @@ Newest first:
 
 ### Next step
 
-1. Step 3 (the survey) starts when you say so: the drone explores the warehouse by itself
-   (explore_lite), records the pictures, saves the map and lands on its dock.
-2. When its real run passes: 3 of 6 done, 3 left.
+1. You merge the step-3 pull request, install the new packages and run it (the commands are in
+   [Step 3: Test](#step-3-survey)).
+2. You send the result (screenshots, `./run logs 80`). Each broken link gets a fix.
+3. When the drone maps the warehouse by itself, step 3 is done: 3 of 6, 3 left.
+4. Before step 4: your decision on ultralytics' AGPL-3.0 licence, and on uv.
 
 ## Steps
 
@@ -165,7 +182,7 @@ your test*, *done* (your real run passed).
 |---|---|---|
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
-| 3 | Survey: exploration, recording, map saved, landing | planned |
+| 3 | Survey: exploration, recording, map saved, landing | in review |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
@@ -412,23 +429,115 @@ Log:
 
 ## Step 3: Survey
 
-**What.** The drone explores the whole warehouse by itself, records it, saves the map and lands.
+**What.** Once the drone flies, it explores the whole warehouse by itself. While it flies it
+records a colour and a depth picture each metre, with where the camera was. When nothing is left
+to explore, the map is saved, the drone flies back to its dock and lands.
 
-**Why.** Nobody has a map of the building. The survey makes the map and the pictures that the
-screening uses.
+**Why.** Nobody has a map of the building. The survey makes the map (the rover uses it in step 5)
+and the pictures (the screening uses them in step 4).
 
-**How (plan).**
-- `explore_lite` sends Nav2 to the next unmapped frontier until none is left.
-- `rosbag2` records the colour and depth images and the drone's pose for each frame.
-- Nav2's `map_saver` saves the map. The drone flies back to its dock and lands.
+**How.** Standard packages again; the project's nodes only connect them.
 
-**Which.** explore_lite (built from source, pinned), rosbag2, Nav2 map_saver.
+```
+the pilot says "flying" (step 2)
+  -> scripts/drone.sh survey starts launch/drone_survey.launch.py:
+explore_lite (explore_node)  reads Nav2's global costmap, picks the nearest edge between known and
+                             unknown space (a "frontier"), sends it to Nav2 (navigate_to_pose);
+                             again and again, until no frontier is left: "exploration_complete"
+survey_camera                each metre flown (or 30 degrees turned): one colour picture (JPEG),
+                             one depth picture, the camera's pose in the map, the two cameras'
+                             intrinsics: /drone/survey/...
+rosbag2 (ros2 bag record)    records /drone/survey/... into <run folder>/survey/bag (MCAP)
+survey_mission               the order: exploring -> save the map (Nav2 map_saver) -> fly to the
+                             dock (Nav2) -> land (the pilot) -> done. It tells the story:
+                             /drone/survey/events -> the scenario tab ("survey: 40% of the floor
+                             mapped", ...). When it is done the launch file stops, and rosbag2
+                             closes the recording.
+```
 
-**Where.** To be filled in when the step starts.
+- **When it starts.** The `survey_drone` part waits until the pilot's state is "flying" (it asks
+  for the latched value: the pilot says its state only when it changes). explore_lite starts to
+  explore at once when it starts, so it must not start on the ground.
+- **What explore_lite reads.** Nav2's global costmap (`/drone/global_costmap/costmap`), as its
+  documentation suggests. Its `track_unknown_space` is on (step 2), so unknown space stays
+  unknown. A frontier Nav2 cannot reach is given up after 30 s without progress.
+- **The pictures.** The colour camera gives 1920 x 1080 pictures 24 times a second (6 MB each):
+  far too much to record. `survey_camera` takes one pair each metre flown or 30 degrees turned.
+  It subscribes to the cameras only for that moment, so the bridge converts the big pictures only
+  then. A colour and a depth picture form a pair when their Gazebo stamps are at most 0.1 s apart.
+  Colour is stored as JPEG (quality 90, about 0.3 MB); depth as it came (32-bit float metres,
+  640 x 480, 1.2 MB).
+- **Where the camera was.** The SLAM pose (x, y, heading) plus PX4's height and tilt, plus where
+  the camera sits on the drone (from the model). The camera looks along the pose's x axis.
+- **The intrinsics** are the ideal pinhole Gazebo renders, from the model: colour 1920 x 1080,
+  1.204 rad wide; depth 640 x 480, 1.274 rad wide (PX4-gazebo-models at PX4 v1.17.0's commit).
+  Both cameras sit at the same place on the drone.
+- **The dock** is (0, 0) in the drone's map: slam_toolbox's map starts where the drone starts.
+- **"% of the floor".** The known area divided by the floor area inside the outer walls
+  (40 x 30 m, from `worlds/warehouse.yaml`). It is only for the story line; it never reaches
+  100 %: shelves, walls and places the drone cannot reach stay unknown.
+- **Time limit.** `survey_timeout_min` (30): then exploration stops, and the map is saved anyway.
+- **If PX4 takes over or the drone lands early,** the map is saved and the survey stops.
+- **Without the survey:** `./run SURVEY=0` flies only to goals clicked in RViz, as in step 2.
 
-**Test.** The drone maps the whole warehouse by itself.
+**Which.**
+- explore_lite: m-explore-ros2 commit `326cf8a` (built from source, step 1). Its parameters,
+  topics (`explore/status`, `explore/resume`, `explore/frontiers`) and action name
+  (`navigate_to_pose`) checked in its source at that commit.
+- Nav2 1.5.3 `map_saver_server` (service `map_saver/save_map`, `nav2_msgs/srv/SaveMap`), with its
+  own lifecycle manager (`bond_timeout 0`).
+- rosbag2 0.33.4 (`ros2 bag record -o ... -s mcap --topics ...`), MCAP storage.
+- ros2cli 0.40.10 (`ros2 topic echo --qos-durability transient_local`, for the wait).
+- OpenCV and NumPy from apt (python3-opencv, python3-numpy) for the JPEG.
 
-**Status.** Planned.
+**Where.**
+
+| Path | Holds |
+|---|---|
+| `src/survey_patrol/survey_patrol/survey.py` | The logic without ROS: the mission's order, when a picture is due, the camera's pose, the intrinsics. |
+| `src/survey_patrol/survey_patrol/survey_mission.py` | The mission sequencer: explore_lite's status, map_saver, Nav2 to the dock, landing; `/drone/survey/events`. |
+| `src/survey_patrol/survey_patrol/survey_camera.py` | The survey pictures and the camera's pose: `/drone/survey/...`. |
+| `src/survey_patrol/survey_patrol/readiness.py` | Also the survey's lines in the scenario tab. |
+| `src/survey_patrol_bringup/launch/drone_survey.launch.py` | Part `survey_drone`: explore_lite, map_saver, survey_camera, rosbag2, survey_mission. |
+| `src/survey_patrol_bringup/rviz/survey.rviz` | Also explore_lite's frontiers and the last picture's camera pose. |
+| `scripts/drone.sh`, `scripts/session.sh` | The new part, and its wait until the drone flies. |
+| `scenario.yaml` | `survey: true`, `survey_timeout_min: 30` (`./run SURVEY=0` for one run without it). |
+| `~/survey_logs/<date_time>/survey/` | What a survey leaves: `map.yaml` + `map.pgm`, and `bag/` (the recording). |
+| `tests/test_survey.py` | 13 new unit tests (plus 2 in `test_commands.py` and `test_settings.py`). |
+
+**Test.**
+1. `git pull`
+2. `SETUP_STEPS=3 ./run setup` (installs nav2_map_server and rosbag2's MCAP storage)
+3. `./run doctor` (all green)
+4. `./run`
+5. Scenario tab: "drone: taking off", "drone: flying", then "survey: started: exploring by
+   itself", then "survey: 10% of the floor mapped", "20% ...", as the drone flies by itself.
+6. In a second terminal: `./run view`. RViz shows the map growing, explore_lite's frontiers
+   (the edges still to explore) and a yellow arrow where the last picture was taken.
+7. At the end the scenario tab says: "exploration done", "map saved: ...", "flying back to the
+   dock", "over the dock: landing", "landed on the dock: the survey is done (N pictures
+   recorded)". This can take 10 to 30 minutes.
+8. Then: `./run shell`, `ros2 bag info ~/survey_logs/latest/survey/bag`: about one picture per
+   metre flown, on each of the `/drone/survey/...` topics.
+9. Send `./run logs 80` and a screenshot of RViz.
+
+The step passes when the drone maps the whole warehouse by itself.
+
+**Status.** In review (pull request open). Not tested in a real run yet.
+
+Not verified yet (only a real run shows them):
+- that explore_lite reaches most of the warehouse at 2 m, and how long it takes;
+- that explore_lite's frontiers on Nav2's global costmap work with the drone's map (unknown space
+  must stay unknown in the costmap);
+- that the lazy camera subscriptions give a colour and depth pair within 0.1 s, and how many
+  pictures are skipped;
+- that Nav2 brings the drone back over the dock closely enough (0.25 m) to land on it;
+- that the explore_lite commit builds and runs on Lyrical (the step-2 build suggests it builds).
+
+Log:
+- 2026-12-06: started. Read explore_lite's source at the pinned commit, Nav2 1.5.3's map_saver,
+  rosbag2 0.33.4's `ros2 bag record`, ros2cli 0.40.10's QoS options and PX4's OakD-Lite model.
+- 2026-12-06: built. `./run ci static tests` passed (78 tests). Pull request opened.
 
 ---
 

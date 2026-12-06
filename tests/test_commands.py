@@ -15,12 +15,20 @@ def test_run_dry_run_lists_the_tabs(sandbox):
     out = done.stdout
     assert "settings: HEADLESS=1" in out
     for tab, part in (("sim", "sim"), ("drone", "bridge_drone"), ("drone", "link_drone"),
-                      ("drone", "slam_drone"), ("drone", "flight_drone"),
+                      ("drone", "slam_drone"), ("drone", "flight_drone"), ("drone", "survey_drone"),
                       ("rover", "bridge_rover"), ("rover", "link_rover"),
                       ("scenario", "readiness")):
         assert f"tab {tab}: part {part}:" in out
     assert "wait_for_sim.sh" not in out.split("part sim:")[1].splitlines()[0]
     assert os.path.join(env["HOME"], "survey_logs") in out
+
+
+def test_run_without_the_survey_has_no_survey_part(sandbox):
+    env, _ = sandbox
+    done = run(["./run", "SURVEY=0"], dict(env, DRY_RUN="1"))
+    assert done.returncode == 0, done.stderr
+    assert "SURVEY=0" in done.stdout and "survey_drone" not in done.stdout
+    assert "part flight_drone:" in done.stdout
 
 
 def test_run_refuses_a_typo_and_starts_nothing(sandbox):
