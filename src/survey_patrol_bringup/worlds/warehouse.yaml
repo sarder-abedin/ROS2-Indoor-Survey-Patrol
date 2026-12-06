@@ -1,0 +1,125 @@
+# The simulated warehouse: the ONE description the world and its lists are generated from.
+#
+#   python3 src/survey_patrol_bringup/scripts/make_warehouse.py          regenerate after an edit
+#   python3 src/survey_patrol_bringup/scripts/make_warehouse.py --check  are the generated files current?
+#
+# Generated from it (committed, do not edit by hand):
+#   worlds/warehouse.sdf                 the Gazebo world
+#   maps/warehouse_docks.yaml            the docks the robots start on (known to the robots)
+#   maps/warehouse_assets.yaml           every asset with its class and position: the TRUTH, used
+#                                        only to label training pictures and to score the detector
+#                                        (never by the robots or the station during a run)
+#   models/warehouse_floor/concrete.png  the floor texture (optical flow needs texture)
+#
+# Layout copied from ROS2-Gazebo-Simulation (src/px4_sim_bringup/worlds/warehouse.yaml); its
+# zones, routes, inspection points and viewpoints are left out: here nobody knows the building.
+#
+# Frame: origin (0, 0, 0) = the south-west floor corner inside the walls; x east, y north, z up,
+# metres; headings from east, counter-clockwise. Boxes are [x_min, y_min, z_min, x_max, y_max, z_max].
+
+name: warehouse
+size: [40.0, 30.0]                 # inside the outer walls (x, y)
+ceiling_m: 10.0
+wall_thickness_m: 0.2
+
+# Gazebo needs a place on Earth for its (unused) GPS sensors. The robots get NO GPS indoors.
+origin: {latitude: 47.397971057728974, longitude: 8.546163739800146, elevation: 0.0}
+
+inner_walls:                       # wall segments [x0, y0, x1, y1], floor to ceiling
+  - [8, 0, 8, 1.5]
+  - [8, 4.5, 8, 7.0]
+  - [8, 12.0, 8, 30]
+  - [8, 6, 18, 6]
+  - [21, 6, 33, 6]
+  - [36, 6, 40, 6]
+
+racks:                             # pallet racks: floor rectangle [x0, y0, x1, y1], height, levels
+  - {id: RA, rect: [8.1, 13, 9.2, 30], height_m: 6.5, levels: 4}
+  - {id: RB, rect: [12.2, 13, 14.6, 30], height_m: 6.5, levels: 4}
+  - {id: RC, rect: [17.6, 13, 20.0, 30], height_m: 6.5, levels: 4}
+  - {id: RD, rect: [21.6, 13, 24.0, 30], height_m: 6.5, levels: 4}
+  - {id: RE, rect: [27.0, 13, 28.2, 30], height_m: 6.5, levels: 4}
+
+pipes:                             # overhead, along x: [y, z, diameter, x0, x1]
+  - {id: PIPE1, y: 7.0, z: 4.5, diameter_m: 0.3, x: [8.1, 39.9]}
+  - {id: PIPE2, y: 7.6, z: 5.0, diameter_m: 0.3, x: [8.1, 39.9]}
+
+docks:                             # where the robots start (all facing east)
+  - {id: D1, at: [3.0, 10.0]}
+  - {id: D2, at: [3.0, 14.0]}
+  - {id: D3, at: [3.0, 18.0]}
+  - {id: D4, at: [3.0, 22.0]}
+  - {id: D5, at: [3.0, 26.0]}
+dock_size_m: 1.5
+
+clutter:                           # in the way, not assets
+  - {id: forklift, box: [13.0, 0.4, 0, 15.5, 1.6, 2.2], color: [0.9, 0.7, 0.1]}
+  - {id: pallets_1, box: [17.0, 0.3, 0, 18.2, 1.5, 1.4]}
+  - {id: pallets_2, box: [18.6, 0.3, 0, 19.8, 1.5, 1.0]}
+  - {id: pallets_3, box: [28.0, 0.3, 0, 29.2, 1.5, 1.6]}
+  - {id: pallets_4, box: [38.6, 28.6, 0, 39.8, 29.8, 1.2]}
+  - {id: pallets_5, box: [6.8, 27.5, 0, 7.8, 28.7, 1.0]}
+  - {id: operator_desk, box: [1.0, 1.0, 0, 2.6, 2.0, 0.75], color: [0.5, 0.5, 0.55]}
+  - {id: bins, box: [0.4, 27.8, 0, 1.4, 29.6, 1.0], color: [0.2, 0.4, 0.8]}
+  - {id: conveyor, box: [30.0, 26.6, 0, 37.5, 27.4, 0.9], color: [0.35, 0.35, 0.35]}
+
+# The asset classes the detector learns (step 4). Each asset has one class.
+classes: [pump, compressor, motor, panel, gauge, valve, extinguisher]
+
+# The assets. Each part is a box (shape cylinder_x / _y / _z: a cylinder along that axis inside
+# the box). An asset's position is the centre of all its parts.
+assets:
+  - {id: P1, class: pump, name: Pump 1, parts: [
+      {box: [30.0, 16.0, 0, 31.6, 16.8, 0.4], color: [0.3, 0.3, 0.3]},
+      {box: [30.0, 16.1, 0.4, 31.0, 16.7, 1.0], color: [0.1, 0.3, 0.7]},
+      {box: [31.0, 16.1, 0.4, 31.6, 16.7, 1.0], color: [0.7, 0.2, 0.1]}]}
+  - {id: P2, class: pump, name: Pump 2, parts: [
+      {box: [30.0, 21.0, 0, 31.6, 21.8, 0.4], color: [0.3, 0.3, 0.3]},
+      {box: [30.0, 21.1, 0.4, 31.0, 21.7, 1.0], color: [0.1, 0.3, 0.7]},
+      {box: [31.0, 21.1, 0.4, 31.6, 21.7, 1.0], color: [0.7, 0.2, 0.1]}]}
+  - {id: C1, class: compressor, name: Compressor, parts: [
+      {box: [35.5, 15.5, 0, 38.0, 17.0, 2.4], color: [0.2, 0.5, 0.3]}]}
+  - {id: M1, class: motor, name: Conveyor motor, parts: [
+      {box: [37.5, 26.6, 0, 38.5, 27.4, 1.1], shape: cylinder_x, color: [0.1, 0.3, 0.7]}]}
+  - {id: E1, class: panel, name: Electrical cabinet 1, parts: [
+      {box: [39.4, 20.5, 0, 40.0, 21.5, 2.0], color: [0.55, 0.55, 0.6]}]}
+  - {id: E2, class: panel, name: Electrical cabinet 2, parts: [
+      {box: [39.4, 21.7, 0, 40.0, 22.7, 2.0], color: [0.55, 0.55, 0.6]}]}
+  - {id: E3, class: panel, name: Electrical cabinet 3, parts: [
+      {box: [39.4, 22.9, 0, 40.0, 23.9, 2.0], color: [0.55, 0.55, 0.6]}]}
+  - {id: G1, class: gauge, name: Gauge board, parts: [
+      {box: [39.85, 14.2, 0.6, 40.0, 15.8, 1.6], color: [0.9, 0.9, 0.9]}]}
+  - {id: W1, class: gauge, name: Wall gauge 1, parts: [
+      {box: [11.8, 6.1, 1.0, 12.2, 6.2, 1.4], color: [0.9, 0.9, 0.9]}]}
+  - {id: W2, class: gauge, name: Wall gauge 2, parts: [
+      {box: [25.8, 6.1, 1.0, 26.2, 6.2, 1.4], color: [0.9, 0.9, 0.9]}]}
+  - {id: W3, class: gauge, name: Wall gauge 3, parts: [
+      {box: [37.8, 6.1, 1.0, 38.2, 6.2, 1.4], color: [0.9, 0.9, 0.9]}]}
+  - {id: V1, class: valve, name: Valve 1, parts: [
+      {box: [13.8, 7.15, 4.3, 14.2, 7.25, 4.7], shape: cylinder_y, color: [0.8, 0.1, 0.1]}]}
+  - {id: V2, class: valve, name: Valve 2, parts: [
+      {box: [21.8, 7.15, 4.3, 22.2, 7.25, 4.7], shape: cylinder_y, color: [0.8, 0.1, 0.1]}]}
+  - {id: V3, class: valve, name: Valve 3, parts: [
+      {box: [29.8, 7.15, 4.3, 30.2, 7.25, 4.7], shape: cylinder_y, color: [0.8, 0.1, 0.1]}]}
+  - {id: V4, class: valve, name: Valve 4, parts: [
+      {box: [35.8, 7.15, 4.3, 36.2, 7.25, 4.7], shape: cylinder_y, color: [0.8, 0.1, 0.1]}]}
+  - {id: X1, class: extinguisher, name: Fire extinguisher 1, parts: [
+      {box: [7.6, 5.6, 0.5, 7.9, 6.0, 1.1], shape: cylinder_z, color: [0.85, 0.05, 0.05]}]}
+  - {id: X2, class: extinguisher, name: Fire extinguisher 2, parts: [
+      {box: [34.8, 29.7, 0.5, 35.2, 30.0, 1.1], shape: cylinder_z, color: [0.85, 0.05, 0.05]}]}
+  - {id: X3, class: extinguisher, name: Fire extinguisher 3, parts: [
+      {box: [39.7, 4.6, 0.5, 40.0, 5.0, 1.1], shape: cylinder_z, color: [0.85, 0.05, 0.05]}]}
+
+decor:                             # looks only (nothing to bump into)
+  - {id: roller_door, box: [22.0, -0.05, 0, 26.0, 0.0, 4.0], color: [0.6, 0.6, 0.62]}
+  - {id: fire_exit, box: [39.95, 2.0, 0, 40.0, 3.5, 2.1], color: [0.1, 0.6, 0.2]}
+
+lights:                            # ceiling lights [x, y]
+  - [6, 8]
+  - [6, 22]
+  - [16, 8]
+  - [16, 22]
+  - [26, 8]
+  - [26, 22]
+  - [35, 8]
+  - [35, 22]

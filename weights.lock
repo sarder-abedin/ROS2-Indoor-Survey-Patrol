@@ -1,0 +1,3 @@
+# Model weights ./run setup downloads once into weights/ (git-ignored); a run never downloads.
+# One line per file:   <file name>  <sha256>  <url>
+# Empty until step 4 (the YOLO detector): see docs/DEPENDENCIES.md, "Model weights".

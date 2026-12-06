@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The survey drone: PX4's stock x500 quadrotor plus
+    * an OAK-D Lite RGB-D camera (PX4's own OakD-Lite model, as in its x500_depth),
+    * a 32-beam 3D lidar on top,
+    * a downward optical-flow camera and a downward rangefinder (as in PX4's x500_flow).
+
+  Built from ROS2-Gazebo-Simulation's x500_camera_lidar and x500_survey, made flat and smaller:
+  no 2D lidar (on a tilting drone it puts garbage in the map), no downward photo camera, and no
+  OdometryPublisher (the simulator's true pose is not used anywhere).
+
+  <include merge='true'> splices the included model's links, joints, sensors and plugins into
+  this one, so PX4's x500 airframe flies it unchanged.
+
+  Gazebo topics (PX4 names the spawned model x500_survey_<instance>, the drone is instance 1):
+    3D lidar   /world/warehouse/model/x500_survey_1/link/lidar3d_link/sensor/lidar_3d/scan/points
+               (gpu_lidar without <topic>: the scoped default name + "/scan", its cloud + "/points")
+    colour     /world/warehouse/model/x500_survey_1/link/camera_link/sensor/IMX214/image
+               (OakD-Lite's IMX214 has no <topic>: scoped default name)
+    depth      /depth_camera  (OakD-Lite sets <topic>depth_camera</topic>: a GLOBAL name)
+    flow, rangefinder: read by PX4 itself (GZBridge.cpp), no ROS bridge
+  config/bridge_drone.yaml bridges the first three to /drone/points, /drone/camera/image_raw and
+  /drone/camera/depth.
+-->
+<sdf version='1.9'>
+  <model name='x500_survey'>
+
+    <!-- Stock x500 airframe: body, 4 rotors, IMU, baro, magnetometer, GPS (unused indoors) -->
+    <include merge='true'>
+      <uri>x500</uri>
+    </include>
+
+    <!-- RGB-D camera, as PX4's x500_depth has it -->
+    <include merge='true'>
+      <uri>model://OakD-Lite</uri>
+      <pose>.12 .03 .242 0 0 0</pose>
+    </include>
+    <joint name="CameraJoint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_link</child>
+      <pose relative_to="base_link">.12 .03 .242 0 0 0</pose>
+    </joint>
+
+    <!-- 3D lidar, shaped like a 32-beam spinning lidar: 32 beams over +-22.5 degrees, 512 points
+         per turn (0.7 degree steps), 10 turns a second, 0.3 m .. 50 m. On top of the body, clear
+         of the rotors. -->
+    <link name="lidar3d_link">
+      <pose relative_to="base_link">0 0 0.30 0 0 0</pose>
+      <inertial>
+        <mass>0.05</mass>
+        <inertia>
+          <ixx>0.00002</ixx>
+          <iyy>0.00002</iyy>
+          <izz>0.00002</izz>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name="lidar_3d" type="gpu_lidar">
+        <gz_frame_id>lidar3d_link</gz_frame_id>
+        <update_rate>10</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>512</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.14159</min_angle>
+              <max_angle>3.14159</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>32</samples>
+              <resolution>1</resolution>
+              <min_angle>-0.3927</min_angle>
+              <max_angle>0.3927</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.3</min>
+            <max>50.0</max>
+            <resolution>0.01</resolution>
+          </range>
+        </ray>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="lidar3d_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar3d_link</child>
+    </joint>
+
+    <!-- Downward optical flow (PX4's optical_flow model: a camera plus PX4's OpticalFlowSystem
+         Gazebo plugin, which needs OpenCV when PX4 is built) -->
+    <include merge='true'>
+      <uri>model://optical_flow</uri>
+      <pose relative_to="base_link">0.03 0 -0.1 0 0 0</pose>
+    </include>
+    <joint name="optical_flow_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>flow_link</child>
+      <pose relative_to="base_link">0 0 -0.1 0 1.5707 0</pose>
+    </joint>
+
+    <!-- Downward rangefinder, as PX4's x500_flow has it: PX4 reads
+         /world/<w>/model/<m>/link/lidar_sensor_link/sensor/lidar/scan -->
+    <link name="lidar_sensor_link">
+      <pose relative_to="base_link">0 0 -0.05 0 1.57 0</pose>
+      <inertial>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>0.00001</ixx>
+          <iyy>0.00001</iyy>
+          <izz>0.00001</izz>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyz>0.0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name='lidar' type='gpu_lidar'>
+        <gz_frame_id>lidar_sensor_link</gz_frame_id>
+        <pose>0 0 0 3.14 0 0</pose>
+        <update_rate>50</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.1</min>
+            <max>40.0</max>
+            <resolution>0.01</resolution>
+          </range>
+        </ray>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="lidar_sensor_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_sensor_link</child>
+    </joint>
+
+  </model>
+</sdf>

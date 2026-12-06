@@ -1,0 +1,76 @@
+# RViz view of ./run view. Step 1: the drone's 3D lidar (in its own frame: there is no map yet)
+# and its two cameras. Later steps switch the fixed frame to the map and add the robots and
+# detections. RViz's File > Save Config As keeps your changes.
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 40
+    - Class: rviz_default_plugins/PointCloud2
+      Name: drone 3D lidar
+      Enabled: true
+      Topic:
+        Value: /drone/points
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: AxisColor
+      Axis: Z
+      Decay Time: 0
+    - Class: rviz_default_plugins/Image
+      Name: drone camera
+      Enabled: true
+      Topic:
+        Value: /drone/camera/image_raw
+        Depth: 2
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Image
+      Name: drone depth
+      Enabled: true
+      Normalize Range: true
+      Topic:
+        Value: /drone/camera/depth
+        Depth: 2
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/LaserScan
+      Name: rover 2D lidar (shown in the rover's own frame)
+      Enabled: false
+      Topic:
+        Value: /rover/scan
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+  Global Options:
+    Fixed Frame: drone/lidar3d_link
+    Background Color: 48; 48; 48
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/SetGoal
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 25
+      Pitch: 0.8
+      Yaw: 3.9
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0

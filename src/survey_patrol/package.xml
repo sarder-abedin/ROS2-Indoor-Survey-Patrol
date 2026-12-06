@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>survey_patrol</name>
+  <version>0.1.0</version>
+  <description>
+    The glue of the indoor survey patrol: the nodes that tell the run's story and tie the
+    standard packages together (readiness check; later the mission steps, asset list, dispatch,
+    report). Every algorithm is a standard package's; this package only connects them.
+  </description>
+  <maintainer email="sarder.abedin@gmail.com">sarder-abedin</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

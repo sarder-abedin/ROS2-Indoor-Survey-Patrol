@@ -1,0 +1,26 @@
+# ros_gz_bridge (parameter_bridge) entries for the rover's sensors: Gazebo -> ROS 2.
+# Same rules as bridge_drone.yaml; the gz topic names come from models/r1_rover_survey/model.sdf.
+- ros_topic_name: "rover/scan"
+  gz_topic_name: "/world/{world}/model/{model}/link/link/sensor/lidar_2d_v2/scan"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  gz_type_name: "gz.msgs.LaserScan"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: "rover/lidar_link"
+
+- ros_topic_name: "rover/camera/image_raw"
+  gz_topic_name: "/world/{world}/model/{model}/link/camera_link/sensor/camera/image"
+  ros_type_name: "sensor_msgs/msg/Image"
+  gz_type_name: "gz.msgs.Image"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: "rover/camera_link"
+  lazy: true
+
+# the wheels' angles (the stock r1_rover's JointStatePublisher), for the wheel odometry (step 5)
+- ros_topic_name: "rover/joint_states"
+  gz_topic_name: "/world/{world}/model/{model}/joint_state"
+  ros_type_name: "sensor_msgs/msg/JointState"
+  gz_type_name: "gz.msgs.Model"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
