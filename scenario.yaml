@@ -8,6 +8,10 @@ headless: false
 # Gazebo's console detail for the simulator (0 = errors only ... 4 = everything).
 gz_verbose: 1
 
+# The drone's flying height above its dock, metres (1.0 .. 4.0). Its map is a level slice of the
+# 3D lidar at this height, and Nav2 flies it at this height.
+flight_height_m: 2.0
+
 # The robots and the dock each one starts on (docks: maps/warehouse_docks.yaml). The ids are fixed:
 # every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).
 fleet:

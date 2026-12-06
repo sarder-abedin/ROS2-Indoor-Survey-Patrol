@@ -3,7 +3,10 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 1 done: your real run passed; step 2 next).
+Last updated: 2026-12-06 (step 2 built, pull request open; waiting for your real run).
+
+**Progress: 1 of 6 steps done. 5 steps left (2, 3, 4, 5, 6).** The count changes only when your
+real run of a step passes.
 
 Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
 [What is real](#what-is-real), [Folders](#folders), then one section for each step.
@@ -27,6 +30,10 @@ each time something changes.
 
 ### Current state
 
+- **Step 2 is built and in review** (pull request open). It is not tested in a real run yet.
+  What only a real run can show is listed in [Step 2: Status](#step-2-drone-flight-without-gps).
+- `./run ci static tests`: lint and 64 unit tests pass. The ROS build job needs ROS, so it runs
+  only on your computer.
 - **Step 1 is done.** Your real run on 2026-12-06 passed:
   - Gazebo shows the warehouse, the drone on dock D1 and the rover on dock D4.
   - The scenario tab says "everything is up: 7 of 7".
@@ -35,7 +42,6 @@ each time something changes.
   - Both MAVROS links connected (drone system 2, rover system 3).
 - It took five fixes after the merge (PR #4 to #7, see the table below): a hand-made `.venv`,
   PX4's data folder, and Gazebo choosing ROS's simulator over `~/gz_ws`'s.
-- `./run ci static tests`: lint, smoke checks, 49 unit tests pass.
 - Harmless messages in the logs, nothing to fix:
   - `gz_frame_id ... not defined in SDF`: PX4's models use an element that `~/gz_ws`'s SDF
     version does not know; it is copied and ignored.
@@ -45,6 +51,16 @@ each time something changes.
     gives the rover its position.
 
 ### Files involved
+
+Step 2 (all listed in [Step 2: Where](#step-2-drone-flight-without-gps)):
+
+- `src/survey_patrol/survey_patrol/`: `flight.py` (the logic), `drone_frames.py`,
+  `slam_to_px4.py`, `drone_pilot.py`; `readiness.py` (the flight and map lines).
+- `src/survey_patrol_bringup/launch/`: `drone_slam.launch.py`, `drone_flight.launch.py`,
+  `vehicle_link.launch.py` (MAVROS frames).
+- `src/survey_patrol_bringup/config/`: `slam_drone.yaml`, `ekf_drone.yaml`, `nav2_drone.yaml`,
+  `mavros_pluginlists.yaml`.
+- `scripts/drone.sh`, `scripts/session.sh`, `scenario.yaml` (`flight_height_m`).
 
 Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important:
 
@@ -59,6 +75,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: step 2 started and built (pull request open). The drone gets its position from
+  its 3D lidar (slam_toolbox), sends it to PX4, takes off by itself and flies Nav2's path at
+  `flight_height_m` (2.0 m). The scenario tab says what the drone does and how big the map is.
+  `./run setup` step 3 installs the new ROS packages (Nav2, slam_toolbox, ...).
 - 2026-12-06: step 1 done: your fourth `./run` passed (7 of 7, `/drone/points` at 10 Hz).
   The Gazebo cause corrected: `gz` runs the newest version, and ROS's (10.7.0) is newer than
   `~/gz_ws`'s (10.5.0).
@@ -102,9 +122,11 @@ Newest first:
 
 ### Next step
 
-1. Step 2 starts when you say so: the drone flies without GPS (SLAM position into PX4,
-   take-off and landing, Nav2 at a fixed height). See [Step 2](#step-2-drone-flight-without-gps).
-2. Its test: a goal clicked in RViz is flown to, and the map grows.
+1. You merge the step-2 pull request, install the new packages and run it (the commands are in
+   [Step 2: Test](#step-2-drone-flight-without-gps)).
+2. You send the result (screenshots, `./run logs 60`). Each broken link gets a fix.
+3. When a clicked goal is flown to and the map grows, step 2 is done: 2 of 6, 4 left.
+   Then step 3 (the survey) starts when you say so.
 
 ## Steps
 
@@ -130,11 +152,13 @@ your test*, *done* (your real run passed).
 | Step | What | Status |
 |---|---|---|
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
-| 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | planned |
+| 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | in review |
 | 3 | Survey: exploration, recording, map saved, landing | planned |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
+
+Done: 1 of 6. Left: 5.
 
 ## The robots
 
@@ -266,27 +290,110 @@ Log:
 
 ## Step 2: Drone flight without GPS
 
-**What.** The drone knows where it is from its lidar, takes off, flies to a goal at a fixed
-height, and lands.
+**What.** The drone knows where it is from its 3D lidar, takes off by itself, flies to a goal
+clicked in RViz at a fixed height, and lands when asked. The map grows as it flies.
 
 **Why.** Indoors there is no GPS. The drone must get its position from its own sensors before it
-can explore.
+can explore (step 3).
 
-**How (plan).**
-- `pointcloud_to_laserscan` cuts a level 2D scan out of the 3D lidar cloud. TF removes the tilt.
-- `slam_toolbox` (online async) makes the map and the drone's position from that scan.
-- MAVROS sends that position to PX4's EKF as external vision.
-- Nav2 (holonomic MPPI) plans at a fixed height. MAVROS sends its speeds to PX4.
-- Take-off and landing use MAVROS's arming and mode services.
+**How.** A chain of standard packages; the project's nodes only connect them.
 
-**Which.** pointcloud_to_laserscan, slam_toolbox, Nav2, MAVROS (more plugins in the allowlist,
-each with its reason), tf2.
+```
+/drone/points (3D lidar, Gazebo)
+  -> drone_frames            stamps it now; puts the lidar's height and tilt into TF
+  -> pointcloud_to_laserscan a level slice at the flying height        -> /drone/scan
+  -> slam_toolbox            the map /drone/map, and drone/map -> drone/odom
+PX4's velocity and turn rate (/drone/mavros/local_position/odom)
+  -> robot_localization      drone/odom -> drone/base_link (the odometry)
+drone/map -> drone/base_link
+  -> slam_to_px4             /drone/mavros/vision_pose/pose -> PX4's EKF (external vision)
+RViz "2D Goal Pose" (/drone/goal_pose)
+  -> Nav2 (MPPI, omni)       /drone/cmd_vel
+  -> drone_pilot             /drone/mavros/setpoint_raw/local -> PX4 (OFFBOARD)
+```
 
-**Where.** To be filled in when the step starts.
+- **Frames.** `drone/base_link` is level and at the start's height: x, y and heading only
+  (robot_localization, `two_d_mode`). The drone's height and tilt go into the lidar's transform
+  (`drone/base_link -> drone/lidar3d_link`). So pointcloud_to_laserscan cuts a level slice
+  whatever the tilt (lesson 7).
+- **The slice** is the band from 0.5 m under to 0.3 m over the flying height. Everything in it
+  is a wall or an obstacle for the map and for Nav2.
+- **Odometry.** robot_localization fuses only PX4's velocity and turn rate, never PX4's position:
+  PX4's position follows the SLAM pose we send it. Fusing it would feed slam_toolbox its own
+  answer.
+- **PX4 without GPS.** PX4 fuses the SLAM position and heading as external vision
+  (`EKF2_EV_CTRL 9`); the height comes from the barometer (`EKF2_HGT_REF 0`). Both were set in
+  step 1. `slam_to_px4` says when PX4's own position stays close to the SLAM pose: only then
+  does PX4 really use it (lesson 3).
+- **Take-off.** When PX4 uses the SLAM position, the pilot streams "hold here at 2 m", switches
+  PX4 to OFFBOARD and arms it. PX4 climbs. At the height, the pilot waits for Nav2.
+- **Flying.** Nav2 plans on the drone's own map (unknown space allowed, so a goal may be at the
+  map's edge) and its MPPI controller sends speeds. The pilot turns them into "this velocity at
+  this height" for PX4. Without a command it holds where it is.
+- **Landing.** `ros2 service call /drone/land std_srvs/srv/Trigger`: PX4's AUTO.LAND. A second
+  take-off: `/drone/takeoff`.
+- **Order.** slam_toolbox is activated by `slam_activate.sh`, which keeps asking until it is
+  active (lesson 5). Nav2 starts only after the odometry exists (lesson 6). Nav2 has no bond
+  (`bond_timeout 0`) and no `/tf` remap (lesson 6).
+- **The scenario tab** says the drone's state ("taking off", "flying: click a goal ...") and the
+  map's known area ("map 412 m2 known").
 
-**Test.** A goal clicked in RViz is flown to, and the map grows.
+**Which.**
+- pointcloud_to_laserscan 2.1.1, robot_localization 3.11.0, slam_toolbox 2.10.0, Nav2 1.5.3
+  (controller with MPPI `mppi::OmniMotionModel`, planner NavFn, behaviors, bt_navigator,
+  lifecycle manager), MAVROS 2.17.0 with two more plugins: `vision_pose` (mavros_extras) and
+  `setpoint_raw`.
+- Checked in each package's source at that version: topic names, QoS, parameter names, MAVROS's
+  ENU to NED conversion, PX4 v1.17.0's handling of mixed position and velocity setpoints.
 
-**Status.** Planned. Step 1 is done; starts when you say so.
+**Where.**
+
+| Path | Holds |
+|---|---|
+| `src/survey_patrol/survey_patrol/flight.py` | The logic without ROS: the pilot's states, "does PX4 use the SLAM pose", setpoint masks. |
+| `src/survey_patrol/survey_patrol/drone_frames.py` | The lidar's transform and its cloud, stamped now. |
+| `src/survey_patrol/survey_patrol/slam_to_px4.py` | The SLAM pose to PX4; `/drone/slam/px4_agrees`. |
+| `src/survey_patrol/survey_patrol/drone_pilot.py` | Take-off, Nav2's speeds to PX4, landing; `/drone/pilot/state`. |
+| `src/survey_patrol/survey_patrol/readiness.py` | Also the flight and map lines of the scenario tab. |
+| `src/survey_patrol_bringup/launch/drone_slam.launch.py` | Part `slam_drone`: frames, slice, robot_localization, slam_toolbox, SLAM pose to PX4. |
+| `src/survey_patrol_bringup/launch/drone_flight.launch.py` | Part `flight_drone`: Nav2 and the pilot. |
+| `src/survey_patrol_bringup/launch/vehicle_link.launch.py` | MAVROS's frames now start with the robot's id. |
+| `src/survey_patrol_bringup/config/` | `slam_drone.yaml`, `ekf_drone.yaml`, `nav2_drone.yaml`, `mavros_pluginlists.yaml` |
+| `src/survey_patrol_bringup/scripts/slam_activate.sh` | Switches slam_toolbox on, and keeps trying. |
+| `src/survey_patrol_bringup/rviz/survey.rviz` | The map, the slice, Nav2's path, the goal tool. |
+| `scripts/drone.sh`, `scripts/session.sh` | The two new parts of the drone tab. |
+| `scenario.yaml` | `flight_height_m: 2.0` (1.0 to 4.0; `./run FLIGHT_HEIGHT_M=1.5` for one run). |
+| `tests/test_flight.py`, `tests/test_drone_config.py` | 15 new unit tests. |
+
+**Test.**
+1. `git pull`
+2. `SETUP_STEPS=3 ./run setup` (installs the new ROS packages)
+3. `./run doctor` (all green)
+4. `./run`
+5. Scenario tab: "drone: PX4 flies on the SLAM position", then "drone: taking off", then
+   "drone: flying: click a goal ...". In Gazebo the drone climbs to about 2 m and hovers.
+6. In a second terminal: `./run view`. RViz shows the map growing, the red lidar slice and the
+   drone's frames.
+7. Click "2D Goal Pose" in RViz's toolbar, then click and drag on the map a few metres away. A
+   blue path appears, and the drone flies there. The scenario tab says "map ... m2 known" as the
+   map grows.
+8. To land: `./run shell`, then `ros2 service call /drone/land std_srvs/srv/Trigger`.
+
+**Status.** In review (pull request open). Not tested in a real run yet.
+
+Not verified yet (only a real run shows them):
+- that PX4 accepts the SLAM pose and its position follows it (the "PX4 flies on the SLAM
+  position" line);
+- that slam_toolbox's scan matching is steady at 2 m in this warehouse;
+- that the time stamps line up: the lidar is stamped on arrival, the odometry with MAVROS's
+  synchronised time; slam_toolbox waits up to 0.2 s for a transform;
+- MPPI's speeds and PX4's response in flight (tuning may be needed);
+- that PX4 arms in OFFBOARD without a remote control or a ground station.
+
+Log:
+- 2026-12-06: started. Read the old project's SLAM, PX4 link and Nav2 code; checked each
+  package's source at the released version.
+- 2026-12-06: built. `./run ci static tests` passed (64 tests). Pull request opened.
 
 ---
 

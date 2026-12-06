@@ -1,6 +1,7 @@
-# RViz view of ./run view. Step 1: the drone's 3D lidar (in its own frame: there is no map yet)
-# and its two cameras. Later steps switch the fixed frame to the map and add the robots and
-# detections. RViz's File > Save Config As keeps your changes.
+# RViz view of ./run view. Step 2: the drone's map (/drone/map, slam_toolbox), its level lidar
+# slice, its 3D lidar, Nav2's path and the drone's frames, with the map as the fixed frame.
+# "2D Goal Pose" (the toolbar) sends a goal to the drone's Nav2 (/drone/goal_pose).
+# Later steps add the rover and the detections. RViz's File > Save Config As keeps your changes.
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
@@ -14,11 +15,55 @@ Visualization Manager:
       Enabled: true
       Cell Size: 1
       Plane Cell Count: 40
-    - Class: rviz_default_plugins/PointCloud2
-      Name: drone 3D lidar
+    - Class: rviz_default_plugins/Map
+      Name: drone map
       Enabled: true
       Topic:
-        Value: /drone/points
+        Value: /drone/map
+        Depth: 1
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+      Color Scheme: map
+      Alpha: 0.8
+    - Class: rviz_default_plugins/LaserScan
+      Name: drone lidar slice (what the map is made of)
+      Enabled: true
+      Topic:
+        Value: /drone/scan
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+      Size (m): 0.08
+      Color Transformer: FlatColor
+      Color: 255; 80; 80
+    - Class: rviz_default_plugins/Path
+      Name: drone path (Nav2)
+      Enabled: true
+      Topic:
+        Value: /drone/plan
+        Depth: 1
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+      Color: 80; 200; 255
+    - Class: rviz_default_plugins/TF
+      Name: frames
+      Enabled: true
+      Show Names: false
+      Marker Scale: 2
+      Frames:
+        All Enabled: false
+        drone/base_link:
+          Value: true
+        drone/map:
+          Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: drone 3D lidar
+      Enabled: false
+      Topic:
+        Value: /drone/slam/points
         Depth: 5
         History Policy: Keep Last
         Reliability Policy: Best Effort
@@ -57,17 +102,19 @@ Visualization Manager:
         Reliability Policy: Best Effort
         Durability Policy: Volatile
   Global Options:
-    Fixed Frame: drone/lidar3d_link
+    Fixed Frame: drone/map
     Background Color: 48; 48; 48
     Frame Rate: 30
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /drone/goal_pose
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 25
+      Distance: 30
       Pitch: 0.8
       Yaw: 3.9
       Focal Point:

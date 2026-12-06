@@ -38,7 +38,10 @@ ROLES = {
     "drone": {"instance": 1, "autostart": 4001},   # PX4 airframe 4001_gz_x500
     "rover": {"instance": 2, "autostart": 4009},   # PX4 airframe 4009_gz_r1_rover
 }
-SCALARS = {"headless": bool, "gz_verbose": int}     # what NAME=value may change
+SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
+           "flight_height_m": float}
+# the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
+FLIGHT_HEIGHT_RANGE_M = (1.0, 4.0)
 VEHICLE_FIELDS = ("type", "instance", "fcu_url", "tgt_system", "model", "gz_model", "autostart",
                   "dock", "pose")
 FAULT_RADIUS_M = 1.5
@@ -97,9 +100,13 @@ def load(path=None, overrides=(), environ=None):
         if name in given:
             raw, source = given[name], f"the command line ({name.upper()})"
         try:
-            settings[name] = _bool(raw) if kind is bool else int(raw)
+            settings[name] = _bool(raw) if kind is bool else kind(raw)
         except ValueError as exc:
             raise SettingsError(f"{name} from {source}: {exc}") from None
+    low, high = FLIGHT_HEIGHT_RANGE_M
+    if not low <= settings["flight_height_m"] <= high:
+        raise SettingsError(f"flight_height_m {settings['flight_height_m']:g} is outside "
+                            f"{low:g} .. {high:g} m.")
     settings["fleet"] = _fleet(data.get("fleet"), path)
     settings["faults"] = _faults(data.get("faults") or [], path)
     seeds = data.get("seeds") or {}

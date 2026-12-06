@@ -15,6 +15,10 @@ echo "  ros2 topic hz /drone/points             the drone's 3D lidar (about 10 H
 echo "  ros2 topic hz /drone/camera/image_raw   its colour camera"
 echo "  ros2 topic hz /drone/camera/depth       its depth camera"
 echo "  ros2 topic echo --once /drone/mavros/state   MAVROS's link to the drone's PX4"
+echo "  ros2 topic echo --once /drone/pilot/state    the drone: waiting, flying, landed ..."
+echo "  ros2 topic hz /drone/scan               the lidar slice the map is made of (10 Hz)"
+echo "  ros2 service call /drone/land std_srvs/srv/Trigger      land the drone"
+echo "  ros2 service call /drone/takeoff std_srvs/srv/Trigger   take off again"
 cd "$REPO"
 rm -f "$rc"
 RC
