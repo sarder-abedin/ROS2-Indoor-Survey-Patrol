@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one command of the project. README.md explains each; docs/DEPENDENCIES.md the setup.
+# The one command of the project. README.md lists the commands; docs/DEPENDENCIES.md the setup.
 set -eo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 S="$HERE/scripts"

@@ -1,4 +1,14 @@
-# Steps
+# Development
+
+How the project is built, and where it is now. This file is kept up to date as the project
+progresses. The README has only the description and how to run it.
+
+Last updated: 2026-12-06 (step 1 merged, waiting for your test).
+
+Contents: [Steps](#steps), [The robots](#the-robots), [What is real](#what-is-real),
+[Folders](#folders), then one section for each step.
+
+## Steps
 
 The project is built in six steps, one pull request each. Each step is tested by you in a real
 run. The next step starts only after the previous pull request is merged.
@@ -27,6 +37,45 @@ your test*, *done* (your real run passed).
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
+
+## The robots
+
+| Robot | Body | Sensors | Dock |
+|---|---|---|---|
+| drone | PX4 x500 | OAK-D Lite camera (colour and depth), 32-beam 3D lidar, optical flow, rangefinder | D1 |
+| rover | PX4 r1_rover | 2D lidar, camera on a mast | D4 |
+
+Neither has GPS. The docks are set in `scenario.yaml`.
+
+## What is real
+
+Gazebo has no heat, leak or gauge needle. So **one table decides the faults**: the `faults` list
+in `scenario.yaml`. It says which assets the screening reports as suspect, and what the close-up
+then shows (confirmed or cleared).
+
+Everything else is real processing on simulated sensors: the map (SLAM), the exploration, the
+detection of assets, the position of each asset on the map, the rover's localization and
+navigation, and its visit order.
+
+The true positions of the assets (`maps/warehouse_assets.yaml`) are used only to label the
+training pictures and to score the detector. Nothing that runs during a survey reads them.
+
+Unit tests with stand-ins show that the code does what was meant. Only a real run shows that the
+robots move.
+
+## Folders
+
+| Folder | Holds |
+|---|---|
+| `scripts/` | What `./run` calls. `env.sh` is the one environment every part sources. |
+| `src/survey_patrol/` | The project's ROS nodes (Python). Glue only: the algorithms are standard packages. |
+| `src/survey_patrol_bringup/` | The world, the robot models, launch files, configs. |
+| `src/vendor/` | ROS packages built from source, imported by `./run setup` (git-ignored). |
+| `external/PX4-Autopilot/` | PX4 v1.17.0 (git submodule). |
+| `config/` | The Fast DDS profile (ROS 2 discovery on this computer only). |
+| `tests/` | Unit tests. No ROS, no simulator, never a real run. |
+| `tools/` | The CI (`ci.yml`, `ci_local.py`, `smoke.py`). |
+| `docs/` | This file, and `DEPENDENCIES.md` (what is installed, from where, and why). |
 
 ---
 
@@ -98,6 +147,8 @@ Log:
   workspace. `./run setup && ./run` does both on a fresh clone.)
 - 2026-12-06: decided not to share packages between venvs with uv now. Ask again in step 4
   (PyTorch is large).
+- 2026-12-06: README made short (description and how to run). The steps, the robots, what is
+  real and the folders moved to this file.
 
 ---
 
