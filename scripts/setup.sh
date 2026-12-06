@@ -118,7 +118,7 @@ if step 4 "PX4 v1.17.0: submodule, build venv, make px4_sitl_default"; then
     # 4.2). So they get their own venv, without the system's packages (requirements-px4.txt: the
     # exact versions a PX4 v1.17.0 SITL build was tested with, on Python 3.14).
     if [ ! -x "$PX4_VENV/bin/python" ]; then
-        run python3 -m venv "$PX4_VENV"
+        run /usr/bin/python3 -m venv "$PX4_VENV"
     fi
     run touch "$PX4_VENV/COLCON_IGNORE"
     run "$PX4_VENV/bin/python" -m pip install --quiet -r requirements-px4.txt
@@ -152,8 +152,15 @@ fi
 if step 5 "the project's Python venv (.venv)"; then
     # --system-site-packages: the venv sees rclpy, cv_bridge, numpy, OpenCV ... from apt (ROS's
     # "Using Python packages with ROS 2" way). Nothing ROS is built against is installed by pip.
+    # A .venv made another way (by hand, copied from another project, without
+    # --system-site-packages) cannot see ROS's Python: rclpy, numpy and cv2 are then missing and pip
+    # installs its own numpy. Setup does not repair it in place: it is removed and made again.
+    if [ -e .venv ] && ! grep -qs 'include-system-site-packages = true' .venv/pyvenv.cfg; then
+        fail ".venv exists but was not made by ./run setup (no --system-site-packages): it cannot see ROS's Python." \
+            "Remove it, then run setup again: deactivate 2>/dev/null; rm -rf .venv && ./run setup"
+    fi
     if [ ! -x .venv/bin/python ]; then
-        run python3 -m venv --system-site-packages .venv
+        run /usr/bin/python3 -m venv --system-site-packages .venv
     fi
     run touch .venv/COLCON_IGNORE
     # The constraints: numpy at the system's version, so pip never installs its own over it.

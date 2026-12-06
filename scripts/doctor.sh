@@ -85,15 +85,25 @@ check "OpenCV development files" "sudo apt install libopencv-dev" pkg-config --e
 
 echo "Python"
 venv_cfg="$REPO/.venv/pyvenv.cfg"
+venv_ok=1
 if [ -f "$venv_cfg" ] && grep -q 'include-system-site-packages = true' "$venv_cfg"; then
     ok ".venv exists and sees ROS's Python packages"
 else
-    bad ".venv missing, or made without --system-site-packages" "rm -rf .venv && SETUP_STEPS='5 7' ./run setup"
+    venv_ok=0
+    if [ -f "$venv_cfg" ]; then
+        bad ".venv was made without --system-site-packages (by hand or copied?): it cannot see ROS's Python. The rclpy, numpy and cv2 problems below come from this." \
+            "deactivate 2>/dev/null; rm -rf .venv && SETUP_STEPS='5 6 7' ./run setup"
+    else
+        bad ".venv is missing" "SETUP_STEPS='5 6 7' ./run setup"
+    fi
 fi
+venv_fix() {  # the fix for a problem inside .venv: the .venv itself first, when it is wrong
+    if [ "$venv_ok" = 1 ]; then echo "$1"; else echo "fix the .venv problem above first"; fi
+}
 check ".venv has a COLCON_IGNORE" "touch .venv/COLCON_IGNORE" test -f "$REPO/.venv/COLCON_IGNORE"
 if [ -x "$REPO/.venv/bin/python" ]; then
     py="$REPO/.venv/bin/python"
-    check "rclpy importable in .venv" "SETUP_STEPS=3 ./run setup" "$py" -c "import rclpy"
+    check "rclpy importable in .venv" "$(venv_fix 'SETUP_STEPS=3 ./run setup')" "$py" -c "import rclpy"
     check "requirements.txt installed (ortools)" "SETUP_STEPS=5 ./run setup" "$py" -c "import ortools"
     check "requirements-dev.txt installed (pytest, flake8)" "SETUP_STEPS=5 ./run setup" \
         "$py" -c "import pytest, flake8"
@@ -102,8 +112,8 @@ if [ -x "$REPO/.venv/bin/python" ]; then
         where="$("$py" -c "import $mod; print($mod.__file__)" 2>/dev/null || echo missing)"
         case "$where" in
             /usr/lib/python3/*) ok "$mod is the system's ($where)" ;;
-            missing) bad "$mod is not importable" "SETUP_STEPS=3 ./run setup (rosdep installs python3-$mod)" ;;
-            *) bad "$mod comes from $where, not the system" ".venv/bin/python -m pip uninstall -y ${mod/cv2/opencv-python}" ;;
+            missing) bad "$mod is not importable" "$(venv_fix "SETUP_STEPS=3 ./run setup (rosdep installs python3-$mod)")" ;;
+            *) bad "$mod comes from $where, not the system" "$(venv_fix ".venv/bin/python -m pip uninstall -y ${mod/cv2/opencv-python}")" ;;
         esac
     done
 fi
@@ -123,10 +133,12 @@ if [ -f "$node" ]; then
     if head -n 1 "$node" | grep -q "$REPO/.venv/bin/python"; then ok "the nodes run with the venv's Python"
     else bad "the nodes were built without the venv ($(head -n 1 "$node"))" "rm -rf build install && SETUP_STEPS=7 ./run setup"; fi
 fi
+# These two use the system's Python (PyYAML from apt), so a broken or active venv cannot fail them.
 check "the generated warehouse files are current" \
-    "python3 src/survey_patrol_bringup/scripts/make_warehouse.py" \
-    python3 src/survey_patrol_bringup/scripts/make_warehouse.py --check
-check "scenario.yaml is valid" "read: python3 scripts/settings.py check" python3 scripts/settings.py check
+    "/usr/bin/python3 src/survey_patrol_bringup/scripts/make_warehouse.py" \
+    /usr/bin/python3 src/survey_patrol_bringup/scripts/make_warehouse.py --check
+check "scenario.yaml is valid" "read: /usr/bin/python3 scripts/settings.py check" \
+    /usr/bin/python3 scripts/settings.py check
 
 echo "ROS 2 discovery (scripts/env.sh, the same in every tab)"
 if [ "${FASTDDS_DEFAULT_PROFILES_FILE:-}" = "$REPO/config/fastdds_localhost.xml" ] \
