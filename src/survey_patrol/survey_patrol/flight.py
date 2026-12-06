@@ -87,13 +87,17 @@ class Pilot:
     """
 
     def __init__(self, height_m=2.0, command_timeout_s=0.5, reached_m=0.25, auto_takeoff=True,
-                 stream_before_engage_s=1.0, engage_retry_s=5.0):
+                 stream_before_engage_s=1.0, engage_retry_s=5.0, slam_lost_land_s=10.0):
         self.height_m = float(height_m)
         self.command_timeout_s = float(command_timeout_s)
         self.reached_m = float(reached_m)
         self.auto_takeoff = bool(auto_takeoff)
         self.stream_before_engage_s = float(stream_before_engage_s)
         self.engage_retry_s = float(engage_retry_s)
+        # PX4 no longer follows the SLAM pose while flying: Nav2's commands are in the SLAM frame,
+        # so they are not flown (hold); still so after slam_lost_land_s: land
+        self.slam_lost_land_s = float(slam_lost_land_s)
+        self._slam_lost_t = None
         self.state = "waiting"
         self._pose = None              # (x, y, z, yaw)
         self._armed, self._mode = False, ""
@@ -118,7 +122,10 @@ class Pilot:
         was = self._slam
         self._slam = bool(agrees)
         if was and not self._slam and self.state in ("taking_off", "flying"):
-            self._say("WARNING: PX4's position no longer follows the SLAM pose")
+            self._say("WARNING: PX4's position no longer follows the SLAM pose: holding here, "
+                      "Nav2's commands are not flown")
+        elif not was and self._slam and self.state == "flying":
+            self._say("PX4 follows the SLAM pose again: flying Nav2's commands")
 
     def command(self, t, vx, vy, wz):
         """Nav2's speed command (body frame: m/s forward, m/s left, rad/s counter-clockwise)."""
@@ -181,6 +188,16 @@ class Pilot:
                 self._next_engage = t + self.engage_retry_s
             if engaged:
                 self._next_engage = None
+            if self.state == "flying" and not self._slam:
+                if self._slam_lost_t is None:
+                    self._slam_lost_t = t
+                elif t - self._slam_lost_t >= self.slam_lost_land_s:
+                    self._set("landing", f"PX4 has not followed the SLAM pose for "
+                                         f"{self.slam_lost_land_s:g} s: landing (PX4 AUTO.LAND)")
+                    self._next_land = t + 2.0
+                    return None, "land"
+            else:
+                self._slam_lost_t = None
             if (self.state == "taking_off" and engaged and self._pose is not None
                     and abs(self._pose[2] - self.height_m) <= self.reached_m):
                 self._set("flying", f"flying at {self.height_m:g} m: waiting for goals (Nav2)")
@@ -190,7 +207,7 @@ class Pilot:
         return None, action
 
     def _setpoint(self, t):
-        fresh = (self.state == "flying" and self._command is not None
+        fresh = (self.state == "flying" and self._slam and self._command is not None
                  and t - self._command_t <= self.command_timeout_s)
         if fresh and self._pose is not None:
             vx, vy, wz = self._command

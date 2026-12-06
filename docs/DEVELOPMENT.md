@@ -30,9 +30,11 @@ each time something changes.
 
 ### Current state
 
-- **Step 3 is built and in review** (pull request open). It is not tested in a real run yet.
-  What only a real run can show is listed in [Step 3: Status](#step-3-survey).
-- `./run ci static tests`: lint and 78 unit tests pass.
+- **Step 3 is merged (PR #11). The second real run failed:** the drone hit an obstacle and
+  tipped over (details in [Step 3: Status](#step-3-survey)). A fix is in review (pull request
+  open): the pilot holds, then lands, when PX4 stops following the SLAM pose; slower flight;
+  explore_lite picks a new goal less often; the survey ends even when "landed" never comes.
+- `./run ci static tests`: lint and 80 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -125,6 +127,10 @@ Newest first:
 - 2026-12-06: `./run setup` stops when `.venv` exists but was not made by setup, and names the
   fix. `./run doctor` says when the rclpy, numpy and cv2 problems come from a wrong `.venv`,
   and checks the repo files with the system's Python, so an active venv cannot fail them.
+- 2026-12-06: step-3 fix after the crash: the pilot flies Nav2's commands only while PX4 follows
+  the SLAM pose (else it holds; after 10 s it lands); Nav2's speed limits lowered (vx 0.5, vy 0.3,
+  wz 0.6); explore_lite planner_frequency 0.15; the survey ends 90 s after "land" even if PX4
+  never reports "landed", so rosbag2 closes the recording.
 - 2026-12-06: added this Handoff section.
 - 2026-12-06: README made short. Steps, robots, what is real and folders moved here (PR #2).
 - 2026-12-06: step 1 merged (PR #1).
@@ -148,12 +154,14 @@ Newest first:
 | A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
 | Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
+| Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
 ### Next step
 
-1. You merge the step-3 pull request, install the new packages and run it (the commands are in
+1. You merge the step-3 fix pull request and run it again (the commands are in
    [Step 3: Test](#step-3-survey)).
-2. You send the result (screenshots, `./run logs 80`). Each broken link gets a fix.
+2. You send the result (screenshots, `./run logs 80`, and the drone's log lines around the first
+   "does not follow" warning, if one comes). Each broken link gets a fix.
 3. When the drone maps the warehouse by itself, step 3 is done: 3 of 6, 3 left.
 4. Before step 4: your decision on ultralytics' AGPL-3.0 licence, and on uv.
 
@@ -182,7 +190,7 @@ your test*, *done* (your real run passed).
 |---|---|---|
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
-| 3 | Survey: exploration, recording, map saved, landing | in review |
+| 3 | Survey: exploration, recording, map saved, landing | merged; fix in review |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
@@ -523,7 +531,7 @@ survey_mission               the order: exploring -> save the map (Nav2 map_save
 
 The step passes when the drone maps the whole warehouse by itself.
 
-**Status.** In review (pull request open). Not tested in a real run yet.
+**Status.** Merged (PR #11). The second real run failed; a fix is in review.
 
 Not verified yet (only a real run shows them):
 - that explore_lite reaches most of the warehouse at 2 m, and how long it takes;
@@ -538,6 +546,22 @@ Log:
 - 2026-12-06: started. Read explore_lite's source at the pinned commit, Nav2 1.5.3's map_saver,
   rosbag2 0.33.4's `ros2 bag record`, ros2cli 0.40.10's QoS options and PX4's OakD-Lite model.
 - 2026-12-06: built. `./run ci static tests` passed (78 tests). Pull request opened.
+- 2026-12-06: merged (PR #11).
+- 2026-12-06: first real run: explore worked (50 % in 3.5 min, 56 pictures, recording made).
+- 2026-12-06: second real run FAILED. The drone flew around (3.5, 2..5) in the map for about a
+  minute, turning often. At 12:16:26 PX4 and SLAM disagreed by 2.44 m and 129 deg, the height
+  fell to 1.59 m, and PX4 reported "Attitude failure (roll)" and "Imbalanced propeller": it hit
+  something and tipped over. After that, robot_localization's odometry (PX4's velocities) and
+  slam_toolbox ran away to hundreds of metres. explore_lite then found no frontiers ("26 %"),
+  Nav2 found the dock "out of bounds", and the drone landed where it was. PX4 never disarmed,
+  so the survey never ended and the recording has no `metadata.yaml`
+  (`ros2 bag reindex` can rebuild it). The pilot had gone on flying Nav2's commands although
+  PX4 no longer followed the SLAM pose.
+- 2026-12-06: fix (pull request): the pilot holds when PX4 stops following the SLAM pose and lands
+  after 10 s; Nav2 slower (vx 0.5, vy 0.3, wz 0.6 instead of 0.8, 0.5, 1.0); explore_lite
+  planner_frequency 0.15 (its sample's) instead of 0.5; the survey ends 90 s after "land" without
+  "landed". 80 tests pass. Not proven: what made PX4 and SLAM disagree first. The next run's
+  logs around the first "does not follow" warning should show it.
 
 ---
 

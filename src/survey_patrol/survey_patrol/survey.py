@@ -36,11 +36,14 @@ class Survey:
     take_lines() returns the story lines for the scenario tab.
     """
 
-    def __init__(self, floor_m2, timeout_s=1800.0, report_step_pct=10, dock_tries=2):
+    def __init__(self, floor_m2, timeout_s=1800.0, report_step_pct=10, dock_tries=2,
+                 landing_timeout_s=90.0):
         self.floor_m2 = float(floor_m2)
         self.timeout_s = float(timeout_s)
         self.step = int(report_step_pct)
         self.dock_tries = int(dock_tries)
+        self.landing_timeout_s = float(landing_timeout_s)
+        self.landing_since = None
         self.state = None
         self.started = None
         self.area_m2 = 0.0
@@ -121,6 +124,16 @@ class Survey:
                 and t - self.started >= self.timeout_s):
             self.actions.append("stop_explore")
             self._stop_exploring(f"time is up ({self.timeout_s / 60:.0f} min)")
+        if self.state == "landing":
+            if self.landing_since is None:
+                self.landing_since = t
+            elif t - self.landing_since >= self.landing_timeout_s:
+                # PX4 never said "landed" (a drone on its side does not disarm by itself): end
+                # anyway, so the recording is closed
+                self.state = "done"
+                self.lines.append(f"the drone did not report 'landed' within "
+                                  f"{self.landing_timeout_s:.0f} s: ending the survey anyway")
+                self.actions.append("done")
         actions, self.actions = self.actions, []
         return actions
 

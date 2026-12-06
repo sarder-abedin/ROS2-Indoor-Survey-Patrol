@@ -43,7 +43,8 @@ def explore_params():
         "costmap_topic": "global_costmap/costmap",
         "costmap_updates_topic": "global_costmap/costmap_updates",
         "visualize": True,                    # /drone/explore/frontiers (RViz)
-        "planner_frequency": 0.5,             # a new choice every 2 s (sample: 0.15)
+        "planner_frequency": 0.15,            # the sample's: a new goal every ~7 s; each new
+                                              # goal restarts Nav2's path (0.5 was jerky)
         "progress_timeout": 30.0,             # no progress for 30 s: that edge is given up
         "potential_scale": 3.0,
         "orientation_scale": 0.0,

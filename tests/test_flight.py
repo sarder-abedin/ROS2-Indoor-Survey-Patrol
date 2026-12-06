@@ -125,3 +125,25 @@ def test_known_area_and_map_lines():
     assert g.update(150.0, 5.0) is None          # too soon
     assert g.update(150.0, 16.0) == "map 150 m2 known"
     assert g.update(160.0, 40.0) is None         # grew too little
+
+
+def test_holds_then_lands_when_px4_stops_following_slam():
+    """Nav2's commands are in the SLAM frame: while PX4 does not follow the SLAM pose they are not
+    flown (the step-3 run of 2026-12-06 flew on, blind, into an obstacle)."""
+    p = flown_pilot()
+    p.pose(1.0, 2.0, 2.0, 0.0)
+    p.uses_slam(False)
+    assert any("holding here" in line for line in p.take_lines())
+    p.command(2.0, 0.5, 0.0, 0.0)
+    sp, action = p.tick(2.1)
+    assert sp == ("hold", 1.0, 2.0, 2.0, 0.0) and action is None
+    p.uses_slam(True)                            # back within the hold time: fly again
+    assert any("again" in line for line in p.take_lines())
+    p.command(3.0, 0.5, 0.0, 0.0)
+    assert p.tick(3.1)[0][0] == "velocity"
+    p.uses_slam(False)
+    p.tick(4.0)
+    p.command(13.0, 0.5, 0.0, 0.0)
+    assert p.tick(13.9)[0][0] == "hold"          # 9.9 s: still holding
+    assert p.tick(14.0) == (None, "land") and p.state == "landing"
+    assert any("landing" in line for line in p.take_lines())

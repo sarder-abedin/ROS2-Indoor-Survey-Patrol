@@ -157,3 +157,18 @@ def test_drone_script_survey_dry_run(sandbox):
     assert done.returncode == 0, done.stderr
     assert "drone_survey.launch.py" in done.stdout
     assert "out_dir:=/tmp/r1/survey" in done.stdout and "timeout_min:=12" in done.stdout
+
+
+def test_survey_ends_when_the_drone_never_reports_landed():
+    """A drone on its side does not disarm: the survey still ends (and the recording closes)."""
+    s = Survey(floor_m2=1000.0, landing_timeout_s=90.0)
+    s.start(0.0)
+    s.explore_status(EXPLORATION_COMPLETE)
+    s.map_saved(True, "m.yaml")
+    s.dock_reached(False)
+    s.dock_reached(False)
+    assert s.state == "landing"
+    assert run_survey(s, 100.0)[0] == ["save_map", "go_dock", "go_dock", "land"]
+    assert run_survey(s, 189.0)[0] == []
+    actions, lines = run_survey(s, 190.0)
+    assert actions == ["done"] and any("did not report 'landed'" in line for line in lines)
