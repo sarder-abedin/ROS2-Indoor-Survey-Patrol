@@ -32,13 +32,16 @@ _gz_source() {
     [ -f "$_gz_ws" ] || return 0
     # shellcheck disable=SC1090
     source "$_gz_ws"
-    # ROS's gz vendor packages set GZ_CONFIG_PATH to their own folders only, which hides the
-    # source-built `gz sim` ("The 'gz' command provides ..." and nothing else). Put ours first.
-    local share="${_gz_ws%/setup.bash}/share/gz"
-    case ":${GZ_CONFIG_PATH:-}:" in
-        *":$share:"*) ;;
-        *) export GZ_CONFIG_PATH="$share${GZ_CONFIG_PATH:+:$GZ_CONFIG_PATH}" ;;
-    esac
+    # `gz sim` runs the gz-sim-main named by the FIRST sim*.yaml on GZ_CONFIG_PATH. ROS's vendor
+    # packages put their own folder first, and sourcing ROS again (the workspace overlay does)
+    # puts it first again. Then the vendor's gz-sim-main runs with ~/gz_ws's libraries and stops:
+    # "symbol lookup error ... undefined symbol ... gz::transport" (found in the first real run).
+    # So ~/gz_ws's folder is MOVED to the front, not only added when it is missing.
+    local share="${_gz_ws%/setup.bash}/share/gz" rest
+    rest=":${GZ_CONFIG_PATH:-}:"
+    rest="${rest//:$share:/:}"
+    rest="${rest#:}"; rest="${rest%:}"
+    export GZ_CONFIG_PATH="$share${rest:+:$rest}"
 }
 _gz_source
 for _lib in "$HOME/ogre_next_install/lib" "$HOME/dart_install/lib"; do
@@ -60,9 +63,10 @@ fi
 
 # 4. The workspace overlay. It re-sources ROS, which would put ROS's vendor `gz` in front of a
 # source-built one again: load ~/gz_ws once more after it (found in ROS2-Gazebo-Simulation).
-if [ -f "$SURVEY_REPO/install/setup.bash" ]; then
-    # shellcheck disable=SC1091
-    source "$SURVEY_REPO/install/setup.bash"
+_overlay="${SURVEY_OVERLAY_SETUP:-$SURVEY_REPO/install/setup.bash}"   # the tests give their own
+if [ -f "$_overlay" ]; then
+    # shellcheck disable=SC1090
+    source "$_overlay"
     _gz_source
 else
     SURVEY_ENV_MISSING+=" workspace"
@@ -79,5 +83,5 @@ export GZ_IP=127.0.0.1
 
 SURVEY_ENV_MISSING="${SURVEY_ENV_MISSING# }"
 export SURVEY_ENV_MISSING
-unset _ros _gz_ws _lib
+unset _ros _gz_ws _lib _overlay
 unset -f _gz_source
