@@ -65,7 +65,7 @@ if [ -n "$gz_version" ] && [ "${gz_version%%.*}" = 10 ]; then
 else
     bad "Gazebo Jetty: 'gz sim --versions' says '${gz_version:-nothing}' ($gz_now)" "SETUP_STEPS=3 ./run setup"
 fi
-# `gz` reads every sim*.yaml on GZ_CONFIG_PATH; of two at the same version the LAST wins. With
+# `gz` reads every sim*.yaml on GZ_CONFIG_PATH and runs the NEWEST version (of equal ones, the last). With
 # ~/gz_ws, a sim*.yaml of another Gazebo (ROS's vendor) would start that Gazebo's simulator with
 # ~/gz_ws's libraries ("symbol lookup error ... gz::transport"). env.sh takes those folders out.
 other_sim=""

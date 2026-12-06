@@ -86,9 +86,9 @@ def test_explore_lite_is_pinned_to_a_commit():
 
 
 def test_env_sh_hides_vendor_gazebo_when_gz_ws_is_used(sandbox, tmp_path):
-    """With ~/gz_ws, ROS's vendor Gazebo folders must leave GZ_CONFIG_PATH: of two sim configs at
-    the same version, `gz` takes the LAST one (gz-tools2 src/gz.in), and the vendor's simulator
-    then runs with ~/gz_ws's libraries and stops (found in the first real runs)."""
+    """With ~/gz_ws, ROS's vendor Gazebo folders must leave GZ_CONFIG_PATH: `gz` runs the newest
+    sim version it finds (gz-tools2 src/gz.in), the vendor's 10.7.0 over ~/gz_ws's 10.5.0, and
+    that simulator then runs with ~/gz_ws's libraries and stops (found in the first real runs)."""
     env, _ = sandbox
     vendor = "/opt/ros/lyrical/opt/gz_sim_vendor/share/gz"
     other = "/opt/other/share/gz"
