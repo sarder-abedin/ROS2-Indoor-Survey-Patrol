@@ -136,3 +136,27 @@ def test_setup_dry_run_prints_and_runs_nothing(sandbox):
     assert done.returncode == 0, done.stdout + done.stderr
     assert "$ vcs import --input survey.repos src/vendor" in done.stdout
     assert not os.path.exists(os.path.join(REPO, "src", "vendor")) or calls.read_text() == ""
+
+
+def test_sim_gives_px4_its_data_folder(sandbox):
+    """With -w (and -s), PX4 needs its data folder as the last argument, or it finds no
+    etc/init.d-posix/rcS and stops (found in the first real run)."""
+    env, _ = sandbox
+    done = run(["scripts/sim.sh"], dict(env, DRY_RUN="1"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    lines = [ln for ln in done.stdout.splitlines() if ln.startswith("WOULD RUN:")]
+    assert len(lines) == 2
+    etc = os.path.join(REPO, "external", "PX4-Autopilot", "build", "px4_sitl_default", "etc")
+    for line in lines:
+        assert line.endswith(" " + etc), line
+        assert " -w " in line and " -d " in line
+    assert "px4_rcS_drone.sh" in lines[0] and "px4_rcS_drone.sh" not in lines[1]
+
+
+def test_waiting_parts_give_up_when_sim_stopped(sandbox, tmp_path):
+    env, _ = sandbox
+    (tmp_path / "sim.log").write_text("ERROR [px4] startup failed\n### STOPPED (exit 1) ###\n")
+    done = run(["scripts/wait_for_sim.sh"], dict(env, SURVEY_LOG_DIR=str(tmp_path),
+                                                 WAIT_TIMEOUT_S="20"))
+    assert done.returncode == 1
+    assert "simulator stopped" in done.stderr

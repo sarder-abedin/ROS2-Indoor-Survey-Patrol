@@ -80,13 +80,18 @@ start_px4() {  # $1 = robot id
                 PX4_GZ_MODELS="$BRINGUP/models" PX4_GZ_MODEL_POSE="$pose"
                 PX4_PARAM_EKF2_GPS_CTRL=0 PX4_PARAM_EKF2_EV_CTRL=9 PX4_PARAM_EKF2_HGT_REF=0
                 PX4_PARAM_SIM_GZ_EN_ODOM=0)
-    # -d: no interactive PX4 shell (stdin is not a terminal here). -w: PX4's working folder, the
-    # one it picks by itself when no -s is given.
+    # -d: no interactive PX4 shell (stdin is not a terminal here). -w: the instance's working
+    # folder. The last argument, PX4's data folder (build/.../etc), is needed with -w or -s: PX4
+    # then links <working folder>/etc to it, and the start scripts find etc/init.d-posix/rcS.
+    # Without it PX4 looks for etc/ in the empty working folder and stops ("cannot open
+    # etc/init.d-posix/rcS"). PX4 fills both in by itself only when none of -s, -w and the data
+    # folder is given (v1.17.0 platforms/posix/src/px4/common/main.cpp).
     local args=(-d -i "$n" -w "$PX4_BUILD/rootfs/$n")
     if [ "$id" = drone ]; then
         # the drone's own start script: PX4's rcS, then NAV_DLL_ACT 0 (px4_rcS_drone.sh says why)
         args+=(-s "$BRINGUP/scripts/px4_rcS_drone.sh")
     fi
+    args+=("$PX4_BUILD/etc")
     echo "Starting PX4 for '$id' (instance $n, model $model, pose $pose)"
     if [ -n "${DRY_RUN:-}" ]; then
         echo "WOULD RUN: env ${envs[*]} $PX4_BUILD/bin/px4 ${args[*]}"
@@ -102,6 +107,11 @@ wait_for_world() {  # the first PX4 starts the world; the second must find it, n
     echo "Waiting for the Gazebo world..."
     local tries=90
     until gz topic -l 2>/dev/null | grep -q '^/world/warehouse/clock'; do
+        # PX4 starts the world: when it has stopped, no world will come
+        if ! kill -0 "${PIDS[0]}" 2>/dev/null; then
+            echo "PX4 stopped before the Gazebo world started (its error is above)." >&2
+            exit 1
+        fi
         tries=$((tries - 1))
         if [ "$tries" -le 0 ]; then
             echo "The Gazebo world did not start within 3 minutes (read the lines above)." >&2
