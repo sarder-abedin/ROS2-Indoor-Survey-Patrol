@@ -235,10 +235,17 @@ class SurveyCamera(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = SurveyCamera()
+    from rclpy.executors import ExternalShutdownException
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:
+        # The survey's launch ends it with SIGINT: rclpy then shuts its context down while
+        # spin() waits, and spin() fails with "the given context is not valid" (seen in the
+        # step-3 runs). That is the normal end, not an error. Any other failure is raised.
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
         if rclpy.ok():

@@ -5,7 +5,7 @@ progresses. The README has only the description and how to run it.
 
 Last updated: 2026-12-06 (step 3 built, pull request open; waiting for your real run).
 
-**Progress: 2 of 6 steps done. 4 steps left (3, 4, 5, 6).** The count changes only when your
+**Progress: 3 of 6 steps done. 3 steps left (4, 5, 6).** The count changes only when your
 real run of a step passes.
 
 Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
@@ -30,12 +30,13 @@ each time something changes.
 
 ### Current state
 
-- **Step 3 is merged (PR #11), with the safety fix (PR #12).** The third real run: no crash,
-  the pilot held and then landed safely, the recording closed (26 pictures). But the survey
-  stopped at 20 %: NavFn failed again and again, the drone stood still, Nav2's spin recovery
-  turned it, PX4's and the SLAM heading went 27 deg apart, and the pilot landed. A fix is in
-  review (pull request open): the Smac 2D planner instead of NavFn, a slower spin, and both
-  poses in the "differ" warning.
+- **Step 3 is done.** Your fourth real run on 2026-12-06 passed (PRs #11, #12, #13, #14):
+  - The drone explored by itself for 9 minutes: 1032 m2 known, 86 % of the floor (the rest is
+    inside racks, walls and machines).
+  - explore_lite found no unmapped edge left; the map was saved (`survey/map.yaml`).
+  - Nav2 flew it back to the dock; it landed there and PX4 disarmed.
+  - 211 pictures recorded; the recording closed.
+- **Step 4 is next.** Before it: your decision on ultralytics' AGPL-3.0 licence, and on uv.
 - `./run ci static tests`: lint and 80 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
@@ -169,12 +170,8 @@ Newest first:
 
 ### Next step
 
-1. You merge the step-3 fix pull request, run `./run setup` (it installs nav2_smac_planner),
-   and run it again (the commands are in [Step 3: Test](#step-3-survey)).
-2. You send the result (screenshots, `./run logs 80`, and the drone's log lines around the first
-   "does not follow" warning, if one comes). Each broken link gets a fix.
-3. When the drone maps the warehouse by itself, step 3 is done: 3 of 6, 3 left.
-4. Before step 4: your decision on ultralytics' AGPL-3.0 licence, and on uv.
+1. Your decision on ultralytics' AGPL-3.0 licence (or torchvision instead), and on uv.
+2. Then step 4 (screening), one pull request.
 
 ## Steps
 
@@ -201,12 +198,12 @@ your test*, *done* (your real run passed).
 |---|---|---|
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
-| 3 | Survey: exploration, recording, map saved, landing | merged; fix in review |
+| 3 | Survey: exploration, recording, map saved, landing | done |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
-Done: 2 of 6. Left: 4.
+Done: 3 of 6. Left: 3.
 
 ## The robots
 
@@ -542,7 +539,7 @@ survey_mission               the order: exploring -> save the map (Nav2 map_save
 
 The step passes when the drone maps the whole warehouse by itself.
 
-**Status.** Merged (PR #11). The second real run failed; a fix is in review.
+**Status.** Done. Your fourth real run on 2026-12-06 passed.
 
 Not verified yet (only a real run shows them):
 - that explore_lite reaches most of the warehouse at 2 m, and how long it takes;
@@ -582,6 +579,13 @@ Log:
   Lyrical: rosdistro lyrical/distribution.yaml); spin recovery 0.4 rad/s at most; the "differ"
   warning names both poses. Not proven: that Smac 2D plans where NavFn failed; why PX4's
   heading left the SLAM heading by 27 deg.
+- 2026-12-06: merged (PR #13, #14). Fourth real run PASSED: 1032 m2, 86 % of the floor, in
+  9 minutes; no "Failed to create plan"; PX4 and SLAM agreed all the time; map saved; back on
+  the dock (Nav2: "Goal succeeded"), landed, disarmed; 211 pictures; the recording closed.
+  Step 3 done: 3 of 6, 3 left.
+- 2026-12-06: survey_camera no longer prints a traceback when the survey's launch ends it (rclpy
+  fails in spin() once SIGINT shut its context down: the normal end). Still seen, harmless:
+  rosbag2 needs SIGTERM after 5 s, then closes the recording cleanly.
 
 ---
 
