@@ -83,3 +83,26 @@ def test_explore_lite_is_pinned_to_a_commit():
         repos = yaml.safe_load(handle)["repositories"]
     (entry,) = [v for k, v in repos.items() if "m-explore" in k]
     assert len(entry["version"]) == 40
+
+
+def test_env_sh_keeps_source_built_gazebo_first(sandbox, tmp_path):
+    """ROS's vendor Gazebo must not win after the overlay sources ROS again: the vendor's
+    simulator would run with ~/gz_ws's libraries and stop (found in the first real run)."""
+    env, _ = sandbox
+    vendor = "/opt/ros/lyrical/opt/gz_sim_vendor/share/gz"
+    ros = tmp_path / "no_ros" / "setup.bash"
+    ros.parent.mkdir()
+    prepend = f'export GZ_CONFIG_PATH="{vendor}${{GZ_CONFIG_PATH:+:$GZ_CONFIG_PATH}}"\n'
+    ros.write_text(prepend)
+    gz_ws = tmp_path / "gz_ws" / "install"
+    gz_ws.mkdir(parents=True)
+    (gz_ws / "setup.bash").write_text("")
+    overlay = tmp_path / "overlay_setup.bash"
+    overlay.write_text(prepend)          # what install/setup.bash does: ROS again, vendor first
+    env = dict(env, GZ_WS=str(tmp_path / "gz_ws"), SURVEY_OVERLAY_SETUP=str(overlay))
+    done = run(["bash", "-c", 'source scripts/env.sh; echo "$GZ_CONFIG_PATH"'], env)
+    assert done.returncode == 0, done.stderr
+    parts = done.stdout.strip().split(":")
+    assert parts[0] == str(gz_ws / "share" / "gz")
+    assert parts.count(str(gz_ws / "share" / "gz")) == 1
+    assert vendor in parts
