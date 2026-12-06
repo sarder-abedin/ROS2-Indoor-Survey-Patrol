@@ -65,6 +65,7 @@ def fetch(cache=CACHE, lock=LOCK):
             print(f"weights: {name} ok")
             continue
         print(f"weights: downloading {name} from {url}")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         part = path + ".part"
         urllib.request.urlretrieve(url, part)
         got = sha256(part)

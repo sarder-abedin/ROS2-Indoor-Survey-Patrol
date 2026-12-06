@@ -1,11 +1,58 @@
-# Python-only libraries the project uses, installed by ./run setup into the venv .venv, which also
-# sees ROS's Python packages (python3 -m venv --system-site-packages). Exact versions.
-# Never here: numpy, opencv-python or anything else ROS's own Python packages (cv_bridge,
-# rosbag2_py) are built against: those come from apt. ./run setup pins numpy to the system's
-# version (constraints) and refuses if pip installed its own copy.
+# Python-only libraries the project uses, installed by ./run setup (step 5) with uv into the venv
+# .venv, which also sees ROS's Python packages (--system-site-packages). Exact versions: the
+# packages below AND every package they need, resolved with uv for Python 3.14 (Ubuntu 26.04's)
+# on Linux x86_64 and aarch64 (the same result on both).
 #
-# Google OR-Tools: the rover's visit order (routing solver, step 6). Apache-2.0.
-# 9.15.6755 has Python 3.14 wheels (Ubuntu 26.04's Python); it needs numpy>=2.0.2, which the
-# system's numpy 2.3.5 (Ubuntu 26.04) meets, so pip leaves numpy alone.
+# Never here, and kept out by requirements-exclude.txt: numpy and OpenCV (ROS's cv_bridge and
+# rosbag2_py are built against the system's), setuptools (colcon builds with the system's).
+# uv does not count the system's packages as installed, so it would install its own copies.
+# ./run setup then checks that numpy and cv2 come from the system.
+#
+# PyTorch: the CPU build, from PyTorch's own index (uv --torch-backend cpu): torch==2.15.0 becomes
+# 2.15.0+cpu. For an NVIDIA GPU see docs/DEPENDENCIES.md (TORCH_BACKEND=cu130).
+
+# Google OR-Tools: the rover's visit order (step 6). Apache-2.0. Python 3.14 wheels.
 ortools==9.15.6755
-# The YOLO detector (ultralytics, AGPL-3.0) and PyTorch come in step 4: see docs/DEPENDENCIES.md.
+absl-py==2.5.1
+immutabledict==4.3.1
+pandas==3.1.2
+protobuf==6.33.6
+python-dateutil==4.0.0
+tzdata==2026.6
+typing-extensions==4.16.0
+
+# The YOLO detector (step 4): ultralytics, AGPL-3.0 (your decision: the project is open source).
+# Runs in the screening tools only (screening/), never in a ROS node.
+ultralytics==8.4.228
+ultralytics-thop==2.2.5
+ultralytics-platform==0.1.136
+torch==2.15.0
+torchvision==0.29.2
+anyio==4.16.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+contourpy==1.4.0
+cycler==0.12.1
+filelock==4.3.3
+fonttools==4.69.1
+fsspec==2026.9.0
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
+idna==3.21
+jinja2==3.1.6
+kiwisolver==1.5.1
+markupsafe==3.0.4
+matplotlib==3.11.2
+mpmath==1.3.0
+networkx==3.7
+nvidia-ml-py==13.615.71
+packaging==26.4
+pillow==13.0.0
+polars==2.2.0
+polars-runtime-32==2.2.0
+psutil==7.2.2
+pyparsing==3.3.3
+requests==2.34.2
+sympy==1.14.0
+urllib3==2.8.0

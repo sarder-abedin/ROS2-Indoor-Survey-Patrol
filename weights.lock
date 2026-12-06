@@ -1,3 +1,8 @@
-# Model weights ./run setup downloads once into weights/ (git-ignored); a run never downloads.
+# Files ./run setup downloads once into weights/ (git-ignored); a run never downloads.
 # One line per file:   <file name>  <sha256>  <url>
-# Empty until step 4 (the YOLO detector): see docs/DEPENDENCIES.md, "Model weights".
+#
+# YOLO26 nano, trained on COCO by Ultralytics (AGPL-3.0): the start of the detector's training.
+yolo26n.pt 9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt
+# The font ultralytics looks for in its settings folder (YOLO_CONFIG_DIR=weights, so
+# weights/Ultralytics/). Without it, each training would download it (check_det_dataset).
+Ultralytics/Arial.ttf 525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9 https://github.com/ultralytics/assets/releases/download/v0.0.0/Arial.ttf

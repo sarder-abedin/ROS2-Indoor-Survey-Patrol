@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The system architecture (docs/DEVELOPMENT.md, "Architecture"). Hand-drawn SVG: edit the text and boxes directly. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-label="System plan. Gazebo and PX4 feed the drone's ROS 2 nodes. Lidar goes through a level slice into slam_toolbox, whose pose goes back into PX4 as vision position. Nav2 plans with Smac 2D and follows with MPPI; the pilot sends setpoints to PX4. The survey camera records pictures into a rosbag2 bag. After the survey, .venv tools train YOLO on Gazebo pictures and turn the bag into an asset list. Planned: the rover localizes on the saved map and OR-Tools orders its visits.">
+<style>
+text{fill:#13242e;font-family:Overpass,'Segoe UI',Helvetica,Arial,sans-serif}
+.zs{fill:#bfe3ee}.zr{fill:#f1efdc}.zv{fill:#f7e1ec}
+.zone{stroke:#a8551b;stroke-width:1.5}.plannedz{fill:none;stroke:#a8551b;stroke-width:1.5;stroke-dasharray:7 5}
+.box{fill:#ffffff;stroke:#13242e;stroke-width:1.2}
+.boxp{fill:#ffffff;stroke:#13242e;stroke-width:1.2;stroke-dasharray:5 4}
+.file{fill:#ffffff;stroke:#a8551b;stroke-width:1.2}
+.zt{font-size:15px;font-weight:800;fill:#a8551b}
+.rt{font-size:12px;font-weight:600;fill:#4d5e66}
+.n{font-size:13px;font-weight:800}
+.d{font-size:11.5px;fill:#4d5e66}
+.al{font-size:11.5px;font-weight:600}
+.f{fill:none;stroke:#13242e;stroke-width:1.4}
+.m{fill:none;stroke:#d6127e;stroke-width:2.4}
+.mt{fill:#d6127e;font-size:11.5px;font-weight:800}
+</style>
+<rect width="1440" height="760" fill="#fbfbf2"/>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#13242e"/></marker>
+<marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d6127e"/></marker>
+</defs>
+
+<!-- zones -->
+<rect class="zone zs" x="10" y="20" width="275" height="730" rx="10"/>
+<text class="zt" x="24" y="46">sim tab</text>
+<text class="d" x="24" y="63">Gazebo Jetty + PX4 v1.17 SITL</text>
+<rect class="zone zr" x="298" y="20" width="625" height="730" rx="10"/>
+<text class="zt" x="312" y="46">drone tab · ROS 2 nodes in /drone</text>
+<rect class="zone zv" x="936" y="20" width="494" height="455" rx="10"/>
+<text class="zt" x="950" y="46">.venv tools · after the survey (step 4)</text>
+<rect class="plannedz" x="936" y="490" width="494" height="260" rx="10"/>
+<text class="zt" x="950" y="516">planned · steps 5 and 6</text>
+
+<!-- sim -->
+<rect class="box" x="24" y="86" width="246" height="164" rx="6"/>
+<text class="n" x="36" y="108">Gazebo Jetty (gz-sim 10)</text>
+<text class="d" x="36" y="128">warehouse world, 40 × 30 m</text>
+<text class="d" x="36" y="146">drone: 32-beam 3D lidar,</text>
+<text class="d" x="36" y="162">OAK-D colour + depth camera,</text>
+<text class="d" x="36" y="178">optical flow, rangefinder</text>
+<text class="d" x="36" y="196">rover: 2D lidar, mast camera</text>
+<text class="d" x="36" y="220">→ ROS via ros_gz_bridge</text>
+<text class="d" x="36" y="238">no GPS indoors</text>
+<rect class="box" x="24" y="290" width="246" height="150" rx="6"/>
+<text class="n" x="36" y="312">PX4 SITL · drone (x500)</text>
+<text class="d" x="36" y="332">EKF2: SLAM position + heading</text>
+<text class="d" x="36" y="348">(EKF2_EV_CTRL 9), barometer</text>
+<text class="d" x="36" y="364">height, optical flow</text>
+<text class="d" x="36" y="384">offboard mode: flies the</text>
+<text class="d" x="36" y="400">setpoints it is sent</text>
+<text class="d" x="36" y="424">↔ ROS via MAVROS, UDP 14541</text>
+<rect class="box" x="24" y="470" width="246" height="78" rx="6"/>
+<text class="n" x="36" y="492">PX4 SITL · rover (r1)</text>
+<text class="d" x="36" y="512">MAVROS link, UDP 14542</text>
+<text class="d" x="36" y="530">driving comes in step 5</text>
+
+<!-- drone tab: row 1, position -->
+<text class="rt" x="312" y="78">Position without GPS (step 2)</text>
+<rect class="box" x="312" y="86" width="140" height="72" rx="6"/>
+<text class="n" x="322" y="106">drone_frames</text>
+<text class="d" x="322" y="124">lidar tilt into TF</text>
+<text class="d" x="322" y="140">(PX4 roll, pitch)</text>
+<rect class="box" x="467" y="86" width="140" height="72" rx="6"/>
+<text class="n" x="477" y="106">pointcloud_to_</text>
+<text class="n" x="477" y="121">laserscan</text>
+<text class="d" x="477" y="140">level slice at 2 m</text>
+<rect class="box" x="622" y="86" width="140" height="72" rx="6"/>
+<text class="n" x="632" y="106">slam_toolbox</text>
+<text class="d" x="632" y="124">graph SLAM: scan</text>
+<text class="d" x="632" y="140">matching, loop closure</text>
+<rect class="box" x="777" y="86" width="132" height="72" rx="6"/>
+<text class="n" x="787" y="106">slam_to_px4</text>
+<text class="d" x="787" y="124">SLAM pose →</text>
+<text class="d" x="787" y="140">vision_pose</text>
+<rect class="box" x="467" y="180" width="140" height="62" rx="6"/>
+<text class="n" x="477" y="200">robot_localization</text>
+<text class="d" x="477" y="218">2D EKF on PX4's</text>
+<text class="d" x="477" y="233">body velocities → odom</text>
+<path class="m" d="M452 122H465" marker-end="url(#am)"/>
+<path class="m" d="M607 122H620" marker-end="url(#am)"/>
+<path class="m" d="M762 122H775" marker-end="url(#am)"/>
+<path class="f" d="M607 200L655 160" marker-end="url(#a)"/>
+<text class="al" x="658" y="188">odom</text>
+<path class="f" d="M270 120H310" marker-end="url(#a)"/>
+<text class="al" x="272" y="113">points</text>
+<path class="m" d="M843 158V266H150V288" marker-end="url(#am)"/>
+<text class="mt" x="330" y="260">vision position → PX4 EKF2 (MAVROS)</text>
+
+<!-- drone tab: row 2, flight -->
+<text class="rt" x="312" y="298">Flight and exploration (steps 2, 3)</text>
+<rect class="box" x="312" y="306" width="140" height="78" rx="6"/>
+<text class="n" x="322" y="326">explore_lite</text>
+<text class="d" x="322" y="344">frontier exploration:</text>
+<text class="d" x="322" y="360">goal at the nearest</text>
+<text class="d" x="322" y="376">unknown edge</text>
+<rect class="box" x="467" y="306" width="140" height="78" rx="6"/>
+<text class="n" x="477" y="326">Nav2 planner</text>
+<text class="d" x="477" y="344">Smac 2D: A* on the</text>
+<text class="d" x="477" y="360">costmap cells</text>
+<text class="d" x="477" y="376">(NavFn failed)</text>
+<rect class="box" x="622" y="306" width="140" height="78" rx="6"/>
+<text class="n" x="632" y="326">Nav2 controller</text>
+<text class="d" x="632" y="344">MPPI, omni model;</text>
+<text class="d" x="632" y="360">spin recovery 0.4 rad/s,</text>
+<text class="d" x="632" y="376">behaviour tree</text>
+<rect class="box" x="777" y="306" width="132" height="78" rx="6"/>
+<text class="n" x="787" y="326">drone_pilot</text>
+<text class="d" x="787" y="344">flies only while PX4</text>
+<text class="d" x="787" y="360">follows SLAM; else</text>
+<text class="d" x="787" y="376">holds, lands at 10 s</text>
+<path class="f" d="M452 345H465" marker-end="url(#a)"/>
+<path class="f" d="M607 345H620" marker-end="url(#a)"/>
+<path class="f" d="M762 345H775" marker-end="url(#a)"/>
+<path class="f" d="M692 158V304" marker-end="url(#a)"/>
+<text class="al" x="698" y="294">map</text>
+<path class="f" d="M843 384V404H272" marker-end="url(#a)"/>
+<text class="al" x="330" y="398">setpoints, offboard (MAVROS)</text>
+
+<!-- drone tab: row 3, survey -->
+<text class="rt" x="312" y="432">Survey recording (step 3)</text>
+<rect class="box" x="312" y="440" width="140" height="78" rx="6"/>
+<text class="n" x="322" y="460">survey_camera</text>
+<text class="d" x="322" y="478">OAK-D pair each 1 m</text>
+<text class="d" x="322" y="494">or turn, with the</text>
+<text class="d" x="322" y="510">camera's map pose</text>
+<rect class="box" x="467" y="440" width="140" height="78" rx="6"/>
+<text class="n" x="477" y="460">rosbag2</text>
+<text class="d" x="477" y="478">records the pictures,</text>
+<text class="d" x="477" y="494">depth, poses (MCAP)</text>
+<rect class="box" x="622" y="440" width="140" height="78" rx="6"/>
+<text class="n" x="632" y="460">survey_mission</text>
+<text class="d" x="632" y="478">explore → save map →</text>
+<text class="d" x="632" y="494">fly to dock → land</text>
+<text class="d" x="632" y="510">(state machine)</text>
+<rect class="box" x="777" y="440" width="132" height="78" rx="6"/>
+<text class="n" x="787" y="460">map_saver</text>
+<text class="d" x="787" y="478">Nav2 map_server</text>
+<path class="f" d="M270 232H292V479H310" marker-end="url(#a)"/>
+<path class="f" d="M452 479H465" marker-end="url(#a)"/>
+<path class="f" d="M762 479H775" marker-end="url(#a)"/>
+<rect class="file" x="467" y="560" width="442" height="62" rx="6"/>
+<text class="n" x="479" y="582">~/survey_logs/&lt;run&gt;/survey/</text>
+<text class="d" x="479" y="600">bag/ (pictures, depth, camera poses) · map.yaml + map.pgm</text>
+<path class="f" d="M537 518V558" marker-end="url(#a)"/>
+<path class="f" d="M843 518V558" marker-end="url(#a)"/>
+
+<!-- other tabs -->
+<text class="rt" x="312" y="660">Other tabs</text>
+<rect class="box" x="312" y="668" width="290" height="64" rx="6"/>
+<text class="n" x="324" y="690">scenario tab · readiness</text>
+<text class="d" x="324" y="708">says when everything is up; tells the</text>
+<text class="d" x="324" y="723">survey, one line per event</text>
+<rect class="box" x="617" y="668" width="292" height="64" rx="6"/>
+<text class="n" x="629" y="690">rover tab · step 1 links</text>
+<text class="d" x="629" y="708">ros_gz_bridge (2D lidar, camera),</text>
+<text class="d" x="629" y="723">MAVROS for the rover's PX4</text>
+
+<!-- .venv tools -->
+<rect class="box" x="952" y="70" width="462" height="86" rx="6"/>
+<text class="n" x="964" y="92">./run dataset</text>
+<text class="d" x="964" y="111">its own Gazebo server with the dataset world: a free camera moved by</text>
+<text class="d" x="964" y="127">set_pose to 1000 seeded places; Gazebo's bounding-box camera + Label</text>
+<text class="d" x="964" y="143">system give each asset's visible box → YOLO labels</text>
+<rect class="box" x="952" y="180" width="462" height="86" rx="6"/>
+<text class="n" x="964" y="202">./run train</text>
+<text class="d" x="964" y="221">ultralytics YOLO26 nano from COCO weights, 30 epochs at 640 px</text>
+<text class="d" x="964" y="237">PyTorch 2.15: ROCm GPU after a GPU test; CPU as failsafe</text>
+<text class="d" x="964" y="253">→ data/detector.pt</text>
+<rect class="box" x="952" y="290" width="462" height="170" rx="6"/>
+<text class="n" x="964" y="312">./run screen</text>
+<text class="d" x="964" y="331">1 reads the survey bag (rosbag2_py)</text>
+<text class="d" x="964" y="348">2 YOLO boxes on each picture</text>
+<text class="d" x="964" y="365">3 depth inside the box + pinhole ray + camera pose → map point</text>
+<text class="d" x="964" y="382">4 views merged: greedy clustering per class, at least 2 views</text>
+<text class="d" x="964" y="399">5 map → warehouse through the dock; fault table marks suspects</text>
+<text class="d" x="964" y="416">6 → survey/assets.yaml; score against the truth:</text>
+<text class="d" x="964" y="433">precision and recall (the truth is used for nothing else)</text>
+<path class="f" d="M1183 156V178" marker-end="url(#a)"/>
+<path class="f" d="M1183 266V288" marker-end="url(#a)"/>
+<path class="f" d="M909 590H928V375H950" marker-end="url(#a)"/>
+
+<!-- planned -->
+<rect class="boxp" x="952" y="530" width="462" height="86" rx="6"/>
+<text class="n" x="964" y="552">station · step 6</text>
+<text class="d" x="964" y="571">Nav2 ComputePathToPose: path length between every pair of suspects;</text>
+<text class="d" x="964" y="587">OR-Tools routing: the shortest visit order; close-ups judged by the</text>
+<text class="d" x="964" y="603">fault table; one HTML report</text>
+<rect class="boxp" x="952" y="646" width="462" height="86" rx="6"/>
+<text class="n" x="964" y="668">rover · step 5</text>
+<text class="d" x="964" y="687">AMCL (particle filter) on the saved map; robot_localization EKF on</text>
+<text class="d" x="964" y="703">wheels + IMU; Nav2 with MPPI (diff drive) → MAVROS → PX4 rover</text>
+<path class="f" d="M1300 460V528" marker-end="url(#a)"/>
+<text class="al" x="1308" y="500">assets.yaml</text>
+<path class="f" d="M1183 616V644" marker-end="url(#a)"/>
+<text class="al" x="1191" y="636">visit order</text>
+<path class="f" d="M909 612H920V700H950" marker-end="url(#a)"/>
+<text class="al" x="855" y="648">saved map</text>
+</svg>

@@ -16,6 +16,9 @@ bad() {  # bad <what> <fix command>
     printf '  PROBLEM  %s\n           fix: %s\n' "$1" "$2"
     problems=$((problems + 1))
 }
+warn() {  # warn <what> <what to do>: worth fixing, but nothing fails without it
+    printf '  WARN     %s\n           do: %s\n' "$1" "$2"
+}
 check() {  # check <what> <fix> <command...>: ok when the command succeeds
     local what="$1" fix="$2"; shift 2
     if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what" "$fix"; fi
@@ -123,7 +126,25 @@ check ".venv has a COLCON_IGNORE" "touch .venv/COLCON_IGNORE" test -f "$REPO/.ve
 if [ -x "$REPO/.venv/bin/python" ]; then
     py="$REPO/.venv/bin/python"
     check "rclpy importable in .venv" "$(venv_fix 'SETUP_STEPS=3 ./run setup')" "$py" -c "import rclpy"
-    check "requirements.txt installed (ortools)" "SETUP_STEPS=5 ./run setup" "$py" -c "import ortools"
+    uv_want="$(sed -n 's/^UV_VERSION=//p' "$REPO/scripts/setup.sh")"
+    uv_have="$("$REPO/.tools/uv/uv" --version 2>/dev/null | awk '{print $2}')"
+    check "uv $uv_want (.tools/uv: installs the venv's packages)" "SETUP_STEPS=5 ./run setup" \
+        test "$uv_have" = "$uv_want"
+    check "requirements.txt installed (ortools, ultralytics, torch)" "SETUP_STEPS=5 ./run setup" \
+        "$py" -c "import ortools, ultralytics, torch, torchvision"
+    torch_build="$("$py" -c "import torch; print(torch.__version__)" 2>/dev/null || echo none)"
+    # The GPU for training (./run train): not required, the CPU is the failsafe, so a warning only
+    gpu="$(cd "$REPO" && "$py" -c "from screening.common import pick_device; print(pick_device()[1])" 2>/dev/null)"
+    case "$torch_build" in
+        none) ;;   # reported above
+        *+cpu) ok "PyTorch $torch_build (CPU build): ./run train uses the CPU"
+               echo "  info     for a GPU: TORCH_BACKEND=auto SETUP_STEPS=5 ./run setup" ;;
+        *) case "$gpu" in
+               GPU*) ok "PyTorch $torch_build: ./run train uses $gpu" ;;
+               *) warn "PyTorch $torch_build is a GPU build, but ./run train will use ${gpu:-the CPU}" \
+                      "AMD: groups render and video (sudo usermod -aG render,video \$USER, then log in again); rocminfo must list the GPU; a GPU ROCm does not list may need HSA_OVERRIDE_GFX_VERSION (see docs/DEPENDENCIES.md)" ;;
+           esac ;;
+    esac
     check "requirements-dev.txt installed (pytest, flake8)" "SETUP_STEPS=5 ./run setup" \
         "$py" -c "import pytest, flake8"
     # numpy and OpenCV must be the system's (what ROS is built against), not pip's copies
@@ -132,7 +153,7 @@ if [ -x "$REPO/.venv/bin/python" ]; then
         case "$where" in
             /usr/lib/python3/*) ok "$mod is the system's ($where)" ;;
             missing) bad "$mod is not importable" "$(venv_fix "SETUP_STEPS=3 ./run setup (rosdep installs python3-$mod)")" ;;
-            *) bad "$mod comes from $where, not the system" "$(venv_fix ".venv/bin/python -m pip uninstall -y ${mod/cv2/opencv-python}")" ;;
+            *) bad "$mod comes from $where, not the system" "$(venv_fix ".tools/uv/uv pip uninstall --python .venv/bin/python ${mod/cv2/opencv-python}")" ;;
         esac
     done
 fi
@@ -141,6 +162,8 @@ check "PX4's build venv (.venv-px4) with empy 3" "SETUP_STEPS=4 ./run setup" \
 if [ -x "$REPO/.venv/bin/python" ]; then
     check "model weights (weights.lock)" "SETUP_STEPS=6 ./run setup" "$REPO/.venv/bin/python" scripts/weights.py check
 fi
+if [ -f "$REPO/data/detector.pt" ]; then ok "the trained detector (data/detector.pt)"
+else echo "  info     no trained detector yet (data/detector.pt): ./run dataset, then ./run train"; fi
 
 echo "Workspace"
 check "built (install/setup.bash)" "SETUP_STEPS=7 ./run setup" test -f "$REPO/install/setup.bash"

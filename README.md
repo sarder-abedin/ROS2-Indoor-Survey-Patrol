@@ -50,6 +50,9 @@ bottom. To stop everything:
 | `./run logs [N]` | The last N lines of every part, to paste into a chat. |
 | `./run view` | RViz on the running survey. |
 | `./run shell` | A terminal with ROS 2 and the workspace loaded. |
+| `./run dataset` | Makes the training pictures in Gazebo (step 4). |
+| `./run train` | Trains the YOLO detector on them (step 4). |
+| `./run screen [RUN]` | Finds the assets in the last survey's pictures and scores the list (step 4). |
 | `./run setup` | Installs everything. Safe to run again. |
 | `./run doctor` | Checks the install and says what to fix. |
 | `./run ci` | The local tests. |

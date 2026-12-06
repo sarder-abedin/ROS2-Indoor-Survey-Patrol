@@ -3,13 +3,14 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 3 built, pull request open; waiting for your real run).
+Last updated: 2026-12-06 (step 4 built, pull request open; waiting for your real run).
 
 **Progress: 3 of 6 steps done. 3 steps left (4, 5, 6).** The count changes only when your
 real run of a step passes.
 
-Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
-[What is real](#what-is-real), [Folders](#folders), then one section for each step.
+Contents: [Handoff](#handoff), [Steps](#steps), [Architecture](#architecture),
+[The robots](#the-robots), [What is real](#what-is-real), [Folders](#folders), then one section
+for each step.
 
 ## Handoff
 
@@ -36,8 +37,14 @@ each time something changes.
   - explore_lite found no unmapped edge left; the map was saved (`survey/map.yaml`).
   - Nav2 flew it back to the dock; it landed there and PX4 disarmed.
   - 211 pictures recorded; the recording closed.
-- **Step 4 is next.** Before it: your decision on ultralytics' AGPL-3.0 licence, and on uv.
-- `./run ci static tests`: lint and 80 unit tests pass.
+- **Step 4 is built** (pull request open), waiting for your real run. Your decisions: ultralytics
+  (AGPL-3.0 is fine, the project is open source), and uv installs the venv's packages.
+  - `./run dataset`, `./run train`, `./run screen`: see [Step 4](#step-4-screening).
+  - Tested here: training on a small made-up dataset (2 epochs, about 3 s per batch of 16
+    pictures on 4 CPU cores), detection to map points, merging, the asset list and the score
+    on made-up pictures. Not tested here: Gazebo's dataset world, and a real survey recording
+    (no Gazebo, ROS or PyTorch CPU index here). See DEPENDENCIES.md, "Not verified yet".
+- `./run ci static tests`: lint and 100 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -72,6 +79,14 @@ each time something changes.
 
 ### Files involved
 
+Step 4 (all listed in [Step 4: Where](#step-4-screening)):
+
+- `screening/`: `assets.py` (the pure logic), `dataset.py`, `train.py`, `screen.py`,
+  `common.py`.
+- `src/survey_patrol_bringup/scripts/make_warehouse.py` (writes `worlds/warehouse_dataset.sdf`).
+- `requirements.txt`, `requirements-dev.txt`, `requirements-exclude.txt`, `weights.lock`.
+- `scripts/setup.sh` (uv), `scripts/doctor.sh`, `scripts/weights.py`, `run`.
+
 Step 3 (all listed in [Step 3: Where](#step-3-survey)):
 
 - `src/survey_patrol/survey_patrol/`: `survey.py` (the logic), `survey_mission.py`,
@@ -103,6 +118,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: added [Architecture](#architecture): a diagram of every part, where it runs and
+  what flows between them (`docs/architecture.svg`), and a table of every algorithm.
+- 2026-12-06: step 4 started and built (pull request open). Your decisions: ultralytics, and uv.
+  Setup downloads a pinned uv and installs the venv's packages with it (PyTorch: GPU build when there is a GPU, else CPU);
+  setup step 6 downloads YOLO26n's weights and ultralytics' font. New commands `./run dataset`
+  (pictures from Gazebo, labelled by Gazebo's bounding-box camera), `./run train` (YOLO) and
+  `./run screen` (the survey's pictures -> `survey/assets.yaml`, with precision and recall).
+  Then: training on your AMD GPU (ROCm), with the CPU as failsafe.
 - 2026-12-06: step 3 started and built (pull request open). Once the drone flies, explore_lite
   explores by itself; a picture pair is recorded each metre (rosbag2); at the end Nav2's
   map_saver saves the map, and the drone flies back to its dock and lands. The scenario tab tells
@@ -163,15 +186,17 @@ Newest first:
 | Start PX4 with `-w rootfs/N` (and `-s` for the drone) but no data folder | PX4 stopped: "cannot open etc/init.d-posix/rcS", return value 512. Gazebo never started. | PX4 fills in its data folder and working folder by itself only when none of `-s`, `-w` and the data folder is given. With `-w`, it looks for `etc/` in the empty working folder. | The data folder `build/px4_sitl_default/etc` is passed as the last argument; PX4 links `rootfs/N/etc` to it. The rover had the same fault, hidden because it starts second. |
 | A `.venv` made by hand or copied (no `--system-site-packages`) | `./run doctor`: 10 problems (rclpy, cv2 missing; pip's numpy; workspace not built; the YAML checks failed) | The venv cannot see ROS's Python. Setup kept an existing `.venv` as it was. The doctor ran the YAML checks with the active venv's Python, which had no PyYAML. | Setup now stops and says: remove `.venv`, run setup again. Doctor points to the one cause. |
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
-| Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
+| Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Step 4: uv installs `.venv`'s packages (your decision). `.venv-px4` stays with pip. |
+| uv with a constraints file for numpy (as pip had) | Would install a second numpy | uv does not count the system's packages (`--system-site-packages`) as installed: a constraint pins the version, but uv still installs it. | `requirements-exclude.txt` with `uv pip install --excludes`; setup checks no numpy or OpenCV is in the venv. |
+| Train with ultralytics' defaults | Downloads files during training | `check_det_dataset` downloads Arial.ttf; plots need it; AMP's check on a GPU downloads yolo26n.pt. | The font comes with the weights (setup step 6); `plots=False`, `amp=False`; `YOLO_OFFLINE=1`. |
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
 ### Next step
 
-1. Your decision on ultralytics' AGPL-3.0 licence (or torchvision instead), and on uv.
-2. Then step 4 (screening), one pull request.
+1. Your real run of step 4 (the commands are in [Step 4: Test](#step-4-screening)).
+2. Then step 5 (the rover on the saved map), one pull request.
 
 ## Steps
 
@@ -199,11 +224,53 @@ your test*, *done* (your real run passed).
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | done |
-| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
+| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | in review |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
 Done: 3 of 6. Left: 3.
+
+## Architecture
+
+![The system architecture: where each part runs and what flows between them](architecture.svg)
+
+One computer runs everything. `./run` opens tabs: Gazebo and the two PX4 autopilots in the sim
+tab, the drone's ROS 2 nodes in the drone tab. The detector runs after the survey as plain Python
+tools in `.venv`, never inside a ROS node. Dashed boxes are not built yet.
+
+The magenta loop is what lets the drone fly without GPS: the lidar slice goes into slam_toolbox,
+and its pose goes back into PX4's EKF2 as vision position. The pilot sends Nav2's commands only
+while PX4 follows that pose.
+
+The picture is `docs/architecture.svg` (hand-drawn SVG: edit its text and boxes directly).
+Update it, and the table below, when a step changes what runs where.
+
+| Job | Algorithm | Package | Runs in | Step |
+|---|---|---|---|---|
+| Simulation | physics, sensors, rendering | Gazebo Jetty (gz-sim 10.5) | sim tab | 1 |
+| Autopilot | EKF2 state estimation (vision position + heading, barometer, flow), offboard control | PX4 v1.17.0 SITL | sim tab, one per robot | 1, 2 |
+| Bridges | topic conversion; MAVLink | ros_gz_bridge; MAVROS 2.17 | drone and rover tabs | 1 |
+| Level lidar slice | 3D points cut at the flying height, tilt removed | pointcloud_to_laserscan + drone_frames | drone tab | 2 |
+| Map and position | graph SLAM: scan matching, pose graph, loop closure | slam_toolbox (async) | drone tab | 2 |
+| Odometry | 2D extended Kalman filter on PX4's body velocities | robot_localization ekf_node | drone tab | 2 |
+| SLAM into PX4 | pose → vision_pose; checks that PX4 follows it | survey_patrol slam_to_px4 (glue) | drone tab | 2 |
+| Exploration | frontier exploration | explore_lite (m-explore-ros2, from source) | drone tab | 3 |
+| Path planning | A* on the costmap grid | Nav2 Smac Planner 2D | drone tab | 3 |
+| Path following | MPPI (model predictive path integral), omni model | Nav2 MPPI controller | drone tab | 2 |
+| Recovery | spin, wait (behaviour tree) | Nav2 behavior_server, bt_navigator | drone tab | 2 |
+| Safety gate | fly only while PX4 follows SLAM; hold, land after 10 s | survey_patrol drone_pilot (glue) | drone tab | 3 |
+| Survey pictures | keyframes: every 1 m or turn, JPEG | survey_patrol survey_camera (glue) | drone tab | 3 |
+| Recording | MCAP bag | rosbag2 | drone tab | 3 |
+| Map file | occupancy grid to PGM + YAML | Nav2 map_saver | drone tab | 3 |
+| Training labels | visible 2D boxes from the renderer | Gazebo bounding-box camera + Label system | ./run dataset (.venv + Gazebo) | 4 |
+| Detection | YOLO26 nano, fine-tuned | ultralytics 8.4.228, PyTorch 2.15 (ROCm GPU, CPU failsafe) | ./run train, ./run screen (.venv) | 4 |
+| Placing assets | depth quantile in the box, pinhole back-projection, camera pose | screening/assets.py | ./run screen (.venv) | 4 |
+| One asset per object | greedy clustering per class, radius by size, 2 views | screening/assets.py | ./run screen (.venv) | 4 |
+| Score | one-to-one matching to the truth, precision and recall | screening/assets.py | ./run screen (.venv) | 4 |
+| Rover position | AMCL particle filter; EKF on wheels + IMU | Nav2 AMCL, robot_localization | rover tab | 5 planned |
+| Rover driving | MPPI, diff-drive model | Nav2 | rover tab | 5 planned |
+| Visit order | vehicle routing on path lengths | OR-Tools 9.15 routing, Nav2 ComputePathToPose | station | 6 planned |
+| Report | one HTML page | survey_patrol (glue) | station | 6 planned |
 
 ## The robots
 
@@ -242,7 +309,7 @@ robots move.
 | `config/` | The Fast DDS profile (ROS 2 discovery on this computer only). |
 | `tests/` | Unit tests. No ROS, no simulator, never a real run. |
 | `tools/` | The CI (`ci.yml`, `ci_local.py`, `smoke.py`). |
-| `docs/` | This file, and `DEPENDENCIES.md` (what is installed, from where, and why). |
+| `docs/` | This file, `DEPENDENCIES.md` (what is installed, from where, and why), `architecture.svg` (the diagram). |
 
 ---
 
@@ -591,31 +658,63 @@ Log:
 
 ## Step 4: Screening
 
-**What.** A YOLO detector finds the assets in the recorded pictures. Each asset gets a position on
-the map.
+**What.** A YOLO detector finds the assets in the survey's pictures. Each asset gets a position on
+the map. The fault table marks the suspects. Precision and recall are printed.
 
 **Why.** The station must know which assets exist and where they are, to choose which ones the
 rover visits.
 
-**How (plan).**
-- A dataset tool takes pictures in Gazebo and labels them from the known object poses.
-- The library trains the detector.
-- For each detection, the depth image, the camera intrinsics and TF give a position on the map.
-  Duplicates of the same object are merged.
-- The fault table in `scenario.yaml` says which assets are suspect.
-- Precision and recall against the true positions are printed.
+**How.**
+- `./run dataset`: Gazebo runs a copy of the warehouse (`worlds/warehouse_dataset.sdf`) where
+  each asset is its own model with its class as a label, plus a free camera with the survey
+  camera's field of view (1.204 rad). The tool moves the camera to 1000 seeded places (most look
+  at an asset from 1.5 to 9 m, at 0.8 to 3.5 m height; places inside solids are skipped).
+  Gazebo's bounding-box camera saves each picture with the visible box of each asset. The tool
+  turns them into YOLO labels (85 % training, 15 % validation) and writes preview pictures.
+- `./run train`: ultralytics trains YOLO26 nano (from the COCO weights in `weights/`) on them,
+  30 epochs, input 640 px. The best model becomes `data/detector.pt`.
+- `./run screen`: reads the survey's recording with rosbag2_py. For each picture: YOLO's boxes;
+  the depth picture (same place, other size and field of view) gives the distance (the near
+  30 % of samples in the middle of the box); the camera's pose puts the point on the map.
+  Views of one asset are merged (same class, within 0.7 m, more for a large object); an asset
+  needs 2 views. The map position becomes a warehouse position through the drone's dock. The
+  fault table (`scenario.yaml`) marks the suspect assets. Last, the list is scored against the
+  true assets (`maps/warehouse_assets.yaml`): a found asset counts when it has the right class
+  and is within 1 m of the true asset's box.
+- The truth is used only for the dataset's labels and aim, and for the score.
 
-**Which.** Planned: ultralytics (YOLO) and PyTorch (CPU), in `.venv` only, never in a ROS node.
+**Which.** ultralytics 8.4.228 (AGPL-3.0), PyTorch 2.15.0 (ROCm GPU, else CPU), Gazebo's bounding-box camera
+and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS node.
 
-**Open decision.** ultralytics is AGPL-3.0. The alternative is torchvision (BSD-3-Clause). See
-`docs/DEPENDENCIES.md`. Nothing is installed until you decide. Also decide then if venvs share
-packages through uv.
+**Where.**
+- `screening/assets.py`: picture point to map, depth, merging, names, faults, score (pure).
+- `screening/dataset.py`, `screening/train.py`, `screening/screen.py`, `screening/common.py`.
+- `src/survey_patrol_bringup/scripts/make_warehouse.py` -> `worlds/warehouse_dataset.sdf`.
+- `requirements.txt`, `requirements-dev.txt`, `requirements-exclude.txt`, `weights.lock`.
+- `scripts/setup.sh` (uv, step 5), `scripts/doctor.sh`, `scripts/weights.py`, `run`.
+- `tests/test_screening.py`.
+- Output: `data/` (git-ignored), and in the run folder `survey/assets.yaml`, `survey/assets/`
+  (the best picture of each asset), `survey/screening.txt` (the score).
 
-**Where.** To be filled in when the step starts.
+**Test.** In this order:
 
-**Test.** The asset list matches the warehouse (precision and recall printed).
+1. `git pull`, then `SETUP_STEPS="5 6 7" ./run setup`: uv, the libraries (with your AMD GPU: the
+   ROCm build of PyTorch, several GB; without a GPU build: the CPU build, about 300 MB), the
+   weights. Then `./run doctor`: all green, and the line that says which device training uses.
+2. `./run dataset`: about 10 minutes. It ends with the boxes per class. Look at
+   `data/dataset/preview/`: each asset must have one green box with its class name.
+3. `./run train`: its first line says the device. On the GPU, minutes; on the CPU (the failsafe)
+   slow: measured here 3 s per batch of 16 at 640 px on 4 cores, about 1 to 1.5 hours for 30
+   epochs. It ends with precision, recall and mAP50 on the validation pictures.
+4. `./run screen`: on the last survey (`~/survey_logs/latest`; another run: `./run screen
+   ~/survey_logs/<run>`). It prints the asset list and the score.
+5. Passed when precision and recall are both at least 0.8 ("PASS" at the end).
 
-**Status.** Planned.
+**Status.** In review (pull request open).
+- 2026-12-06: built. Waiting for your real run.
+- 2026-12-06: your AMD GPU (ROCm): setup's PyTorch build is `auto` (uv finds the GPU through
+  ROCm), with the CPU build as failsafe. `./run train` and `./run screen` test the GPU and use
+  it, else the CPU; training that fails on the GPU starts again on the CPU. Doctor says which.
 
 ---
 

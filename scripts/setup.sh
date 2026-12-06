@@ -9,12 +9,17 @@
 #   3  rosdep: every ROS package our package.xml files (and the vendored ones) depend on, from apt
 #      (Gazebo Jetty comes with them: ROS's gz vendor packages), and MAVROS's GeographicLib data
 #   4  PX4: the submodule at v1.17.0, its own Python build venv (.venv-px4), make px4_sitl_default
-#   5  .venv: the project's Python venv (sees ROS) with requirements.txt and requirements-dev.txt
+#   5  .venv: the project's Python venv (sees ROS), with requirements.txt and requirements-dev.txt,
+#      installed by uv (a pinned uv is downloaded into .tools/uv, checked by checksum)
 #   6  model weights: downloaded once into weights/, checked by checksum (weights.lock)
 #   7  colcon build of the workspace, with the venv active
 #
 #   SETUP_STEPS="5 7" ./run setup   only these steps (e.g. after a requirements change)
 #   DRY_RUN=1 ./run setup           print the commands, run nothing
+#   TORCH_BACKEND=cpu SETUP_STEPS=5 ./run setup    which PyTorch build (default: auto, then the
+#                                                  last one chosen): auto = uv finds the GPU
+#                                                  (AMD: ROCm; NVIDIA: CUDA), else CPU; or cpu,
+#                                                  rocm7.2, rocm7.1, cu130 ...
 set -Eeo pipefail   # -E: the ERR trap also fires inside functions and ( ... )
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,6 +29,16 @@ PX4_DIR="$REPO/external/PX4-Autopilot"
 PX4_VENV="$REPO/.venv-px4"
 STEPS="${SETUP_STEPS:-1 2 3 4 5 6 7}"
 CURRENT=""
+# uv (Astral, MIT/Apache-2.0): its release archive from GitHub, pinned by version and checksum
+# (the .sha256 files of the release). Ubuntu 26.04 has no uv package.
+UV_VERSION=0.13.13
+declare -A UV_SHA256=(
+    [x86_64]=f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+    [aarch64]=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
+)
+UV="$REPO/.tools/uv/uv"
+# PyTorch's build: as asked, else as chosen before (.venv/torch-backend), else auto
+TORCH_BACKEND="${TORCH_BACKEND:-$(cat "$REPO/.venv/torch-backend" 2>/dev/null || echo auto)}"
 
 fail() {
     echo "" >&2
@@ -38,6 +53,27 @@ run() {   # print a command, then run it (only print with DRY_RUN=1)
     echo "  \$ $*"
     [ -n "${DRY_RUN:-}" ] && return 0
     "$@"
+}
+
+install_uv() {  # the pinned uv into .tools/uv (a uv of another version there is replaced)
+    if [ -x "$UV" ] && [ "$("$UV" --version | awk '{print $2}')" = "$UV_VERSION" ]; then
+        echo "  uv $UV_VERSION: ok"
+        return 0
+    fi
+    local arch sha tgz url
+    arch="$(uname -m)"
+    sha="${UV_SHA256[$arch]:-}"
+    [ -n "$sha" ] || fail "no pinned uv for this processor ($arch)." "Add its checksum to UV_SHA256 in scripts/setup.sh."
+    tgz="uv-$arch-unknown-linux-gnu.tar.gz"
+    url="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$tgz"
+    run mkdir -p .tools/uv
+    run curl -fsSL -o ".tools/$tgz" "$url"
+    if [ -z "${DRY_RUN:-}" ] && ! echo "$sha  .tools/$tgz" | sha256sum -c --quiet -; then
+        rm -f ".tools/$tgz"
+        fail "the uv download's checksum is not the pinned one ($url)."
+    fi
+    run tar -xzf ".tools/$tgz" -C .tools/uv --strip-components=1
+    run rm -f ".tools/$tgz"
 }
 
 step() {  # step <n> <title>: true when the step is to be run
@@ -151,33 +187,50 @@ fi
 # ---------------------------------------------------------------------------------------------
 if step 5 "the project's Python venv (.venv)"; then
     # --system-site-packages: the venv sees rclpy, cv_bridge, numpy, OpenCV ... from apt (ROS's
-    # "Using Python packages with ROS 2" way). Nothing ROS is built against is installed by pip.
+    # "Using Python packages with ROS 2" way). Nothing ROS is built against is installed into it.
     # A .venv made another way (by hand, copied from another project, without
-    # --system-site-packages) cannot see ROS's Python: rclpy, numpy and cv2 are then missing and pip
-    # installs its own numpy. Setup does not repair it in place: it is removed and made again.
+    # --system-site-packages) cannot see ROS's Python: rclpy, numpy and cv2 are then missing.
+    # Setup does not repair it in place: it is removed and made again. (A .venv made by an
+    # earlier setup with python3 -m venv is fine: uv installs into it.)
     if [ -e .venv ] && ! grep -qs 'include-system-site-packages = true' .venv/pyvenv.cfg; then
         fail ".venv exists but was not made by ./run setup (no --system-site-packages): it cannot see ROS's Python." \
             "Remove it, then run setup again: deactivate 2>/dev/null; rm -rf .venv && ./run setup"
     fi
+    install_uv
     if [ ! -x .venv/bin/python ]; then
-        run /usr/bin/python3 -m venv --system-site-packages .venv
+        run "$UV" venv --system-site-packages --python /usr/bin/python3 .venv
     fi
     run touch .venv/COLCON_IGNORE
-    # The constraints: numpy at the system's version, so pip never installs its own over it.
-    numpy_version="$(/usr/bin/python3 -c 'import numpy; print(numpy.__version__)' 2>/dev/null || true)"
-    [ -n "$numpy_version" ] || [ -n "${DRY_RUN:-}" ] || fail "the system's numpy is missing." \
-        "sudo apt install python3-numpy (rosdep installs it with ROS; SETUP_STEPS=3 ./run setup)"
-    {
-        echo "# written by ./run setup: pip may not replace what ROS is built against"
-        echo "numpy==$numpy_version"
-    } > .venv/constraints.txt
-    run .venv/bin/python -m pip install --quiet -c .venv/constraints.txt \
-        -r requirements.txt -r requirements-dev.txt
+    [ -n "${DRY_RUN:-}" ] || /usr/bin/python3 -c 'import numpy' 2>/dev/null || fail \
+        "the system's numpy is missing." "sudo apt install python3-numpy (rosdep installs it with ROS; SETUP_STEPS=3 ./run setup)"
+    # uv does not count the system's packages as installed: requirements-exclude.txt keeps numpy,
+    # OpenCV and setuptools out. A change of TORCH_BACKEND replaces torch and torchvision (the
+    # installed ones would satisfy the pins).
+    reinstall=()
+    if [ -f .venv/torch-backend ] && [ "$(cat .venv/torch-backend)" != "$TORCH_BACKEND" ]; then
+        reinstall=(--reinstall-package torch --reinstall-package torchvision)
+    fi
+    echo "  PyTorch build: $TORCH_BACKEND. The first time this downloads about 300 MB (CPU build) or"
+    echo "  several GB (a GPU build: ROCm or CUDA)."
+    venv_install() {
+        run "$UV" pip install --python .venv/bin/python --torch-backend "$1" \
+            --excludes requirements-exclude.txt "${@:2}" -r requirements.txt -r requirements-dev.txt
+    }
+    if ! venv_install "$TORCH_BACKEND" "${reinstall[@]}"; then
+        [ "$TORCH_BACKEND" != cpu ] || fail "uv could not install requirements.txt (its output is above)."
+        # the failsafe: PyTorch may have no $TORCH_BACKEND build of the pinned version
+        echo "  WARNING: no PyTorch '$TORCH_BACKEND' build could be installed (see above): installing" \
+             "the CPU build instead. Training then runs on the CPU." >&2
+        TORCH_BACKEND=cpu
+        venv_install cpu --reinstall-package torch --reinstall-package torchvision
+    fi
     if [ -z "${DRY_RUN:-}" ]; then
+        echo "$TORCH_BACKEND" > .venv/torch-backend
+        .venv/bin/python -c "import torch; print('  PyTorch', torch.__version__, '- GPU usable:', torch.cuda.is_available())" || true
         own="$(find .venv/lib -maxdepth 3 -path '*/site-packages/*' \( -iname 'numpy*' -o -iname 'opencv*' \
                -o -iname 'cv2*' \) -printf '%f ' 2>/dev/null || true)"
-        [ -z "$own" ] || fail "pip put its own copy of $own into .venv (it would hide the system's)." \
-            "Remove it: .venv/bin/python -m pip uninstall -y <name>, and tell us which requirement pulled it in."
+        [ -z "$own" ] || fail "uv put its own copy of $own into .venv (it would hide the system's)." \
+            "Remove it: $UV pip uninstall --python .venv/bin/python <name>, and tell us which requirement pulled it in."
     fi
 fi
 
