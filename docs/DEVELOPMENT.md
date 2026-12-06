@@ -3,9 +3,9 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 2 built, pull request open; waiting for your real run).
+Last updated: 2026-12-06 (step 2 done: your real run passed).
 
-**Progress: 1 of 6 steps done. 5 steps left (2, 3, 4, 5, 6).** The count changes only when your
+**Progress: 2 of 6 steps done. 4 steps left (3, 4, 5, 6).** The count changes only when your
 real run of a step passes.
 
 Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
@@ -30,8 +30,20 @@ each time something changes.
 
 ### Current state
 
-- **Step 2 is built and in review** (pull request open). It is not tested in a real run yet.
-  What only a real run can show is listed in [Step 2: Status](#step-2-drone-flight-without-gps).
+- **Step 2 is done.** Your real run on 2026-12-06 passed:
+  - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
+  - The drone armed in OFFBOARD and took off by itself to 2.0 m.
+  - A goal clicked in RViz ("2D Goal Pose") was flown to. Nav2 planned a path.
+  - The map grew from 5 m2 to 70 m2 known, with the walls marked.
+- Seen in that run, expected, nothing to fix:
+  - While the drone hovers in one place, the map does not grow. slam_toolbox adds a scan only
+    after the drone moves 0.5 m or turns 0.5 rad (`minimum_travel_distance`,
+    `minimum_travel_heading`). Its first scan is taken on the dock, below the slice, so the
+    first map is small (5 m2).
+  - The planner's "frame drone/map does not exist" lines for about 25 s at the start: Nav2
+    waits until slam_toolbox is active.
+  - MAVROS `CMD: Unexpected command 176`: the answer to the mode change. `TM: Time jump
+    detected`: MAVROS resets its time sync with PX4 now and then.
 - `./run ci static tests`: lint and 64 unit tests pass. The ROS build job needs ROS, so it runs
   only on your computer.
 - **Step 1 is done.** Your real run on 2026-12-06 passed:
@@ -75,7 +87,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
-- 2026-12-06: step 2 started and built (pull request open). The drone gets its position from
+- 2026-12-06: step 2 done: your real run passed. The drone took off by itself, flew to a
+  clicked goal, and the map grew from 5 to 70 m2.
+- 2026-12-06: step 2 started and built (PR #9). The drone gets its position from
   its 3D lidar (slam_toolbox), sends it to PX4, takes off by itself and flies Nav2's path at
   `flight_height_m` (2.0 m). The scenario tab says what the drone does and how big the map is.
   `./run setup` step 3 installs the new ROS packages (Nav2, slam_toolbox, ...).
@@ -122,11 +136,9 @@ Newest first:
 
 ### Next step
 
-1. You merge the step-2 pull request, install the new packages and run it (the commands are in
-   [Step 2: Test](#step-2-drone-flight-without-gps)).
-2. You send the result (screenshots, `./run logs 60`). Each broken link gets a fix.
-3. When a clicked goal is flown to and the map grows, step 2 is done: 2 of 6, 4 left.
-   Then step 3 (the survey) starts when you say so.
+1. Step 3 (the survey) starts when you say so: the drone explores the warehouse by itself
+   (explore_lite), records the pictures, saves the map and lands on its dock.
+2. When its real run passes: 3 of 6 done, 3 left.
 
 ## Steps
 
@@ -152,13 +164,13 @@ your test*, *done* (your real run passed).
 | Step | What | Status |
 |---|---|---|
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
-| 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | in review |
+| 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | planned |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | planned |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
-Done: 1 of 6. Left: 5.
+Done: 2 of 6. Left: 4.
 
 ## The robots
 
@@ -379,21 +391,22 @@ RViz "2D Goal Pose" (/drone/goal_pose)
    map grows.
 8. To land: `./run shell`, then `ros2 service call /drone/land std_srvs/srv/Trigger`.
 
-**Status.** In review (pull request open). Not tested in a real run yet.
+**Status.** Done. Your real run on 2026-12-06 passed.
 
-Not verified yet (only a real run shows them):
-- that PX4 accepts the SLAM pose and its position follows it (the "PX4 flies on the SLAM
-  position" line);
-- that slam_toolbox's scan matching is steady at 2 m in this warehouse;
-- that the time stamps line up: the lidar is stamped on arrival, the odometry with MAVROS's
-  synchronised time; slam_toolbox waits up to 0.2 s for a transform;
-- MPPI's speeds and PX4's response in flight (tuning may be needed);
-- that PX4 arms in OFFBOARD without a remote control or a ground station.
+Shown by that run:
+- PX4 accepts the SLAM pose and its position follows it ("PX4 uses the SLAM position").
+- PX4 arms in OFFBOARD without a remote control or a ground station.
+- The drone holds 2.00 m; slam_toolbox adds scans and the map grows (5 to 70 m2) as it flies.
+
+Still to watch in step 3 (long flights): slam_toolbox's scan matching over the whole warehouse,
+and MPPI's speeds (tuning may be needed).
 
 Log:
 - 2026-12-06: started. Read the old project's SLAM, PX4 link and Nav2 code; checked each
   package's source at the released version.
-- 2026-12-06: built. `./run ci static tests` passed (64 tests). Pull request opened.
+- 2026-12-06: built. `./run ci static tests` passed (64 tests). Pull request #9 merged.
+- 2026-12-06: your real run passed: take-off by itself to 2 m, a clicked goal flown to, the
+  map grew from 5 to 70 m2.
 
 ---
 
