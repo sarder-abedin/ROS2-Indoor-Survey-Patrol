@@ -23,6 +23,7 @@ each time something changes.
 - Every algorithm is a standard package. The project's own code is glue only.
 - Only the fault table in `scenario.yaml` is made up. Everything else is real processing.
 - Six steps, one pull request each. Each step is tested in a real run before the next starts.
+- Every change is pushed to a branch and opened as a pull request at once; you merge it.
 
 ### Current state
 
