@@ -8,8 +8,9 @@ Last updated: 2026-12-06 (step 4 built, pull request open; waiting for your real
 **Progress: 3 of 6 steps done. 3 steps left (4, 5, 6).** The count changes only when your
 real run of a step passes.
 
-Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
-[What is real](#what-is-real), [Folders](#folders), then one section for each step.
+Contents: [Handoff](#handoff), [Steps](#steps), [Architecture](#architecture),
+[The robots](#the-robots), [What is real](#what-is-real), [Folders](#folders), then one section
+for each step.
 
 ## Handoff
 
@@ -117,6 +118,8 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-06: added [Architecture](#architecture): a diagram of every part, where it runs and
+  what flows between them (`docs/architecture.svg`), and a table of every algorithm.
 - 2026-12-06: step 4 started and built (pull request open). Your decisions: ultralytics, and uv.
   Setup downloads a pinned uv and installs the venv's packages with it (PyTorch: GPU build when there is a GPU, else CPU);
   setup step 6 downloads YOLO26n's weights and ultralytics' font. New commands `./run dataset`
@@ -227,6 +230,48 @@ your test*, *done* (your real run passed).
 
 Done: 3 of 6. Left: 3.
 
+## Architecture
+
+![The system architecture: where each part runs and what flows between them](architecture.svg)
+
+One computer runs everything. `./run` opens tabs: Gazebo and the two PX4 autopilots in the sim
+tab, the drone's ROS 2 nodes in the drone tab. The detector runs after the survey as plain Python
+tools in `.venv`, never inside a ROS node. Dashed boxes are not built yet.
+
+The magenta loop is what lets the drone fly without GPS: the lidar slice goes into slam_toolbox,
+and its pose goes back into PX4's EKF2 as vision position. The pilot sends Nav2's commands only
+while PX4 follows that pose.
+
+The picture is `docs/architecture.svg` (hand-drawn SVG: edit its text and boxes directly).
+Update it, and the table below, when a step changes what runs where.
+
+| Job | Algorithm | Package | Runs in | Step |
+|---|---|---|---|---|
+| Simulation | physics, sensors, rendering | Gazebo Jetty (gz-sim 10.5) | sim tab | 1 |
+| Autopilot | EKF2 state estimation (vision position + heading, barometer, flow), offboard control | PX4 v1.17.0 SITL | sim tab, one per robot | 1, 2 |
+| Bridges | topic conversion; MAVLink | ros_gz_bridge; MAVROS 2.17 | drone and rover tabs | 1 |
+| Level lidar slice | 3D points cut at the flying height, tilt removed | pointcloud_to_laserscan + drone_frames | drone tab | 2 |
+| Map and position | graph SLAM: scan matching, pose graph, loop closure | slam_toolbox (async) | drone tab | 2 |
+| Odometry | 2D extended Kalman filter on PX4's body velocities | robot_localization ekf_node | drone tab | 2 |
+| SLAM into PX4 | pose → vision_pose; checks that PX4 follows it | survey_patrol slam_to_px4 (glue) | drone tab | 2 |
+| Exploration | frontier exploration | explore_lite (m-explore-ros2, from source) | drone tab | 3 |
+| Path planning | A* on the costmap grid | Nav2 Smac Planner 2D | drone tab | 3 |
+| Path following | MPPI (model predictive path integral), omni model | Nav2 MPPI controller | drone tab | 2 |
+| Recovery | spin, wait (behaviour tree) | Nav2 behavior_server, bt_navigator | drone tab | 2 |
+| Safety gate | fly only while PX4 follows SLAM; hold, land after 10 s | survey_patrol drone_pilot (glue) | drone tab | 3 |
+| Survey pictures | keyframes: every 1 m or turn, JPEG | survey_patrol survey_camera (glue) | drone tab | 3 |
+| Recording | MCAP bag | rosbag2 | drone tab | 3 |
+| Map file | occupancy grid to PGM + YAML | Nav2 map_saver | drone tab | 3 |
+| Training labels | visible 2D boxes from the renderer | Gazebo bounding-box camera + Label system | ./run dataset (.venv + Gazebo) | 4 |
+| Detection | YOLO26 nano, fine-tuned | ultralytics 8.4.228, PyTorch 2.15 (ROCm GPU, CPU failsafe) | ./run train, ./run screen (.venv) | 4 |
+| Placing assets | depth quantile in the box, pinhole back-projection, camera pose | screening/assets.py | ./run screen (.venv) | 4 |
+| One asset per object | greedy clustering per class, radius by size, 2 views | screening/assets.py | ./run screen (.venv) | 4 |
+| Score | one-to-one matching to the truth, precision and recall | screening/assets.py | ./run screen (.venv) | 4 |
+| Rover position | AMCL particle filter; EKF on wheels + IMU | Nav2 AMCL, robot_localization | rover tab | 5 planned |
+| Rover driving | MPPI, diff-drive model | Nav2 | rover tab | 5 planned |
+| Visit order | vehicle routing on path lengths | OR-Tools 9.15 routing, Nav2 ComputePathToPose | station | 6 planned |
+| Report | one HTML page | survey_patrol (glue) | station | 6 planned |
+
 ## The robots
 
 | Robot | Body | Sensors | Dock |
@@ -264,7 +309,7 @@ robots move.
 | `config/` | The Fast DDS profile (ROS 2 discovery on this computer only). |
 | `tests/` | Unit tests. No ROS, no simulator, never a real run. |
 | `tools/` | The CI (`ci.yml`, `ci_local.py`, `smoke.py`). |
-| `docs/` | This file, and `DEPENDENCIES.md` (what is installed, from where, and why). |
+| `docs/` | This file, `DEPENDENCIES.md` (what is installed, from where, and why), `architecture.svg` (the diagram). |
 
 ---
 
