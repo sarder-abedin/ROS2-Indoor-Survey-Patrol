@@ -5,8 +5,77 @@ progresses. The README has only the description and how to run it.
 
 Last updated: 2026-12-06 (step 1 merged, waiting for your test).
 
-Contents: [Steps](#steps), [The robots](#the-robots), [What is real](#what-is-real),
-[Folders](#folders), then one section for each step.
+Contents: [Handoff](#handoff), [Steps](#steps), [The robots](#the-robots),
+[What is real](#what-is-real), [Folders](#folders), then one section for each step.
+
+## Handoff
+
+The state of the work, for whoever continues it. Updated at the start and end of each step, and
+each time something changes.
+
+### The goals
+
+- One command, `./run`, runs the whole indoor survey patrol in simulation:
+  1. The drone explores an unknown warehouse without GPS and records it.
+  2. YOLO finds the assets in the pictures and puts them on the map.
+  3. The rover drives to the suspect assets in the shortest order and takes close-ups.
+  4. One HTML report shows the result.
+- Every algorithm is a standard package. The project's own code is glue only.
+- Only the fault table in `scenario.yaml` is made up. Everything else is real processing.
+- Six steps, one pull request each. Each step is tested in a real run before the next starts.
+
+### Current state
+
+- Step 1 (skeleton) is merged (PR #1). It is **not yet tested in a real run**.
+- `docs/DEVELOPMENT.md` and the short README are merged (PR #2).
+- `./run ci static tests` passes: lint, smoke checks, 45 unit tests. The `ros-build` job is
+  skipped where ROS is not installed.
+- Not verified yet. The first real setup and run will show these:
+  - that the pinned explore_lite commit builds on Lyrical;
+  - the apt package names on Ubuntu 26.04;
+  - the Gazebo topic names of the sensors;
+  - that PX4's build finds the vendor Gazebo.
+
+### Files involved
+
+Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important:
+
+- `run`, `scripts/session.sh`: the command and the tabs.
+- `scripts/setup.sh`, `scripts/doctor.sh`, `scripts/env.sh`: install, check, environment.
+- `scripts/sim.sh`, `src/survey_patrol_bringup/scripts/px4_rcS_drone.sh`: Gazebo and PX4.
+- `scenario.yaml`, `scripts/settings.py`: the settings.
+- `src/survey_patrol_bringup/`: world, models, bridge and MAVROS configs.
+- `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
+
+### What changed
+
+Newest first:
+
+- 2026-12-06: added this Handoff section.
+- 2026-12-06: README made short. Steps, robots, what is real and folders moved here (PR #2).
+- 2026-12-06: step 1 merged (PR #1).
+
+### What failed and why. Dead ends ruled out.
+
+| Tried | Result | Why | What is done instead |
+|---|---|---|---|
+| Build PX4 with the system's Python packages | Not possible | PX4 v1.17.0 needs empy older than 4. Ubuntu 26.04 and ROS use empy 4.2. | A separate venv, `.venv-px4`, only for PX4's build. A build with empy 3.3.4 and Python 3.14 was tested. |
+| PX4's `Tools/setup/ubuntu.sh` | Not used | It pip-installs with `--break-system-packages` into the system Python. | `./run setup` installs the same apt packages itself. |
+| `PX4_PARAM_NAV_DLL_ACT=0` | Does not work | PX4's rcS applies `PX4_PARAM_*` before the airframe file. The x500 airframe then sets 2. | `px4_rcS_drone.sh` runs PX4's rcS, then sets the parameter. |
+| explore_lite from apt | Not available | It is not released for Lyrical. | Built from source, pinned in `survey.repos`. `map_merge` is skipped. |
+| rosdep before the source import | Wrong order | rosdep reads `package.xml` files that are only there after the import. | Setup imports first (step 2), then runs rosdep (step 3). |
+| Verify the Lyrical build in the development container | Blocked | Docker Hub gave 429. The ROS apt hosts and the image mirror are blocked there. | Unverified items are listed above. The first real setup shows them. |
+| `./run stop` matching `survey_patrol/` | Too wide | It could match an editor with a file of the project open. | It matches `lib/survey_patrol/` (installed nodes only). |
+| Setup's ERR trap | Did not fire inside functions | Bash needs `set -E` for that. | `set -Eeo pipefail`. |
+| Commit the missing `external/PX4-Autopilot` folder | Ruled out | It would delete the PX4 submodule from the repo. | The empty folder is kept where PX4 is not checked out. |
+| Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
+| Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Ask again in step 4 (PyTorch). |
+
+### Next step
+
+1. You run the step-1 test on Ubuntu 26.04 (see [Step 1: Test](#step-1-skeleton)).
+2. If something fails: `./run logs` or the doctor output. The broken part is fixed first.
+3. When it passes: step 1 is marked done, and step 2 starts (drone flight without GPS).
 
 ## Steps
 
@@ -149,6 +218,7 @@ Log:
   (PyTorch is large).
 - 2026-12-06: README made short (description and how to run). The steps, the robots, what is
   real and the folders moved to this file.
+- 2026-12-06: Handoff section added at the top of this file.
 
 ---
 
