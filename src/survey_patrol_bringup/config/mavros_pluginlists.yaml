@@ -11,9 +11,13 @@
 #   sys_time        MAVROS's clock sync with PX4 (time stamps)
 #   command         mavros/cmd/arming, take-off and landing commands
 #   imu             mavros/imu/data
-#   local_position  mavros/local_position/pose, velocity_local (where PX4 thinks it is)
-# Later steps add what they use (e.g. odometry: the SLAM pose to PX4; setpoint_velocity: Nav2's
-# speeds to PX4), each with its reason here.
+#   local_position  mavros/local_position/pose, odom (where PX4 thinks it is; its velocity is the
+#                   drone's odometry, config/ekf_drone.yaml)
+#   vision_pose     mavros/vision_pose/pose: the SLAM pose to PX4 as external vision (step 2;
+#                   mavros_extras)
+#   setpoint_raw    mavros/setpoint_raw/local: the pilot's setpoints to PX4, position or velocity
+#                   per axis (step 2)
+# Later steps add what they use, each with its reason here.
 /**:
   ros__parameters:
     plugin_denylist:
@@ -24,3 +28,5 @@
       - command
       - imu
       - local_position
+      - vision_pose
+      - setpoint_raw

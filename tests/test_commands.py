@@ -15,6 +15,7 @@ def test_run_dry_run_lists_the_tabs(sandbox):
     out = done.stdout
     assert "settings: HEADLESS=1" in out
     for tab, part in (("sim", "sim"), ("drone", "bridge_drone"), ("drone", "link_drone"),
+                      ("drone", "slam_drone"), ("drone", "flight_drone"),
                       ("rover", "bridge_rover"), ("rover", "link_rover"),
                       ("scenario", "readiness")):
         assert f"tab {tab}: part {part}:" in out

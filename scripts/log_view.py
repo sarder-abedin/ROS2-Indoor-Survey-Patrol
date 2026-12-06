@@ -16,7 +16,8 @@ import time
 
 KEEP = re.compile(r"error|fail|warn|fatal|refus|stopp|missing|not found|cannot|timed out|"
                   r"connected|started|starting|ready|spawn|waiting|running|up\.|"
-                  r"\bok\b|creating|bridg|loaded|plugin", re.IGNORECASE)
+                  r"\bok\b|creating|bridg|loaded|plugin|"
+                  r"taking off|flying|landing|landed|slam|is active|odometry", re.IGNORECASE)
 DROP = re.compile(r"^\s*$")
 
 

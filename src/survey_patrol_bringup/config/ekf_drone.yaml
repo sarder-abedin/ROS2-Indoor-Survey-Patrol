@@ -1,0 +1,48 @@
+# robot_localization's settings for the drone (launch/drone_slam.launch.py): the drone's odometry,
+# drone/odom -> drone/base_link, which slam_toolbox corrects (drone/map -> drone/odom) and Nav2
+# reads (/drone/odometry/filtered).
+#
+# From robot_localization 3.11.0's sample params/ekf.yaml. What changed, and why:
+#   two_d_mode true     x, y and heading only: drone/base_link stays level at the start's height.
+#                       The tilt and height go into the lidar's transform (survey_patrol's
+#                       drone_frames), so pointcloud_to_laserscan can cut a level slice.
+#   frames              the drone's (every frame starts with drone/)
+#   odom0               PX4's velocity over the floor and its turn rate, from MAVROS
+#                       (/drone/mavros/local_position/odom: its twist is in the body frame,
+#                       MAVROS 2.17.0 local_position.cpp). Only the velocities are fused, never
+#                       PX4's position: PX4's position follows the SLAM pose we send it, so
+#                       fusing it would feed slam_toolbox its own answer.
+#                       MAVROS's child frame is set to drone/base_link (launch/vehicle_link.
+#                       launch.py), so no transform is needed.
+#   print_diagnostics false, debug false.
+/**:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 0.1
+    two_d_mode: true
+    transform_time_offset: 0.0
+    transform_timeout: 0.0
+    print_diagnostics: false
+    debug: false
+    permit_corrected_publication: false
+    publish_acceleration: false
+    publish_tf: true
+    use_sim_time: false
+    map_frame: drone/map
+    odom_frame: drone/odom
+    base_link_frame: drone/base_link
+    world_frame: drone/odom
+    odom0: /drone/mavros/local_position/odom
+    #             x      y      z
+    #             roll   pitch  yaw
+    #             vx     vy     vz
+    #             vroll  vpitch vyaw
+    #             ax     ay     az
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 5
+    odom0_differential: false
+    odom0_relative: false

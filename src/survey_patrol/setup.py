@@ -19,6 +19,9 @@ setup(
     entry_points={
         "console_scripts": [
             "readiness = survey_patrol.readiness:main",
+            "drone_frames = survey_patrol.drone_frames:main",
+            "slam_to_px4 = survey_patrol.slam_to_px4:main",
+            "drone_pilot = survey_patrol.drone_pilot:main",
         ],
     },
 )

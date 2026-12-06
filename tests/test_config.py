@@ -55,7 +55,7 @@ def test_mavros_loads_only_the_allowlist():
         params = yaml.safe_load(handle)["/**"]["ros__parameters"]
     assert params["plugin_denylist"] == ["*"]
     assert set(params["plugin_allowlist"]) == {"sys_status", "sys_time", "command", "imu",
-                                               "local_position"}
+                                               "local_position", "vision_pose", "setpoint_raw"}
 
 
 def test_px4_params_are_set_on_every_start():

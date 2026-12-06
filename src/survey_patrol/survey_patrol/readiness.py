@@ -8,6 +8,9 @@ and each sensor stream, and prints one short line per event:
     drone: 3D lidar at 10.0 Hz
     everything is up: 7 of 7 ...
 
+From step 2 on it also tells the drone's flight (its pilot's state: taking off, flying, ...) and
+how its map grows ("drone: map 412 m2 known"), the test of step 2.
+
 A stream's rate is measured over `rate_window_s` after its first message. When everything is up
 it stops listening to the sensors (the bridge's lazy image topics then stop converting) and keeps
 watching the links, saying when one is lost. What has not come after `timeout_s` is named, with
@@ -112,12 +115,47 @@ class Readiness:
         return lines
 
 
+PILOT_STATES = {
+    "waiting": "waiting until PX4 flies on the SLAM position",
+    "ready": "PX4 flies on the SLAM position: ready to take off",
+    "taking_off": "taking off",
+    "flying": "flying: click a goal in RViz (./run view, '2D Goal Pose')",
+    "landing": "landing",
+    "px4_control": "PX4 took over (failsafe?): look at the sim and drone tabs",
+    "landed": "landed",
+}
+
+
+class MapGrowth:
+    """Says how much of the map is known: at the first map, then whenever it grew by at least
+    `step_m2` and `every_s` passed since the last line."""
+
+    def __init__(self, step_m2=20.0, every_s=15.0):
+        self.step_m2, self.every_s = step_m2, every_s
+        self.said_m2, self.said_t = None, None
+
+    def update(self, area_m2, t):
+        """A line to print, or None."""
+        if self.said_m2 is None or (area_m2 - self.said_m2 >= self.step_m2
+                                    and t - self.said_t >= self.every_s):
+            first = self.said_m2 is None
+            self.said_m2, self.said_t = area_m2, t
+            return f"map {area_m2:.0f} m2 known" + (" (the first map)" if first else "")
+        return None
+
+
 def main(args=None):
     import rclpy
     from mavros_msgs.msg import State
+    from nav_msgs.msg import OccupancyGrid
     from rclpy.node import Node
-    from rclpy.qos import qos_profile_sensor_data
+    from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
     from sensor_msgs.msg import Image, LaserScan, PointCloud2
+    from std_msgs.msg import String
+
+    from survey_patrol.flight import known_area_m2
+
+    latched = QoSProfile(depth=1, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
 
     types = {"/drone/points": PointCloud2, "/rover/scan": LaserScan}
 
@@ -138,8 +176,23 @@ def main(args=None):
                         types.get(topic, Image), topic,
                         lambda _msg, n=name: self.logic.message(n, time.monotonic()),
                         qos_profile_sensor_data))
+            self.growth = MapGrowth()
+            self.create_subscription(String, "/drone/pilot/state", self.on_pilot, latched)
+            self.create_subscription(OccupancyGrid, "/drone/map", self.on_map, latched)
             self.create_timer(0.5, self.tick)
             print("checking that every part is up ...", flush=True)
+
+        def say(self, text):
+            print(time.strftime("%H:%M:%S ") + text, flush=True)
+
+        def on_pilot(self, msg):
+            self.say("drone: " + PILOT_STATES.get(msg.data, msg.data))
+
+        def on_map(self, msg):
+            line = self.growth.update(known_area_m2(msg.data, msg.info.resolution),
+                                      time.monotonic())
+            if line:
+                self.say("drone: " + line)
 
         def tick(self):
             self.logic.tick(time.monotonic())
