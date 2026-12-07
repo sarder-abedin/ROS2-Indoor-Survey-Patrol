@@ -68,8 +68,10 @@ def test_nav2_frames_and_omni_controller():
 
 def test_flight_launch_has_no_bond_and_no_tf_remap():
     text = open(os.path.join(BRINGUP, "launch", "drone_flight.launch.py")).read()
-    assert '"bond_timeout": 0.0' in text
-    assert "remappings" not in text        # lesson 6: no /tf remap
+    container = open(os.path.join(BRINGUP, "..", "survey_patrol", "survey_patrol",
+                                  "nav2_container.py")).read()
+    assert "nav2_container.container(" in text and '"bond_timeout": 0.0' in container
+    assert "remappings" not in text and "remappings" not in container  # lesson 6: no /tf remap
 
 
 def test_slice_is_at_the_flying_height():

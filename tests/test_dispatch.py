@@ -167,6 +167,20 @@ def test_both_nav2_launches_start_the_watch():
         assert 'executable="nav2_watch"' in text, name
 
 
+def test_nav2_runs_in_one_container_per_robot():
+    # run 20261207_113929: as separate processes, bt_navigator did not find "wait" in 60 s
+    from survey_patrol import nav2_container
+    assert [name for *_, name in nav2_container.SERVERS] == list(nav2_watch.SERVERS)
+    assert ("nav2_behaviors", "behavior_server::BehaviorServer", "behavior_server") in \
+        nav2_container.SERVERS
+    for name in ("rover_drive.launch.py", "drone_flight.launch.py"):
+        text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch", name)).read()
+        assert "nav2_container.container(NS, params, common)" in text, name
+        assert 'executable="controller_server"' not in text and "NAV2_NODES" not in text, name
+    package = open(os.path.join(REPO, "src", "survey_patrol_bringup", "package.xml")).read()
+    assert "<exec_depend>rclcpp_components</exec_depend>" in package
+
+
 def test_other_places_to_try_are_really_elsewhere():
     # run 20261207_112007: the place next to Pump 2 failed; the next one must not be 0.3 m away
     asset = (5.0, 4.0)
