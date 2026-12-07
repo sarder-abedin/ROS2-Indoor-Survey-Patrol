@@ -186,3 +186,13 @@ def test_dispatcher_tries_other_places_not_the_same_one_again():
                              "dispatcher.py")).read()
     assert "dispatch.distinct(dispatch.view_poses(" in text
     assert "trying another place" in text and "trying once more" not in text
+
+
+def test_bt_navigator_waits_a_minute_for_its_action_servers():
+    import yaml
+    for name in ("nav2_rover.yaml", "nav2_drone.yaml"):
+        cfg = yaml.safe_load(open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
+                                               name)))
+        top = next(iter(cfg.values())) if "bt_navigator" not in cfg else cfg
+        params = top["bt_navigator"]["ros__parameters"]
+        assert params["wait_for_service_timeout"] >= 60000, name

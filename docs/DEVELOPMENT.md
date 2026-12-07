@@ -159,6 +159,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: both robots' bt_navigator wait up to 60 s (before 10 s) at their activation for
+  each Nav2 action server (`wait_for_service_timeout`). Run 20261207_112914: the rover's
+  bt_navigator again did not find follow_path in 10 s, although the controller had been active
+  for 12 s, and the bringup was aborted (nav2_watch repairs that after 90 s; now it should not
+  happen at all).
 - 2026-12-07: step 6 follow-up (run 20261207_112007): the viewing places keep 0.7 m of free floor
   (before 0.45 m); each asset gets up to 3 places at least 1 m apart, and when Nav2 cannot get the
   rover to one, the next is tried (before: the same place again); 300 s per try (before 600 s).
@@ -300,6 +305,7 @@ Newest first:
 | Train with ultralytics' defaults | Downloads files during training | `check_det_dataset` downloads Arial.ttf; plots need it; AMP's check on a GPU downloads yolo26n.pt. | The font comes with the weights (setup step 6); `plots=False`, `amp=False`; `YOLO_OFFLINE=1`. |
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
+| bt_navigator's `wait_for_service_timeout` 10000 ms | Rover bringup aborted twice (runs 20261207_111409, _112914): "follow_path action server not available after waiting for 10.00s" | Discovery between the Nav2 servers is slow while all parts start at once; the controller had been active 12 s. | 60000 ms; nav2_watch stays as the second line. |
 | Viewing places with 0.45 m of free floor on the saved map, one retry to the same place (step 6, run 20261207_112007) | The rover stood 2.5 min next to Pump 2: "Failed to make progress" | The place was free on the drone's map, but in Nav2's inflated zone around the pump that the rover's lidar saw. The same place again can fail the same way. | 0.7 m of free floor; up to 3 places at least 1 m apart, tried in turn. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 

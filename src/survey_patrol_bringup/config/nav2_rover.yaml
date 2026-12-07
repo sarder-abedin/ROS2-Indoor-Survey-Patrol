@@ -87,7 +87,12 @@
       filter_duration: 0.3
       default_server_timeout: 20
       default_cancel_timeout: 50
-      wait_for_service_timeout: 10000
+      wait_for_service_timeout: 60000   # ms (Nav2's sample: 1000). How long bt_navigator waits
+                                        # at its activation for each action server. 10000 was
+                                        # too short twice (runs 20261207_111409, _112914: "follow_path
+                                        # action server not available after waiting for 10.00s",
+                                        # bringup aborted) although the controller had been active
+                                        # for 12 s: discovery is slow while everything starts.
       introspection_mode: disabled
       navigators:
       - navigate_to_pose
