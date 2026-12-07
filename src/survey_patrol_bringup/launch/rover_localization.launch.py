@@ -7,6 +7,9 @@ The chain, all in the namespace /rover, every frame starting with rover/:
 
   /rover/joint_states (the wheels' turn rates, Gazebo)
     -> wheel_odometry (survey_patrol)      /rover/wheel/odometry: forward speed
+  /rover/localization/scan (see below)
+    -> scan_odometry (survey_patrol)       /rover/scan/odometry: forward and sideways speed by
+                                           scan matching (the wheels miss the slip in turns)
   /rover/mavros/imu/data (PX4's IMU)       the turn rate
     -> robot_localization (ekf_node)       rover/odom -> rover/base_link, /rover/odometry/filtered
   the saved map (the drone's survey)
@@ -21,7 +24,7 @@ The chain, all in the namespace /rover, every frame starting with rover/:
                                            (EKF2_EV_CTRL 9); /rover/slam/px4_agrees
   static transforms                        rover/base_link -> rover/lidar_link, rover/camera_link
                                            (models/r1_rover_survey/model.sdf)
-  /rover/truth/poses (Gazebo) + the TF
+  /rover/truth/pose (Gazebo) + the TF
     -> truth_check (survey_patrol)         diagnosis only: AMCL's error against Gazebo's true
                                            pose, in the log and in truth_csv
 
@@ -70,6 +73,8 @@ def _nodes(context):
     nodes += [
         Node(package="survey_patrol", executable="wheel_odometry", namespace=NS, output="screen"),
         Node(package="survey_patrol", executable="rover_scan", namespace=NS, output="screen"),
+        Node(package="survey_patrol", executable="scan_odometry", namespace=NS, output="screen",
+             parameters=[{"lidar_x": SENSORS["lidar_link"][0]}]),
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node",
              namespace=NS, output="screen", parameters=[os.path.join(config, "ekf_rover.yaml")]),
         Node(package="nav2_map_server", executable="map_server", name="map_server", namespace=NS,

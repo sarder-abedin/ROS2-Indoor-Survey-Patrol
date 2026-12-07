@@ -1,6 +1,8 @@
 # robot_localization's settings for the rover (launch/rover_localization.launch.py): the rover's
 # odometry, rover/odom -> rover/base_link, which AMCL corrects (rover/map -> rover/odom) and Nav2
-# reads (/rover/odometry/filtered). The spec's choice: wheels + IMU.
+# reads (/rover/odometry/filtered). The spec's choice was wheels + IMU; the lidar odometry was
+# added (your decision, run 20261207_154321): a turn on the spot moved the rover 3.1 m while the
+# wheels measured about 0.07 m/s, and AMCL lost the rover.
 #
 # From robot_localization 3.11.0's sample params/ekf.yaml, as config/ekf_drone.yaml. What changed:
 #   two_d_mode true     a ground robot: x, y and heading only
@@ -8,6 +10,9 @@
 #   odom0               the wheel odometry (survey_patrol's wheel_odometry, from the wheels' turn
 #                       rates): forward speed, and sideways speed 0 (a wheeled rover does not
 #                       slide sideways). Its turn rate is not used: four wheels turn by skidding.
+#   odom1               the lidar odometry (survey_patrol's scan_odometry: scan matching): forward
+#                       and sideways speed, slip or not. Its variance (0.0025) is 4 times smaller
+#                       than the wheels' (0.01): where both disagree, the lidar wins.
 #   imu0                PX4's IMU through MAVROS (/rover/mavros/imu/data, frame rover/base_link,
 #                       launch/vehicle_link.launch.py): the turn rate only. PX4's heading is not
 #                       used: it follows the AMCL pose we send it, so fusing it would feed AMCL
@@ -43,6 +48,15 @@
     odom0_queue_size: 5
     odom0_differential: false
     odom0_relative: false
+    odom1: /rover/scan/odometry
+    odom1_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom1_queue_size: 5
+    odom1_differential: false
+    odom1_relative: false
     imu0: /rover/mavros/imu/data
     imu0_config: [false, false, false,
                   false, false, false,

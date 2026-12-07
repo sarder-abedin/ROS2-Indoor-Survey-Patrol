@@ -293,3 +293,64 @@ def test_truth_check_logs_both_speeds_and_amcl_follows_turns():
     nav = yaml.safe_load(open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                                            "nav2_rover.yaml")))
     assert nav["/**"]["amcl"]["ros__parameters"]["alpha4"] >= 0.8
+
+
+def _cast(pose, walls, n=1080, amin=-math.radians(135), fov=math.radians(270), lidar_x=0.1):
+    """A 2D lidar's ranges at pose (x, y, yaw) among wall segments, as Gazebo's lidar gives them."""
+    x, y, th = pose
+    ox, oy = x + lidar_x * math.cos(th), y + lidar_x * math.sin(th)
+    inc = fov / (n - 1)
+    out = []
+    for i in range(n):
+        a = th + amin + i * inc
+        dx, dy = math.cos(a), math.sin(a)
+        best = math.inf
+        for (x1, y1), (x2, y2) in walls:
+            ex, ey = x2 - x1, y2 - y1
+            den = dx * ey - dy * ex
+            if abs(den) < 1e-12:
+                continue
+            t = ((x1 - ox) * ey - (y1 - oy) * ex) / den
+            u = ((x1 - ox) * dy - (y1 - oy) * dx) / den
+            if t > 0 and 0 <= u <= 1:
+                best = min(best, t)
+        out.append(best if best < 12 else math.inf)
+    return out, amin, inc
+
+
+def test_scan_odometry_finds_the_motion_between_two_scans():
+    # run 20261207_154321: a turn on the spot of 175 deg moved the rover 3.1 m; the wheels saw
+    # 0.07 m/s. The lidar sees the walls move, slip or not.
+    np = pytest.importorskip("numpy")
+    from survey_patrol.scan_odometry import match, scan_points
+    room = [((-3, -2), (6, -2)), ((6, -2), (6, 4)), ((6, 4), (-3, 4)), ((-3, 4), (-3, -2)),
+            ((1, 1), (1.6, 1)), ((1.6, 1), (1.6, 1.5)), ((3, -1), (3.5, -0.5))]
+    start = (0.0, 0.0, 0.3)
+    rng = np.random.default_rng(1)
+    for motion in [(0.05, 0.0, 0.0), (0.03, -0.02, -0.1), (0.0, 0.0, 0.12)]:
+        c, s = math.cos(start[2]), math.sin(start[2])
+        end = (start[0] + c * motion[0] - s * motion[1], start[1] + s * motion[0] + c * motion[1],
+               start[2] + motion[2])
+        r1, a0, inc = _cast(start, room)
+        r2, _, _ = _cast(end, room)
+        noisy = [[r + rng.normal(0, 0.01) for r in rs] for rs in (r1, r2)]
+        (x, y, th), share = match(scan_points(noisy[0], a0, inc), scan_points(noisy[1], a0, inc))
+        assert (x, y, th) == pytest.approx(motion, abs=0.005) and share > 0.9
+    # two parallel walls only: the motion along them is not known -> None (the wheels count)
+    corridor = [((-20, -1), (20, -1)), ((-20, 1), (20, 1))]
+    r1, a0, inc = _cast((0, 0, 0), corridor)
+    r2, _, _ = _cast((0.05, 0, 0), corridor)
+    assert match(scan_points(r1, a0, inc), scan_points(r2, a0, inc)) is None
+
+
+def test_scan_odometry_is_started_and_fused():
+    import yaml
+    launch = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
+                               "rover_localization.launch.py")).read()
+    assert 'executable="scan_odometry"' in launch
+    ekf = yaml.safe_load(open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
+                                           "ekf_rover.yaml")))["/**"]["ros__parameters"]
+    assert ekf["odom1"] == "/rover/scan/odometry"
+    assert ekf["odom1_config"][6:8] == [True, True]
+    setup = open(os.path.join(REPO, "src", "survey_patrol", "setup.py")).read()
+    assert "scan_odometry = survey_patrol.scan_odometry:main" in setup
