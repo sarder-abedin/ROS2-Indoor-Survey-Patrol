@@ -24,3 +24,13 @@
   gz_type_name: "gz.msgs.Model"
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
+
+# Gazebo's true pose of every moving model, for truth_check only (diagnosis: how far AMCL is from
+# the truth; nothing drives on it). Lazy: sent only while truth_check listens.
+- ros_topic_name: "rover/truth/poses"
+  gz_topic_name: "/world/{world}/dynamic_pose/info"
+  ros_type_name: "tf2_msgs/msg/TFMessage"
+  gz_type_name: "gz.msgs.Pose_V"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  lazy: true

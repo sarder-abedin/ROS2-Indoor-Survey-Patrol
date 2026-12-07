@@ -21,6 +21,9 @@ The chain, all in the namespace /rover, every frame starting with rover/:
                                            (EKF2_EV_CTRL 9); /rover/slam/px4_agrees
   static transforms                        rover/base_link -> rover/lidar_link, rover/camera_link
                                            (models/r1_rover_survey/model.sdf)
+  /rover/truth/poses (Gazebo) + the TF
+    -> truth_check (survey_patrol)         diagnosis only: AMCL's error against Gazebo's true
+                                           pose, in the log and in truth_csv
 
 map_server and AMCL are lifecycle nodes: their lifecycle manager configures and activates them
 (bond_timeout 0, as in drone_flight.launch.py).
@@ -42,6 +45,13 @@ def localization_params(map_yaml, x, y, yaw):
     """What the launch arguments change in config/nav2_rover.yaml."""
     return [{"yaml_filename": map_yaml},
             {"initial_pose.x": x, "initial_pose.y": y, "initial_pose.yaw": yaw}]
+
+
+def truth_origin(text):
+    """truth_check's map origin from "x,y,z,roll,pitch,yaw" (settings.py vehicle drone pose:
+    the drone's dock, where its map starts)."""
+    x, y, _, _, _, yaw = (float(v) for v in text.split(","))
+    return {"origin_x": x, "origin_y": y, "origin_yaw": yaw}
 
 
 def _nodes(context):
@@ -71,6 +81,9 @@ def _nodes(context):
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                                   "node_names": ["map_server", "amcl"]}]),
         Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
+        Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
+             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"],
+                          **truth_origin(cfg["truth_origin"])}]),
     ]
     return nodes
 
@@ -81,5 +94,11 @@ def generate_launch_description():
         DeclareLaunchArgument("x", default_value="0.0", description="the start in the map, m"),
         DeclareLaunchArgument("y", default_value="0.0", description="the start in the map, m"),
         DeclareLaunchArgument("yaw", default_value="0.0", description="the start heading, rad"),
+        DeclareLaunchArgument("truth_model", default_value="r1_rover_survey_2",
+                              description="the rover's model name in Gazebo (truth_check)"),
+        DeclareLaunchArgument("truth_origin", default_value="3,10,0,0,0,0",
+                              description="the map's origin in Gazebo's world (truth_check)"),
+        DeclareLaunchArgument("truth_csv", default_value="",
+                              description="truth_check's CSV file; empty: none"),
         OpaqueFunction(function=_nodes),
     ])
