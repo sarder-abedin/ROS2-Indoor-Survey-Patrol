@@ -54,6 +54,9 @@ def _nodes(context):
         # after 4.00s by bond"). Nav2 1.5.3, nav2_lifecycle_manager/src/lifecycle_manager.cpp.
         parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                              "node_names": [name for _, name in NAV2_NODES]}]))
+    # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)
+    nodes.append(Node(package="survey_patrol", executable="nav2_watch", namespace=NS,
+                      output="screen"))
     nodes.append(Node(
         package="survey_patrol", executable="drone_pilot", namespace=NS, output="screen",
         parameters=[{"height_m": height, "auto_takeoff": auto_takeoff}]))

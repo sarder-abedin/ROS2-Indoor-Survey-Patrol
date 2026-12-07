@@ -3,6 +3,7 @@ takes least time, then drives back to its dock. Runs in the rover's namespace (/
 
   in   map                     nav_msgs/OccupancyGrid  the saved map (map_server, latched)
        pilot/state             std_msgs/String  rover_pilot: waiting, ready, driving, ...
+       nav2/active             std_msgs/Bool  nav2_watch: every Nav2 server is active (latched)
        camera/image_raw        sensor_msgs/Image  only while a close-up is taken
   calls
        compute_path_to_pose    nav2_msgs/ComputePathToPose  Nav2's planner: can the rover reach a
@@ -41,7 +42,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Image
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from survey_patrol import dispatch
 
@@ -74,6 +75,8 @@ class Dispatcher(Node):
         self.image = None
         self.create_subscription(OccupancyGrid, "map", self.on_map, latched())
         self.create_subscription(String, "pilot/state", self.on_pilot, latched())
+        self.nav2_active = False
+        self.create_subscription(Bool, "nav2/active", self.on_nav2, latched())
         self.planner = ActionClient(self, ComputePathToPose, "compute_path_to_pose")
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
 
@@ -85,6 +88,9 @@ class Dispatcher(Node):
 
     def on_pilot(self, msg):
         self.pilot = msg.data
+
+    def on_nav2(self, msg):
+        self.nav2_active = bool(msg.data)
 
     def on_image(self, msg):
         self.image = msg
@@ -198,6 +204,13 @@ class Dispatcher(Node):
             say(f"dispatch FAILED: the rover is not ready after {self.ready_timeout_s:.0f} s "
                 f"(its pilot says {self.pilot!r}; look at the rover tab)")
             return self.write(report, 1)
+        # Nav2 asked before its bringup ended rejects every goal (run 20261207_111409); and
+        # questions to the planner during the bringup only slow it down
+        say("dispatch: waiting until the rover's Nav2 is active ...")
+        if not self.wait(lambda: self.nav2_active, self.ready_timeout_s):
+            say(f"dispatch FAILED: the rover's Nav2 is not active after "
+                f"{self.ready_timeout_s:.0f} s (look at the drive_rover lines: nav2_watch)")
+            return self.write(report, 1)
         for client, name in ((self.planner, "compute_path_to_pose"),
                              (self.nav, "navigate_to_pose")):
             if not client.wait_for_server(timeout_sec=60.0):
@@ -247,7 +260,8 @@ class Dispatcher(Node):
             say(f"rover: driving to {asset['id']} ({asset['class']})")
             reached, why = self.drive(goal)
             if not reached:
-                say(f"rover: {asset['id']} not reached ({why}); trying once more")
+                say(f"rover: {asset['id']} not reached ({why}); trying once more in 5 s")
+                time.sleep(5.0)
                 reached, why = self.drive(goal)
             stop = {"id": asset["id"], "class": asset["class"], "suspect": asset["suspect"],
                     "at_map": asset["at_map"], "view": [round(v, 3) for v in goal],

@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 from screening import report
-from survey_patrol import dispatch
+from survey_patrol import dispatch, nav2_watch
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -144,3 +144,24 @@ def test_mission_dry_run_names_the_survey_and_the_dispatcher(tmp_path):
     assert f"WOULD SCREEN: {tmp_path}/survey" in done.stdout
     assert "survey_patrol dispatcher" in done.stdout and "__ns:=/rover" in done.stdout
     assert f"assets:={tmp_path}/survey/assets.yaml" in done.stdout
+
+
+def test_nav2_watch_finishes_a_stopped_bringup_in_order():
+    W = nav2_watch
+    # run 20261207_111409: three servers active, bt_navigator left inactive
+    states = {"controller_server": W.ACTIVE, "planner_server": W.ACTIVE,
+              "behavior_server": W.ACTIVE, "bt_navigator": W.INACTIVE}
+    assert W.repair_steps(states) == [("bt_navigator", W.ACTIVATE)]
+    states = {"controller_server": W.ACTIVE, "planner_server": W.UNCONFIGURED,
+              "behavior_server": None, "bt_navigator": W.UNCONFIGURED}
+    assert W.repair_steps(states) == [("planner_server", W.CONFIGURE),
+                                      ("planner_server", W.ACTIVATE),
+                                      ("bt_navigator", W.CONFIGURE),
+                                      ("bt_navigator", W.ACTIVATE)]
+    assert W.repair_steps({s: W.ACTIVE for s in W.SERVERS}) == []
+
+
+def test_both_nav2_launches_start_the_watch():
+    for name in ("rover_drive.launch.py", "drone_flight.launch.py"):
+        text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch", name)).read()
+        assert 'executable="nav2_watch"' in text, name
