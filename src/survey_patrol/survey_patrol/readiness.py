@@ -122,7 +122,7 @@ PILOT_STATES = {
     "waiting": "waiting until PX4 flies on the SLAM position",
     "ready": "PX4 flies on the SLAM position: ready to take off",
     "taking_off": "taking off",
-    "flying": "flying (without the survey, SURVEY=0: click a goal in RViz, '2D Goal Pose')",
+    "flying": "flying (with SURVEY=0 it waits for a goal clicked in RViz, '2D Goal Pose')",
     "landing": "landing",
     "px4_control": "PX4 took over (failsafe?): look at the sim and drone tabs",
     "landed": "landed",
