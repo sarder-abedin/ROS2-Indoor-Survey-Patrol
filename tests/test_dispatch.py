@@ -243,6 +243,7 @@ def test_truth_check_compares_in_the_map_frame():
     assert T.yaw_of((0, 0, math.sin(0.5), math.cos(0.5))) == pytest.approx(1.0)
     assert T.matches("r1_rover_survey_2", "r1_rover_survey_2")
     assert T.matches("warehouse::r1_rover_survey_2", "r1_rover_survey_2")
+    assert T.matches("warehouse/r1_rover_survey_2", "r1_rover_survey_2")   # after the bridge
     assert not T.matches("r1_rover_survey_20", "r1_rover_survey_2")
 
 
