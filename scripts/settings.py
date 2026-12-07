@@ -43,7 +43,7 @@ ROLES = {
 }
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
            "flight_height_m": float, "survey": bool, "survey_timeout_min": float,
-           "rover_map": str}
+           "rover_map": str, "dispatch": bool}
 LOGS_ROOT = os.environ.get("SURVEY_LOGS_ROOT", os.path.expanduser("~/survey_logs"))
 # the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
 FLIGHT_HEIGHT_RANGE_M = (1.0, 4.0)

@@ -1,0 +1,146 @@
+"""Step 6: the dispatch's logic (survey_patrol/dispatch.py), the report page (screening/report.py)
+and how ./run wires the mission. No ROS, no simulator: a real run is the only proof that the rover
+drives and takes the close-ups."""
+
+import math
+import os
+import subprocess
+
+import pytest
+
+from screening import report
+from survey_patrol import dispatch
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def room(width_m=10.0, height_m=8.0, res=0.1, boxes=()):
+    """A free room with walls around it and occupied boxes (x0, y0, x1, y1) in it; origin (0, 0)."""
+    w, h = int(width_m / res), int(height_m / res)
+    data = []
+    for r in range(h):
+        for c in range(w):
+            x, y = (c + 0.5) * res, (r + 0.5) * res
+            wall = c in (0, w - 1) or r in (0, h - 1)
+            inside = any(b[0] <= x <= b[2] and b[1] <= y <= b[3] for b in boxes)
+            data.append(dispatch.OCCUPIED if wall or inside else dispatch.FREE)
+    return dispatch.Grid(w, h, res, 0.0, 0.0, data)
+
+
+def test_grid_cells_values_and_clearance():
+    g = room()
+    assert g.cell(0.05, 0.05) == (0, 0) and g.cell(-0.1, 1.0) is None
+    assert g.value(5.0, 4.0) == dispatch.FREE and g.value(0.05, 4.0) == dispatch.OCCUPIED
+    assert g.value(20.0, 4.0) == dispatch.UNKNOWN
+    assert g.clear(5.0, 4.0, 0.45) and not g.clear(0.4, 4.0, 0.45)
+    with pytest.raises(ValueError):
+        dispatch.Grid(2, 2, 0.1, 0, 0, [0, 0, 0])
+
+
+def test_view_poses_are_free_in_sight_and_face_the_asset():
+    # an asset (a box) in the middle; a wall between it and the right side of the room
+    asset = (5.0, 4.0)
+    g = room(boxes=[(4.8, 3.8, 5.2, 4.2), (6.4, 2.0, 6.6, 6.0)])
+    poses = dispatch.view_poses(g, asset)
+    assert poses
+    for x, y, yaw in poses:
+        assert g.clear(x, y, 0.45)
+        assert x < 6.4                           # never behind the wall at x 6.4 .. 6.6
+        assert abs(math.atan2(asset[1] - y, asset[0] - x) - yaw) < 1e-9
+    assert math.dist(poses[0][:2], asset) == pytest.approx(1.2)   # the nearest ring first
+
+
+def test_an_asset_in_a_closed_corner_has_no_view_pose():
+    assert dispatch.view_poses(room(), (0.2, 0.2), distances=(1.2,)) == [
+        p for p in dispatch.view_poses(room(), (0.2, 0.2), distances=(1.2,))
+        if room().sight(p[:2], (0.2, 0.2))]
+    walled = room(boxes=[(0.0, 0.0, 3.5, 3.5)])
+    assert dispatch.view_poses(walled, (1.0, 1.0)) == []
+
+
+def test_visit_order_is_the_shortest_round_trip():
+    # the dock at 0 and three stops on a line: 0 -- 3 -- 1 -- 2, 10 m apart
+    at = {0: 0.0, 1: 20.0, 2: 30.0, 3: 10.0}
+    costs = [[abs(at[i] - at[j]) for j in range(4)] for i in range(4)]
+    order, metres = dispatch.visit_order(costs, time_limit_s=0.5)
+    assert order in ([3, 1, 2], [2, 1, 3])
+    assert metres == pytest.approx(60.0)
+    assert dispatch.tour_length(costs, [1, 3, 2]) == pytest.approx(80.0)
+
+
+def test_visit_order_puts_an_unreachable_leg_last_resort_and_handles_small_cases():
+    costs = [[0, 5, None], [5, 0, 4], [None, 4, 0]]
+    order, metres = dispatch.visit_order(costs, time_limit_s=0.5)
+    assert sorted(order) == [1, 2] and metres >= dispatch.UNREACHABLE_M
+    assert dispatch.visit_order([[0]]) == ([], 0.0)
+    assert dispatch.visit_order([[0, 3], [4, 0]]) == ([1], 7.0)
+
+
+def test_path_helpers_and_suspects():
+    points = [(0, 0), (0.1, 0), (0.2, 0), (1.0, 0), (1.0, 0.2)]
+    assert dispatch.path_length(points) == pytest.approx(1.2)
+    assert dispatch.thin(points, 0.5) == [(0, 0), (1.0, 0), (1.0, 0.2)]
+    assert dispatch.thin([]) == []
+    listing = {"assets": [{"id": "motor_1", "suspect": "hot", "close_up": "confirmed"},
+                          {"id": "pump_1"}]}
+    assert [a["id"] for a in dispatch.suspects(listing)] == ["motor_1"]
+    assert "confirmed" in dispatch.stop_line(listing["assets"][0], "confirmed")
+    assert "could not reach motor_1" in dispatch.stop_line(listing["assets"][0], "not reached")
+
+
+def test_report_page_tells_results_and_the_fault_table():
+    assets = [{"id": "motor_1", "class": "motor", "at_map": [35.0, 17.0, 0.5], "at": [38.0, 27.0],
+               "views": 9, "confidence": 0.91, "suspect": "hot spot <housing>",
+               "close_up": "confirmed"},
+              {"id": "pump_1", "class": "pump", "at_map": [27.8, 6.4, 0.5], "at": [30.8, 16.4],
+               "views": 4, "confidence": 0.8}]
+    disp = {"order": ["motor_1"], "planned_m": 61.4, "driven_s": 240, "back_on_dock": True,
+            "unreachable": ["gauge_1"],
+            "stops": [{"id": "motor_1", "class": "motor", "suspect": "hot spot <housing>",
+                       "at_map": [35.0, 17.0, 0.5], "result": "confirmed"}]}
+    numbers = report.summary(assets, disp)
+    assert numbers["suspected"] == 1 and numbers["confirmed"] == 1
+    assert numbers["not_checked"] == 1
+    text = report.page("t", numbers, None, assets, {}, disp["stops"], {}, disp["unreachable"],
+                       "precision 1.00")
+    assert "fault table" in text and "confirmed" in text and "gauge_1" in text
+    assert "&lt;housing&gt;" in text and "<housing>" not in text
+    assert "motor_1 &rarr; dock" in text and "precision 1.00" in text
+    assert report.find_survey("/r", disp) == "/r/survey"
+    assert report.find_survey("/r", {"assets": "/old/survey/assets.yaml"}) == "/old/survey"
+
+
+def test_report_main_writes_one_page(tmp_path):
+    survey = tmp_path / "survey"
+    survey.mkdir()
+    (survey / "assets.yaml").write_text(
+        "assets:\n- {id: pump_1, class: pump, at_map: [1.0, 2.0, 0.5], at: [4.0, 12.0], "
+        "views: 3, confidence: 0.7}\n")
+    assert report.main([str(tmp_path)]) == 0
+    text = (tmp_path / "report.html").read_text()
+    assert "pump_1" in text and "No dispatch in this run." in text
+
+
+def _env():
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(("SURVEY", "DISPATCH", "ROVER_MAP", "DRY_RUN"))}
+
+
+def test_run_starts_the_mission_only_with_dispatch():
+    env = dict(_env(), DRY_RUN="1", SURVEY_TMUX_SOCKET="test-dispatch")
+    on = subprocess.run(["./run"], cwd=REPO, env=env, capture_output=True, text=True)
+    assert on.returncode == 0, on.stderr
+    assert "part mission:" in on.stdout and "DISPATCH=1" in on.stdout
+    off = subprocess.run(["./run", "DISPATCH=0"], cwd=REPO, env=env, capture_output=True,
+                         text=True)
+    assert off.returncode == 0 and "part mission:" not in off.stdout
+
+
+def test_mission_dry_run_names_the_survey_and_the_dispatcher(tmp_path):
+    env = dict(_env(), DRY_RUN="1", SURVEY="1", SURVEY_LOG_DIR=str(tmp_path))
+    done = subprocess.run(["scripts/mission.sh"], cwd=REPO, env=env, capture_output=True,
+                          text=True)
+    assert done.returncode == 0, done.stderr
+    assert f"WOULD SCREEN: {tmp_path}/survey" in done.stdout
+    assert "survey_patrol dispatcher" in done.stdout and "__ns:=/rover" in done.stdout
+    assert f"assets:={tmp_path}/survey/assets.yaml" in done.stdout

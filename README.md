@@ -55,6 +55,7 @@ bottom. To stop everything:
 | `./run dataset` | Makes the training pictures in Gazebo (step 4). |
 | `./run train` | Trains the YOLO detector on them (step 4). |
 | `./run screen [RUN]` | Finds the assets in the last survey's pictures and scores the list (step 4). |
+| `./run report [RUN]` | Writes the last run's HTML report again (step 6). `./run` writes it at the end of the dispatch. |
 | `./run setup` | Installs everything. Safe to run again. |
 | `./run doctor` | Checks the install and says what to fix. |
 | `./run ci` | The local tests. |

@@ -130,8 +130,9 @@ PILOT_STATES = {
 ROVER_STATES = {
     "waiting": "waiting until PX4 uses its position on the saved map (AMCL)",
     "engaging": "PX4 uses the map position: arming in OFFBOARD",
-    "ready": "ready on the saved map: click a goal in RViz (./run view rover, '2D Goal Pose')",
-    "driving": "driving to the goal (Nav2)",
+    "ready": "ready on the saved map (goals: the dispatch, or with DISPATCH=0 clicked in RViz: "
+             "./run view rover, '2D Goal Pose')",
+    "driving": "driving (Nav2)",
     "px4_control": "PX4 took over (another mode): look at the sim and rover tabs",
 }
 

@@ -27,6 +27,7 @@ setup(
             "wheel_odometry = survey_patrol.wheel_odometry:main",
             "rover_pilot = survey_patrol.rover_pilot:main",
             "rover_scan = survey_patrol.rover_scan:main",
+            "dispatcher = survey_patrol.dispatcher:main",
         ],
     },
 )
