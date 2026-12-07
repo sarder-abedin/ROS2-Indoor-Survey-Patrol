@@ -230,3 +230,28 @@ def test_dispatcher_frees_a_rover_that_stands_in_an_obstacle():
     for name in ("clear_entirely_{c}", "get_cost_global_costmap", '"spin"',
                  '"drive_on_heading"'):
         assert name in text, name
+
+
+def test_truth_check_compares_in_the_map_frame():
+    # run 20261207_142359: AMCL jumped 4 to 9 m; truth_check measures it against Gazebo
+    from survey_patrol import truth_check as T
+    origin = (3.0, 10.0, 0.0)                    # the drone's dock D1: the map's origin
+    assert T.to_map((3.0, 22.0, 0.0), origin) == pytest.approx((0.0, 12.0, 0.0))  # dock D4
+    turned = T.to_map((4.0, 10.0, math.pi), (3.0, 10.0, math.pi / 2))
+    assert turned == pytest.approx((0.0, -1.0, math.pi / 2))
+    assert T.error((0, 0, 3.1), (3, 4, -3.1)) == pytest.approx((5.0, 2 * math.pi - 6.2))
+    assert T.yaw_of((0, 0, math.sin(0.5), math.cos(0.5))) == pytest.approx(1.0)
+    assert T.matches("r1_rover_survey_2", "r1_rover_survey_2")
+    assert T.matches("warehouse::r1_rover_survey_2", "r1_rover_survey_2")
+    assert not T.matches("r1_rover_survey_20", "r1_rover_survey_2")
+
+
+def test_truth_check_is_started_and_bridged():
+    text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
+                             "rover_localization.launch.py")).read()
+    assert 'executable="truth_check"' in text
+    bridge = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
+                               "bridge_rover.yaml")).read()
+    assert "/world/{world}/dynamic_pose/info" in bridge and "rover/truth/poses" in bridge
+    rover = open(os.path.join(REPO, "scripts", "rover.sh")).read()
+    assert "truth_origin:=$(cfg vehicle drone pose)" in rover

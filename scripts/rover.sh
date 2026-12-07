@@ -38,8 +38,13 @@ case "$WHAT" in
         fi
         read -r x y yaw < <(cfg rover_start)
         echo "The rover's map: $map; its start in it: x $x m, y $y m, heading $yaw rad"
+        # truth_check (diagnosis only): Gazebo's name of the rover, and where the map's origin
+        # (the drone's dock) is in Gazebo's world
         cmd=(ros2 launch survey_patrol_bringup rover_localization.launch.py "map:=$map"
-             "x:=$x" "y:=$y" "yaw:=$yaw") ;;
+             "x:=$x" "y:=$y" "yaw:=$yaw"
+             "truth_model:=$(cfg vehicle rover gz_model)"
+             "truth_origin:=$(cfg vehicle drone pose)"
+             "truth_csv:=${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}/rover_truth.csv") ;;
     drive)
         cmd=(ros2 launch survey_patrol_bringup rover_drive.launch.py) ;;
     *) echo "usage: rover.sh loc|drive" >&2; exit 2 ;;
