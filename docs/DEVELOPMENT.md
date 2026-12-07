@@ -156,7 +156,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
   [Step 5](#step-5-rover-on-the-saved-map).
 - 2026-12-07: a full survey on the step-4 code: 88 % of the floor in 9 minutes, map saved,
   158 pictures. By SLAM it landed 0.14 m from the dock, but in Gazebo you saw it beside the
-  dock: the SLAM position had drifted. Being measured (`gz model -p`). The scenario tab's "flying (without the survey,
+  dock: `gz model -p` gave (3.82, 11.32), 1.56 m from D1's centre (3, 10); heading -5.3 deg,
+  as SLAM said. The rover was exactly on D4. New: `./run mapcheck` (scripts/map_check.py)
+  measures a saved map against the true warehouse (shifted, or bent and where), so the drift is
+  measured before the rover drives on the map. The scenario tab's "flying (without the survey,
   SURVEY=0 ...)" line was shown with the survey on too; it now says "with SURVEY=0 it waits for
   a goal".
 

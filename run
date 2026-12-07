@@ -18,6 +18,7 @@ usage: ./run [what]
   ./run dataset         the training pictures, made in Gazebo (step 4; about 10 minutes)
   ./run train           trains the YOLO detector on them (step 4; slow on a CPU)
   ./run screen [RUN]    the last survey's pictures -> the asset list, scored (step 4)
+  ./run mapcheck [MAP]  how well the newest (or a given) saved map matches the true warehouse
   ./run setup           installs everything, once (safe to repeat)
   ./run doctor          checks the install and says what to fix
   ./run ci [jobs]       the local test suite (--list shows the jobs)
@@ -32,6 +33,7 @@ case "${1:-}" in
     shell)      exec "$S/shell.sh" ;;
     dataset|train|screen)
                 what="$1"; shift; cd "$HERE"; exec "$S/ros.sh" python -m "screening.$what" "$@" ;;
+    mapcheck)   shift; exec python3 "$S/map_check.py" "$@" ;;
     setup)      exec "$S/setup.sh" ;;
     doctor)     exec "$S/doctor.sh" ;;
     ci)         shift; exec "$S/ros.sh" python3 "$HERE/tools/ci_local.py" "$@" ;;

@@ -50,6 +50,7 @@ bottom. To stop everything:
 | `./run logs [N]` | The last N lines of every part, to paste into a chat. |
 | `./run view` | RViz on the running survey (the drone). |
 | `./run view rover` | RViz on the rover: click "2D Goal Pose" and it drives there (step 5). |
+| `./run mapcheck [MAP]` | How well a saved survey map matches the true warehouse (shift, bend, where). |
 | `./run shell` | A terminal with ROS 2 and the workspace loaded. |
 | `./run dataset` | Makes the training pictures in Gazebo (step 4). |
 | `./run train` | Trains the YOLO detector on them (step 4). |
