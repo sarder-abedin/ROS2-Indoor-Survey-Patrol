@@ -147,8 +147,8 @@ if [ -x "$REPO/.venv/bin/python" ]; then
         none) ;;   # reported above
         *+cpu) amd="$(amd_gpu)"
                if [ -n "$amd" ]; then
-                   warn "PyTorch $torch_build is the CPU build, but ROCm lists an AMD GPU ($amd)" \
-                        "TORCH_BACKEND=rocm7.2 SETUP_STEPS=5 ./run setup (or rocm7.1, rocm7.0: the one nearest your ROCm, $(cat /opt/rocm/.info/version 2>/dev/null || echo unknown))"
+                   warn "PyTorch $torch_build is the CPU build, but this PC has an AMD GPU ($amd)" \
+                        "TORCH_BACKEND=rocm7.2 SETUP_STEPS=5 ./run setup (the ROCm build, requirements-rocm.txt)"
                else
                    ok "PyTorch $torch_build (CPU build): ./run train uses the CPU"
                    echo "  info     for a GPU: TORCH_BACKEND=auto SETUP_STEPS=5 ./run setup"

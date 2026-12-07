@@ -1,0 +1,8 @@
+# The ROCm build of PyTorch (AMD GPUs): overrides of requirements.txt, used only when setup installs
+# a ROCm build (TORCH_BACKEND=rocm..., or auto on a PC with an AMD GPU): uv pip install --overrides.
+# PyTorch's ROCm index has no torch 2.15.0 for Python 3.14 (checked 2026-12-07 on a real PC:
+# rocm7.2 has 2.12.0 .. 2.14.1, rocm7.1 up to 2.13.0, rocm7.3+ none). 2.14.1 is the newest.
+# torchvision 0.29.1 is the release made for torch 2.14.1. The other pins of requirements.txt work
+# with it (uv resolves them). Change both when PyTorch's ROCm index gets a newer torch.
+torch==2.14.1
+torchvision==0.29.1
