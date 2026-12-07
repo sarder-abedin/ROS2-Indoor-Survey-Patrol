@@ -282,3 +282,14 @@ def test_dispatcher_turns_to_the_open_side():
                              "dispatcher.py")).read()
     assert "dispatch.freest_heading(" in text and "disable_collision_checks" in text
     assert "turn.target_yaw = math.pi" not in text
+
+
+def test_truth_check_logs_both_speeds_and_amcl_follows_turns():
+    # run 20261207_151635: the wheels missed about 1 m of a turn; AMCL stayed 1.2 m off
+    text = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
+                             "truth_check.py")).read()
+    assert "true_speed,wheel_speed" in text and '"wheel/odometry"' in text
+    import yaml
+    nav = yaml.safe_load(open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
+                                           "nav2_rover.yaml")))
+    assert nav["/**"]["amcl"]["ros__parameters"]["alpha4"] >= 0.8
