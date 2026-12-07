@@ -10,12 +10,20 @@ The ROS node dispatcher.py only moves messages in and out of these functions.
 * visit_order: the order of the visits that takes least time: Google OR-Tools' routing solver on
   the lengths of Nav2's paths (ComputePathToPose) between the dock and the viewing places. The
   rover drives at one speed, so the shortest round trip is also the quickest.
+* start_blocked / start_of: Nav2's "Start occupied" answer (the cell under the rover is marked
+  as an obstacle), which its default tree does not recover from (see dispatcher.py unstick).
 """
 
 import math
+import re
 
 FREE, OCCUPIED, UNKNOWN = 0, 100, -1
 UNREACHABLE_M = 1.0e4        # the cost of a leg Nav2 found no path for
+# nav2_msgs ComputePathToPose error code: the planner's start cell is an obstacle. Nav2's default
+# tree (WouldAPlannerRecoveryHelp) does no recovery for it: every goal fails at once
+# (run 20261207_114622: after gauge_2 the rover failed every goal from (23.94, -3.79)).
+START_OCCUPIED = 205
+_START = re.compile(r"failed to plan from \(\s*(-?[\d.]+),\s*(-?[\d.]+)\)")
 
 
 class Grid:
@@ -178,3 +186,14 @@ def stop_line(asset, result):
         return f"rover: could not reach {asset['id']}: no close-up"
     return (f"rover: at {asset['id']}, close-up taken: {result} "
             f"(suspected: {asset['suspect']})")
+
+
+def start_blocked(code, why):
+    """True when Nav2 refused a goal because the rover's own cell is marked as an obstacle."""
+    return code == START_OCCUPIED or "Start occupied" in (why or "")
+
+
+def start_of(why):
+    """The (x, y) the planner started from, as its error message tells it, or None."""
+    found = _START.search(why or "")
+    return (float(found.group(1)), float(found.group(2))) if found else None
