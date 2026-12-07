@@ -173,6 +173,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: truth_check also accepts `world/model` (ros_gz_bridge turns Gazebo's `::` into
+  `/`), and when no pose of the rover arrives it says how many messages came and which names
+  were in them. Run 20261207_143733: the bridge published /rover/truth/poses (1 publisher,
+  1 subscriber), but truth_check found no pose named r1_rover_survey_2. Result of that run:
+  2 confirmed, 1 cleared, 1 not checked; at the end the rover stood at map (36.80, 11.85) and
+  Nav2's spin and drive_on_heading stopped at once: "Collision Ahead" (the local costmap: the
+  rover's own lidar only). The lidar's shortest ranges there were 0.246 m (range_min 0.1).
 - 2026-12-07: truth_check (diagnosis only, the loc_rover part): every 0.5 s it compares the
   rover's map position (AMCL + robot_localization) with Gazebo's true pose of the rover
   (/world/warehouse/dynamic_pose/info, bridged lazily to /rover/truth/poses), in the map's frame

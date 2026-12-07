@@ -43,8 +43,9 @@ def yaw_of(q):
 
 
 def matches(name, model):
-    """Whether a Gazebo pose name is the model (also scoped names such as world::model)."""
-    return name == model or name.endswith("::" + model)
+    """Whether a pose name is the model: also scoped names, world::model in Gazebo, world/model
+    after ros_gz_bridge (it turns "::" into "/")."""
+    return name == model or name.endswith("::" + model) or name.endswith("/" + model)
 
 
 def _wrap(a):
@@ -80,6 +81,7 @@ def main(args=None):
             self.last_report = self.last_warn = time.monotonic()
             self.started = time.monotonic()
             self.said_no_truth = False
+            self.messages, self.names = 0, set()
             self.out = open(csv, "a", buffering=1) if csv else None
             if self.out is not None and self.out.tell() == 0:
                 self.out.write("t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m,"
@@ -96,6 +98,9 @@ def main(args=None):
                 f"{math.degrees(self.origin[2]):.0f} deg)")
 
         def on_truth(self, msg):
+            self.messages += 1
+            if len(self.names) < 40:
+                self.names.update(tf.child_frame_id for tf in msg.transforms)
             for tf in msg.transforms:
                 if matches(tf.child_frame_id, self.model):
                     t, r = tf.transform.translation, tf.transform.rotation
@@ -108,9 +113,11 @@ def main(args=None):
             if self.truth is None or now - self.truth_t > 2.0:
                 if not self.said_no_truth and now - self.started > 30.0:
                     self.said_no_truth = True
+                    names = ", ".join(sorted(self.names)[:40]) or "none"
                     self.get_logger().warning(
                         f"no pose of {self.model} from Gazebo on truth/poses in 30 s (the "
-                        "bridge_rover part): no comparison")
+                        f"bridge_rover part): no comparison. {self.messages} messages arrived; "
+                        f"names in them: {names}")
                 return
             try:
                 tf = self.buffer.lookup_transform(self.map_frame, self.base_frame, Time())
