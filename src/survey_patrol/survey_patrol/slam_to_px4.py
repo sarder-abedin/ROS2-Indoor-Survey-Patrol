@@ -11,6 +11,8 @@
                                    to the SLAM pose for agree_hold_s. PX4 publishes a position
                                    even while it has none it trusts: only this says that it
                                    really flies on the SLAM pose. The pilot takes off only then.
+                                   Once it agrees, it stays so until PX4 is keep_distance_m or
+                                   keep_yaw_deg away (a turn makes PX4's heading lag a little).
 
 Why not MAVROS's own TF listener (vision_pose tf/listen): it is switched on by a parameter whose
 name differs from px4_config.yaml's (tf.listen), and it waits up to 3 s inside a timer. A plain
@@ -40,7 +42,9 @@ class SlamToPx4(Node):
         rate = float(p("rate_hz", 30.0).value)
         self.agreement = Agreement(float(p("agree_distance_m", 0.3).value),
                                    math.radians(float(p("agree_yaw_deg", 10.0).value)),
-                                   float(p("agree_hold_s", 2.0).value))
+                                   float(p("agree_hold_s", 2.0).value),
+                                   float(p("keep_distance_m", 0.6).value),
+                                   math.radians(float(p("keep_yaw_deg", 30.0).value)))
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.vision = self.create_publisher(PoseStamped, "mavros/vision_pose/pose", 10)

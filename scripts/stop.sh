@@ -7,8 +7,11 @@
 set -uo pipefail
 SOCKET="${SURVEY_TMUX_SOCKET:-survey}"
 LOGS="${SURVEY_LOGS_ROOT:-$HOME/survey_logs}/latest"
-# What a run starts, by command line: PX4 of this project, Gazebo, MAVROS, the bridges, our nodes
+# What a run starts, by command line: PX4 of this project, Gazebo, MAVROS, the bridges, our nodes,
+# and every ROS node in the /drone or /rover namespace (Nav2, AMCL, slam_toolbox: their command
+# lines hold no path of ours, only the namespace that ros2 launch gives them)
 LEFT='px4_sitl_default/bin/px4|gz sim|gz-sim|mavros_node|parameter_bridge|lib/survey_patrol/'
+LEFT+='|__ns:=/(drone|rover)( |$)'
 
 if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD RUN: tmux -L $SOCKET kill-server"
