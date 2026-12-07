@@ -35,7 +35,10 @@
       alpha1: 0.2
       alpha2: 0.2
       alpha3: 0.2
-      alpha4: 0.2
+      # translation noise from rotation: run 20261207_151635, in a turn of 75 deg to the dock the
+      # rover moved 1.39 m, the wheel odometry about 0.36 m; with 0.2 AMCL could not follow
+      # and stayed 1.2 m off. 0.8: the particles spread along the path in turns.
+      alpha4: 0.8
       alpha5: 0.2
       base_frame_id: rover/base_link
       beam_skip_distance: 0.5
