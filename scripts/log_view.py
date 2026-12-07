@@ -18,7 +18,9 @@ KEEP = re.compile(r"error|fail|warn|fatal|refus|stopp|missing|not found|cannot|t
                   r"connected|started|starting|ready|spawn|waiting|running|up\.|"
                   r"\bok\b|creating|bridg|loaded|plugin|"
                   r"taking off|flying|landing|landed|slam|is active|odometry|"
-                  r"survey|explor|frontier|map saved|recording|pictures", re.IGNORECASE)
+                  r"survey|explor|frontier|map saved|recording|pictures|"
+                  r"driving|stopped|offboard|amcl|initial pose|the rover's map|goal",
+                  re.IGNORECASE)
 DROP = re.compile(r"^\s*$")
 
 

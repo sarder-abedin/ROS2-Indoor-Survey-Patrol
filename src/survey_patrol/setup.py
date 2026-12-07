@@ -24,6 +24,9 @@ setup(
             "drone_pilot = survey_patrol.drone_pilot:main",
             "survey_camera = survey_patrol.survey_camera:main",
             "survey_mission = survey_patrol.survey_mission:main",
+            "wheel_odometry = survey_patrol.wheel_odometry:main",
+            "rover_pilot = survey_patrol.rover_pilot:main",
+            "rover_scan = survey_patrol.rover_scan:main",
         ],
     },
 )

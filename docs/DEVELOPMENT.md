@@ -31,6 +31,11 @@ each time something changes.
 
 ### Current state
 
+- **Step 5 is in review** (pull request open; not run yet). The rover finds its position on the
+  saved map (AMCL) and drives to a goal clicked in RViz (`./run view rover`). Tested here: the
+  driving logic, configs, settings and views (132 unit tests, lint). Not tested here (no ROS, no
+  Gazebo, no PX4): everything in a real run. The open points are in
+  [Step 5: Status](#step-5-rover-on-the-saved-map).
 - **Step 3 is done.** Your fourth real run on 2026-12-06 passed (PRs #11, #12, #13, #14):
   - The drone explored by itself for 9 minutes: 1032 m2 known, 86 % of the floor (the rest is
     inside racks, walls and machines).
@@ -67,7 +72,7 @@ each time something changes.
     pictures on 4 CPU cores), detection to map points, merging, the asset list and the score
     on made-up pictures. Not tested here: Gazebo's dataset world, and a real survey recording
     (no Gazebo, ROS or PyTorch CPU index here). See DEPENDENCIES.md, "Not verified yet".
-- `./run ci static tests`: lint and 107 unit tests pass.
+- `./run ci static tests`: lint and 107 unit tests pass (132 with step 5).
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -101,6 +106,15 @@ each time something changes.
     gives the rover its position.
 
 ### Files involved
+
+Step 5 (all listed in [Step 5: Where](#step-5-rover-on-the-saved-map)):
+
+- `src/survey_patrol/survey_patrol/`: `drive.py` (the logic), `rover_pilot.py`,
+  `wheel_odometry.py`, `rover_scan.py`; `readiness.py` (the rover's line).
+- `src/survey_patrol_bringup/launch/`: `rover_localization.launch.py`, `rover_drive.launch.py`.
+- `src/survey_patrol_bringup/config/`: `ekf_rover.yaml`, `nav2_rover.yaml`; `rviz/rover.rviz`.
+- `scripts/rover.sh`, `scripts/session.sh`, `scripts/settings.py`, `scripts/view.sh`, `run`,
+  `scenario.yaml` (`rover_map`).
 
 Step 4 (all listed in [Step 4: Where](#step-4-screening)):
 
@@ -138,6 +152,16 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: step 5 built (pull request open): the rover on the saved map. See
+  [Step 5](#step-5-rover-on-the-saved-map).
+- 2026-12-07: a full survey on the step-4 code: 88 % of the floor in 9 minutes, map saved,
+  158 pictures. By SLAM it landed 0.14 m from the dock, but in Gazebo you saw it beside the
+  dock: `gz model -p` gave (3.82, 11.32), 1.56 m from D1's centre (3, 10); heading -5.3 deg,
+  as SLAM said. The rover was exactly on D4. New: `./run mapcheck` (scripts/map_check.py)
+  measures a saved map against the true warehouse (shifted, or bent and where), so the drift is
+  measured before the rover drives on the map. The scenario tab's "flying (without the survey,
+  SURVEY=0 ...)" line was shown with the survey on too; it now says "with SURVEY=0 it waits for
+  a goal".
 
 Newest first:
 
@@ -256,7 +280,9 @@ Newest first:
 
 ### Next step
 
-1. Step 5 (the rover on the saved map), one pull request.
+1. Your real run of step 5 (the commands are in [Step 5: Test](#step-5-rover-on-the-saved-map)).
+   Send `./run logs 80` if the rover does not drive.
+2. Then step 6 (dispatch and report), one pull request.
 
 ## Steps
 
@@ -285,7 +311,7 @@ your test*, *done* (your real run passed).
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | done |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | done |
-| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
+| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | in review |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
 Done: 4 of 6. Left: 2.
@@ -327,8 +353,11 @@ Update it, and the table below, when a step changes what runs where.
 | Placing assets | depth quantile in the box, pinhole back-projection, camera pose | screening/assets.py | ./run screen (.venv) | 4 |
 | One asset per object | greedy clustering per class, radius by size, 2 views | screening/assets.py | ./run screen (.venv) | 4 |
 | Score | one-to-one matching to the truth, precision and recall | screening/assets.py | ./run screen (.venv) | 4 |
-| Rover position | AMCL particle filter; EKF on wheels + IMU | Nav2 AMCL, robot_localization | rover tab | 5 planned |
-| Rover driving | MPPI, diff-drive model | Nav2 | rover tab | 5 planned |
+| Rover odometry | wheel turn rates to speed; 2D EKF on wheel speed + IMU turn rate | survey_patrol wheel_odometry (glue), robot_localization ekf_node | rover tab | 5 |
+| Rover position | AMCL particle filter on the saved map | Nav2 AMCL, map_server | rover tab | 5 |
+| AMCL into PX4 | pose → vision_pose; checks that PX4 follows it | survey_patrol slam_to_px4 (glue, as the drone's) | rover tab | 5 |
+| Rover driving | Smac 2D planner; MPPI, diff-drive model, forward only | Nav2 | rover tab | 5 |
+| Rover pilot | speed and turn rate → PX4 OFFBOARD velocity vector; arming | survey_patrol rover_pilot (glue) | rover tab | 5 |
 | Visit order | vehicle routing on path lengths | OR-Tools 9.15 routing, Nav2 ComputePathToPose | station | 6 planned |
 | Report | one HTML page | survey_patrol (glue) | station | 6 planned |
 
@@ -795,22 +824,80 @@ and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS no
 
 ## Step 5: Rover on the saved map
 
-**What.** The rover finds its position on the saved map and drives to a goal.
+**What.** The rover finds its position on the map the drone saved, and drives to a goal clicked
+in RViz.
 
-**Why.** The rover must reach the suspect assets on the map that the drone made.
+**Why.** The rover must reach the suspect assets on the map that the drone made (step 6).
 
-**How (plan).**
-- `robot_localization` (EKF) fuses the wheels and the IMU.
-- Nav2 AMCL places the rover on the saved map.
-- Nav2 (diff-drive MPPI) plans. MAVROS sends the speeds to PX4.
+**How.**
+- The map: `scenario.yaml` `rover_map: latest` takes the map of the newest finished survey
+  (`~/survey_logs/<run>/survey/map.yaml`), or the path of a map.yaml. map_server publishes it
+  as `/rover/map`. With no saved map, the rover's parts stop and say so.
+- The start: the map's origin is where the drone started mapping (dock D1). The rover's dock
+  (D4) in that frame is x 0, y 12, heading 0 (`scripts/settings.py rover_start`). AMCL starts
+  there.
+- Odometry: `wheel_odometry` turns the four wheels' turn rates (`/rover/joint_states`, what
+  wheel encoders give) into a forward speed. robot_localization's EKF fuses it with the IMU's
+  turn rate (PX4's IMU through MAVROS): `rover/odom -> rover/base_link`.
+- Position: `rover_scan` re-stamps the 2D lidar's scans with the computer's clock and the frame
+  `rover/lidar_link` (Gazebo names the frame itself and uses simulation time). AMCL matches the
+  scans to the map: `rover/map -> rover/odom`.
+- PX4: `slam_to_px4` (the drone's node) sends the map position to PX4 as vision position, as for
+  the drone, and says when PX4 follows it.
+- Driving: Nav2 (Smac 2D planner, MPPI with the diff-drive model) plans on the saved map plus the
+  lidar, and gives a speed and a turn rate. `rover_pilot` sends them to PX4 in OFFBOARD:
+  - PX4 v1.17's rover takes a velocity vector as "speed, and the heading to turn to". Its yaw
+    controller turns at RO_YAW_P (5) times the heading error. So the pilot sends the speed toward
+    "heading + turn rate / 5" (at most 15 degrees off), and PX4 then turns at the asked rate.
+  - It drives forward only (Nav2 `vx_min 0`). To stand still it sends 1 mm/s toward the heading to
+    keep (a zero vector would mean "turn to north").
+  - It arms in OFFBOARD only when PX4 follows the map position, sends nothing when someone picks
+    another mode, and arms again when PX4 disarms by itself.
+- The scenario tab says `rover: ...` (waiting, engaging, ready, driving).
 
-**Which.** Nav2 (AMCL, MPPI, map_server), robot_localization, MAVROS.
+**Which.** Nav2 1.5.3 (AMCL, map_server, Smac 2D, MPPI, lifecycle manager), robot_localization
+3.11.0, MAVROS 2.17, PX4 v1.17.0 rover_differential.
 
-**Where.** To be filled in when the step starts.
+**Where.**
+- `src/survey_patrol/survey_patrol/drive.py`: wheel odometry arithmetic and the Driver (pure).
+- `src/survey_patrol/survey_patrol/`: `rover_pilot.py`, `wheel_odometry.py`, `rover_scan.py`;
+  `readiness.py` (the `rover:` line); `setup.py` (the new nodes).
+- `src/survey_patrol_bringup/launch/rover_localization.launch.py` (part `loc_rover`),
+  `rover_drive.launch.py` (part `drive_rover`).
+- `src/survey_patrol_bringup/config/ekf_rover.yaml`, `nav2_rover.yaml` (Nav2 + AMCL +
+  map_server); `rviz/rover.rviz`; `package.xml` (nav2_amcl, tf2_ros).
+- `scripts/rover.sh`, `scripts/session.sh` (the rover tab), `scripts/settings.py` (`rover_map`,
+  `rover_start`), `scripts/view.sh` and `run` (`./run view rover`), `scripts/log_view.py`,
+  `scenario.yaml`.
+- `tests/test_drive.py`, `tests/test_rover_config.py`.
 
-**Test.** A goal clicked in RViz is driven to.
+**Test.** In this order:
 
-**Status.** Planned.
+1. Merge the pull request. Then `git pull` and `SETUP_STEPS=3 ./run setup` (rosdep installs
+   nav2_amcl).
+2. `./run SURVEY=0`: the drone only takes off and hovers; the rover uses the newest saved map.
+   The rover tab shows the map's path and the start (x 0, y 12).
+3. Wait for the scenario tab's `rover: ready: armed in OFFBOARD, waiting for goals`.
+4. `./run view rover`: RViz shows the saved map, the rover's lidar on the walls, and the rover's
+   arrow on dock D4. If the lidar points do not lie on the walls, click "2D Pose Estimate" on the
+   rover's true place.
+5. Click "2D Goal Pose" on free floor a few metres away. Nav2 draws a path; the rover drives along
+   it and stops at the goal. The scenario tab says `rover: driving`, then `rover: stopped`.
+6. Passed when the rover reaches a clicked goal.
+
+**Status.** In review (pull request open). Not run yet.
+- 2026-12-07: built. Tested here: the Driver, wheel odometry, configs, settings, the rover view
+  (132 unit tests, lint, shellcheck). Not tested here (no ROS, Gazebo or PX4): all of the real
+  run. Open points, to be seen in your run:
+  - The wheel joints' signs (left about +y, right about -y) are read from the r1_rover model, not
+    seen in a run. If they are wrong, the EKF's speed has the wrong sign: the rover's arrow moves
+    backwards in RViz.
+  - PX4's OFFBOARD behaviour of the rover was read from PX4's code (DifferentialOffboardMode),
+    not seen in a run.
+  - The map is a slice at 2 m (the drone's height); the rover's lidar is at 0.3 m. Walls and
+    racks are in both; low objects (machines, pallets) are only in the lidar. AMCL may match
+    less well near them.
+  - PX4 may disarm a rover that stands still; the pilot arms it again.
 
 ---
 

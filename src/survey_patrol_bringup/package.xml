@@ -36,6 +36,9 @@
   <!-- step 3: the survey. explore_lite is built from source (survey.repos): rosdep skips it -->
   <exec_depend>explore_lite</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
+  <!-- step 5: the rover's position on the saved map, and its sensors' fixed transforms -->
+  <exec_depend>nav2_amcl</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>ros2bag</exec_depend>
   <exec_depend>rosbag2_storage_mcap</exec_depend>
   <exec_depend>survey_patrol</exec_depend>

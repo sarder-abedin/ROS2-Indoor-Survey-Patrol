@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# ./run view: RViz on the running survey (rviz/survey.rviz of survey_patrol_bringup).
+# ./run view [rover]: RViz on the running survey (rviz/survey.rviz of survey_patrol_bringup).
 # Step 1 shows the drone's 3D lidar and cameras; later steps add the map, robots and detections.
+# ./run view rover (step 5): the rover on the saved map (rviz/rover.rviz); "2D Goal Pose" drives it.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG="$REPO/src/survey_patrol_bringup/rviz/survey.rviz"
+case "${1:-}" in
+    "")    CONFIG="$REPO/src/survey_patrol_bringup/rviz/survey.rviz" ;;
+    rover) CONFIG="$REPO/src/survey_patrol_bringup/rviz/rover.rviz" ;;
+    *)     echo "./run view: unknown view '$1' (none = the drone, rover = the rover)" >&2; exit 2 ;;
+esac
 if [ -n "${DRY_RUN:-}" ]; then echo "WOULD RUN: rviz2 -d $CONFIG"; exit 0; fi
 if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     echo "This terminal has no desktop (DISPLAY is empty), so no window can open." >&2

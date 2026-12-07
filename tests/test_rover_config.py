@@ -1,0 +1,117 @@
+"""Step 5's configuration: the rover's frames, topics and controller, its start on the saved
+map, and the run's parts and views."""
+import math
+import os
+import subprocess
+import time
+
+import pytest
+import yaml
+
+import settings
+from conftest import REPO
+from test_drone_config import BRINGUP, launch_module, load
+
+
+def test_odometry_is_wheels_plus_imu_turn_rate():
+    p = load("ekf_rover.yaml")["/**"]["ros__parameters"]
+    assert p["two_d_mode"] is True
+    assert (p["odom_frame"], p["base_link_frame"], p["world_frame"]) == (
+        "rover/odom", "rover/base_link", "rover/odom")
+    assert p["odom0"] == "/rover/wheel/odometry"
+    assert p["imu0"] == "/rover/mavros/imu/data"
+    odom, imu = p["odom0_config"], p["imu0_config"]
+    assert [i for i, on in enumerate(odom) if on] == [6, 7]       # vx, vy
+    assert [i for i, on in enumerate(imu) if on] == [11]          # vyaw only, never PX4's yaw
+
+
+def test_nav2_is_rover_framed_and_forward_only():
+    p = load("nav2_rover.yaml")["/**"]
+    text = yaml.safe_dump(p)
+    assert "drone" not in text and "<ID>" not in text
+    assert p["bt_navigator"]["ros__parameters"]["global_frame"] == "rover/map"
+    follow = p["controller_server"]["ros__parameters"]["FollowPath"]
+    assert follow["motion_model"] == "DiffDrive"
+    assert follow["vx_min"] == 0.0, "PX4's OFFBOARD velocity drives forward only (drive.py)"
+    assert follow["vy_max"] == 0.0
+    glob = p["global_costmap"]["global_costmap"]["ros__parameters"]
+    assert glob["static_layer"]["map_topic"] == "/rover/map"
+    assert glob["obstacle_layer"]["scan"]["topic"] == "/rover/localization/scan"
+    assert p["planner_server"]["ros__parameters"]["GridBased"]["allow_unknown"] is False
+
+
+def test_amcl_and_map_server():
+    p = load("nav2_rover.yaml")["/**"]
+    amcl = p["amcl"]["ros__parameters"]
+    assert (amcl["global_frame_id"], amcl["odom_frame_id"], amcl["base_frame_id"]) == (
+        "rover/map", "rover/odom", "rover/base_link")
+    assert amcl["scan_topic"] == "/rover/localization/scan"
+    assert amcl["map_topic"] == "/rover/map"
+    assert amcl["set_initial_pose"] is True
+    server = p["map_server"]["ros__parameters"]
+    assert (server["frame_id"], server["topic_name"]) == ("rover/map", "/rover/map")
+
+
+def test_localization_launch_fills_in_the_map_and_start():
+    module = launch_module("rover_localization.launch.py")
+    map_params, pose = module.localization_params("/m/map.yaml", 0.0, 12.0, 0.5)
+    assert map_params == {"yaml_filename": "/m/map.yaml"}
+    assert (pose["initial_pose.x"], pose["initial_pose.y"], pose["initial_pose.yaw"]) == (
+        0.0, 12.0, 0.5)
+    assert set(module.SENSORS) == {"lidar_link", "camera_link"}
+
+
+def test_rover_launches_have_no_bond_and_no_tf_remap():
+    for name in ("rover_localization.launch.py", "rover_drive.launch.py"):
+        text = open(os.path.join(BRINGUP, "launch", name)).read()
+        assert '"bond_timeout": 0.0' in text, name
+        assert "remappings" not in text, name
+
+
+def test_the_rover_starts_at_its_dock_in_the_drones_map():
+    s = settings.load(environ={})
+    x, y, yaw = settings.rover_start(s)
+    drone, rover = s["fleet"]["drone"], s["fleet"]["rover"]
+    assert math.isclose(math.hypot(x, y), math.hypot(rover.x - drone.x, rover.y - drone.y))
+    assert math.isclose(x, 0.0, abs_tol=1e-9) and math.isclose(y, 12.0) and yaw == 0.0
+
+
+def test_rover_map_latest_path_and_none(tmp_path):
+    s = settings.load(environ={})
+    with pytest.raises(settings.SettingsError, match="no saved map"):
+        settings.rover_map(s, logs_root=str(tmp_path))
+    maps = []
+    for run in ("run_a", "run_b"):
+        path = tmp_path / run / "survey" / "map.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text("image: map.pgm\n")
+        maps.append(path)
+    now = time.time()
+    os.utime(maps[0], (now, now))
+    os.utime(maps[1], (now - 100, now - 100))
+    assert settings.rover_map(s, logs_root=str(tmp_path)) == str(maps[0])
+    assert settings.rover_map({**s, "rover_map": str(maps[1])}) == str(maps[1])
+    with pytest.raises(settings.SettingsError, match="no such file"):
+        settings.rover_map({**s, "rover_map": str(tmp_path / "nothing.yaml")})
+
+
+def test_rviz_rover_view_clicks_go_to_the_rover():
+    with open(os.path.join(BRINGUP, "rviz", "rover.rviz")) as handle:
+        rviz = yaml.safe_load(handle)
+    manager = rviz["Visualization Manager"]
+    assert manager["Global Options"]["Fixed Frame"] == "rover/map"
+    tools = {t["Class"].split("/")[-1]: t for t in manager["Tools"]}
+    assert tools["SetGoal"]["Topic"]["Value"] == "/rover/goal_pose"
+    assert tools["SetInitialPose"]["Topic"]["Value"] == "/rover/initialpose"
+    topics = {d.get("Topic", {}).get("Value") for d in manager["Displays"]}
+    assert {"/rover/map", "/rover/localization/scan", "/rover/plan"} <= topics
+
+
+def test_run_view_rover_picks_the_rover_view():
+    env = {**os.environ, "DRY_RUN": "1"}
+    out = subprocess.run([os.path.join(REPO, "run"), "view", "rover"], env=env,
+                         capture_output=True, text=True, check=True).stdout
+    assert out.strip().endswith("rviz/rover.rviz")
+    bad = subprocess.run([os.path.join(REPO, "run"), "view", "nope"], env=env,
+                         capture_output=True, text=True)
+    assert bad.returncode == 2

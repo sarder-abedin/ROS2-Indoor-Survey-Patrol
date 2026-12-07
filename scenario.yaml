@@ -19,6 +19,10 @@ survey: true
 # The longest exploration, minutes (1 .. 240): then the map is saved and the drone flies home.
 survey_timeout_min: 30
 
+# The saved map the rover drives on (step 5): latest = the map of the newest finished survey
+# (~/survey_logs/<run>/survey/map.yaml), or the path of a map.yaml.
+rover_map: latest
+
 # The robots and the dock each one starts on (docks: maps/warehouse_docks.yaml). The ids are fixed:
 # every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).
 fleet:

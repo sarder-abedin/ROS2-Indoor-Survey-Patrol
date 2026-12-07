@@ -1,0 +1,55 @@
+# robot_localization's settings for the rover (launch/rover_localization.launch.py): the rover's
+# odometry, rover/odom -> rover/base_link, which AMCL corrects (rover/map -> rover/odom) and Nav2
+# reads (/rover/odometry/filtered). The spec's choice: wheels + IMU.
+#
+# From robot_localization 3.11.0's sample params/ekf.yaml, as config/ekf_drone.yaml. What changed:
+#   two_d_mode true     a ground robot: x, y and heading only
+#   frames              the rover's (every frame starts with rover/)
+#   odom0               the wheel odometry (survey_patrol's wheel_odometry, from the wheels' turn
+#                       rates): forward speed, and sideways speed 0 (a wheeled rover does not
+#                       slide sideways). Its turn rate is not used: four wheels turn by skidding.
+#   imu0                PX4's IMU through MAVROS (/rover/mavros/imu/data, frame rover/base_link,
+#                       launch/vehicle_link.launch.py): the turn rate only. PX4's heading is not
+#                       used: it follows the AMCL pose we send it, so fusing it would feed AMCL
+#                       its own answer.
+/**:
+  ros__parameters:
+    frequency: 30.0
+    sensor_timeout: 0.1
+    two_d_mode: true
+    transform_time_offset: 0.0
+    transform_timeout: 0.0
+    print_diagnostics: false
+    debug: false
+    permit_corrected_publication: false
+    publish_acceleration: false
+    publish_tf: true
+    use_sim_time: false
+    map_frame: rover/map
+    odom_frame: rover/odom
+    base_link_frame: rover/base_link
+    world_frame: rover/odom
+    odom0: /rover/wheel/odometry
+    #             x      y      z
+    #             roll   pitch  yaw
+    #             vx     vy     vz
+    #             vroll  vpitch vyaw
+    #             ax     ay     az
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 5
+    odom0_differential: false
+    odom0_relative: false
+    imu0: /rover/mavros/imu/data
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_relative: false
+    imu0_remove_gravitational_acceleration: true
