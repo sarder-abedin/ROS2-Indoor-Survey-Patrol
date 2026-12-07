@@ -216,6 +216,7 @@ if step 5 "the project's Python venv (.venv)"; then
         run "$UV" pip install --python .venv/bin/python --torch-backend "$1" \
             --excludes requirements-exclude.txt "${@:2}" -r requirements.txt -r requirements-dev.txt
     }
+    asked="$TORCH_BACKEND"
     if ! venv_install "$TORCH_BACKEND" "${reinstall[@]}"; then
         [ "$TORCH_BACKEND" != cpu ] || fail "uv could not install requirements.txt (its output is above)."
         # the failsafe: PyTorch may have no $TORCH_BACKEND build of the pinned version
@@ -225,8 +226,16 @@ if step 5 "the project's Python venv (.venv)"; then
         venv_install cpu --reinstall-package torch --reinstall-package torchvision
     fi
     if [ -z "${DRY_RUN:-}" ]; then
-        echo "$TORCH_BACKEND" > .venv/torch-backend
+        # keep what was asked, not the failsafe: the next setup tries the GPU build again
+        echo "$asked" > .venv/torch-backend
         .venv/bin/python -c "import torch; print('  PyTorch', torch.__version__, '- GPU usable:', torch.cuda.is_available())" || true
+        amd="$(rocm_agent_enumerator 2>/dev/null | grep -v '^gfx000$' | head -1 || true)"
+        if [ -n "$amd" ] && .venv/bin/python -c 'import torch, sys; sys.exit(not torch.__version__.endswith("+cpu"))' 2>/dev/null; then
+            echo "  WARNING: ROCm lists an AMD GPU ($amd), but the PyTorch build is CPU only." >&2
+            echo "           uv's 'auto' did not pick ROCm, or no ROCm build installed (see above)." >&2
+            echo "           Ask for ROCm by name (your ROCm: $(cat /opt/rocm/.info/version 2>/dev/null || echo unknown)):" >&2
+            echo "           TORCH_BACKEND=rocm7.2 SETUP_STEPS=5 ./run setup   (or rocm7.1, rocm7.0)" >&2
+        fi
         own="$(find .venv/lib -maxdepth 3 -path '*/site-packages/*' \( -iname 'numpy*' -o -iname 'opencv*' \
                -o -iname 'cv2*' \) -printf '%f ' 2>/dev/null || true)"
         [ -z "$own" ] || fail "uv put its own copy of $own into .venv (it would hide the system's)." \

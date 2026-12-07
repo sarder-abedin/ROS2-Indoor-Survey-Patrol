@@ -224,6 +224,16 @@ def test_setup_installs_with_pinned_uv_and_excludes():
     assert "UV_VERSION=" in text and "sha256sum -c" in text
 
 
+def test_cpu_build_with_an_amd_gpu_is_reported():
+    """Real run: ROCm GPU present, but setup installed torch +cpu and doctor said "ok". Setup and
+    doctor must warn and name the fix; setup keeps the asked build, so a fallback is retried."""
+    setup = open(os.path.join(REPO, "scripts", "setup.sh")).read()
+    doctor = open(os.path.join(REPO, "scripts", "doctor.sh")).read()
+    assert 'echo "$asked" > .venv/torch-backend' in setup
+    for text in (setup, doctor):
+        assert "rocm_agent_enumerator" in text and "TORCH_BACKEND=rocm7.2" in text
+
+
 def test_weights_lock_has_the_base_weights():
     import weights
     names = [name for name, _, _ in weights.entries()]
