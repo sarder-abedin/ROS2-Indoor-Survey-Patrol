@@ -154,8 +154,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 ### What changed
 - 2026-12-07: step 5 built (pull request open): the rover on the saved map. See
   [Step 5](#step-5-rover-on-the-saved-map).
-- 2026-12-07: a full survey on the step-4 code passed again: 88 % of the floor in 9 minutes,
-  map saved, landed on the dock, 158 pictures. The scenario tab's "flying (without the survey,
+- 2026-12-07: a full survey on the step-4 code: 88 % of the floor in 9 minutes, map saved,
+  158 pictures. By SLAM it landed 0.14 m from the dock, but in Gazebo you saw it beside the
+  dock: the SLAM position had drifted. Being measured (`gz model -p`). The scenario tab's "flying (without the survey,
   SURVEY=0 ...)" line was shown with the survey on too; it now says "with SURVEY=0 it waits for
   a goal".
 
