@@ -21,6 +21,14 @@ def test_fastdds_profile_is_localhost_udp_only_100_peers():
     assert peers == ["127.0.0.1"]
 
 
+def test_fastdds_profile_asks_for_4_mib_udp_buffers():
+    # run 20261207_113327: full 208 KiB buffers lost discovery packets for minutes
+    root = ET.parse(os.path.join(REPO, "config", "fastdds_localhost.xml")).getroot()
+    transport = root.find(".//d:transport_descriptor", NS)
+    for name in ("sendBufferSize", "receiveBufferSize"):
+        assert int(transport.find(f"d:{name}", NS).text) == 4 * 1024 * 1024, name
+
+
 def test_env_sh_sets_discovery_whatever_the_shell_had(sandbox, tmp_path):
     env, _ = sandbox
     fake_ros = tmp_path / "no_ros" / "setup.bash"

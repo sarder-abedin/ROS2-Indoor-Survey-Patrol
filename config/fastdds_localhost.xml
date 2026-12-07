@@ -13,6 +13,14 @@ initial peer), with two changes learned in real runs there:
 * UDP only, no shared memory: shared memory works through lock files in /dev/shm, and a process
   killed hard leaves them locked. Messages were then lost without a word ("[RTPS_TRANSPORT_SHM
   Error] Failed init_port ... open_and_lock_file failed"). UDP on this computer leaves nothing behind.
+
+One change learned in this project (run 20261207_113327):
+* 4 MiB socket buffers, not the Linux default of 208 KiB. With UDP only, every image and point
+  cloud goes through the sockets too, and the computer had dropped 230 million UDP packets for a
+  full buffer (nstat UdpRcvbufErrors). Lost discovery packets meant that processes did not find
+  each other for minutes: the rover's pilot never saw MAVROS's set_mode service and bt_navigator
+  did not see follow_path in 60 s, while a new `ros2 service list` saw both. Linux gives at most
+  net.core.rmem_max / wmem_max (4 MiB on the test computer); ./run doctor says if it is less.
 -->
 <dds xmlns="http://www.eprosima.com">
   <profiles>
@@ -21,6 +29,8 @@ initial peer), with two changes learned in real runs there:
         <transport_id>udp_localhost</transport_id>
         <type>UDPv4</type>
         <maxInitialPeersRange>100</maxInitialPeersRange>
+        <sendBufferSize>4194304</sendBufferSize>
+        <receiveBufferSize>4194304</receiveBufferSize>
       </transport_descriptor>
     </transport_descriptors>
     <participant profile_name="ros2_localhost" is_default_profile="true">
