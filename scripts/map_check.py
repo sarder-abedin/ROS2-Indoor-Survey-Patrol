@@ -39,6 +39,7 @@ import settings  # noqa: E402
 # the drone's lidar slice (launch/drone_slam.launch.py SLICE_BELOW_M, SLICE_ABOVE_M)
 SLICE_BELOW_M, SLICE_ABOVE_M = 0.5, 0.3
 GOOD_M = 0.10
+SMALL_SHIFT_M, SMALL_TURN_DEG = 0.25, 1.0    # less is "on the truth", not "shifted"
 REGION_M = 10.0
 
 
@@ -188,11 +189,18 @@ def check(map_yaml, dock_xy, dock_heading_deg, flight_height_m, spec=None):
 def verdict(result):
     a, f = result["as_saved"], result["fit"]
     shift = math.hypot(f["dx_m"], f["dy_m"])
+    off = [r for r in result["regions"] if r[3] > 0.3]
+    where = (f"; {len(off)} square(s) off by up to {max(r[3] for r in off):.2f} m (<-): "
+             "a local error there" if off else "")
     if a["median_m"] <= GOOD_M and a["p90_m"] <= 0.3:
-        return "GOOD: the map lies on the true warehouse"
+        return "GOOD: the map lies on the true warehouse" + where
+    if (f["median_m"] <= GOOD_M and f["p90_m"] <= 0.3 and shift <= SMALL_SHIFT_M
+            and abs(f["turn_deg"]) <= SMALL_TURN_DEG):
+        return (f"GOOD: the map lies on the true warehouse within {shift:.2f} m and "
+                f"{abs(f['turn_deg']):.1f} deg" + where)
     if f["median_m"] <= GOOD_M and f["p90_m"] <= 0.3:
         return (f"SHIFTED: the map's shape is good, but it lies {shift:.2f} m and "
-                f"{abs(f['turn_deg']):.1f} deg off (its origin or start heading is off)")
+                f"{abs(f['turn_deg']):.1f} deg off (its origin or start heading is off)" + where)
     return ("BENT: no single shift and turn fits the whole map (drift during the survey); "
             "the regions show where")
 

@@ -67,3 +67,11 @@ def test_the_slice_cuts_racks_but_not_the_docks():
     assert any(abs(r[0] - 8.1) < 1e-9 and abs(r[2] - 9.2) < 1e-9 for r in rects)   # rack RA
     assert not any(abs((r[2] - r[0]) - 1.5) < 1e-9 and abs((r[3] - r[1]) - 1.5) < 1e-9
                    for r in rects)
+
+
+def test_a_small_offset_with_one_local_error_is_good(tmp_path):
+    def move(x, y):
+        x = x + 0.1
+        return np.where((x > 30) & (y > 20), x + 0.4, x), y
+    result, verdict = run(write_map(tmp_path, "local", move))
+    assert verdict.startswith("GOOD") and "local error" in verdict
