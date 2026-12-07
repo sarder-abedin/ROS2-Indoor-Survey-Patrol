@@ -5,7 +5,8 @@
 # these changes:
 #   frames            rover/map (AMCL), rover/odom, rover/base_link (robot_localization)
 #   odom_topic        /rover/odometry/filtered
-#   FollowPath (MPPI) motion_model DiffDrive (a wheeled rover turns, it does not slide sideways),
+#   FollowPath (MPPI) motion_model DiffDrive (plugin mppi::DiffDriveMotionModel: a wheeled rover
+#                     turns, it does not slide sideways),
 #                     vx_max 0.6, vx_min 0.0: PX4's OFFBOARD velocity drives forward only
 #                     (survey_patrol/drive.py), vy 0, wz_max 1.0; min_y_velocity_threshold 0.5
 #                     (the sample's value for a robot that cannot move sideways)
@@ -183,6 +184,8 @@
         publish_optimal_trajectory: true
         regenerate_noises: true
         motion_model: DiffDrive
+        DiffDrive:
+          plugin: mppi::DiffDriveMotionModel
         TrajectoryVisualizer:
           trajectory_step: 5
           time_step: 3

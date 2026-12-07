@@ -32,6 +32,9 @@ def test_nav2_is_rover_framed_and_forward_only():
     assert p["bt_navigator"]["ros__parameters"]["global_frame"] == "rover/map"
     follow = p["controller_server"]["ros__parameters"]["FollowPath"]
     assert follow["motion_model"] == "DiffDrive"
+    # Nav2 1.5.3 loads the motion model as a plugin named under the model's name: without it
+    # controller_server fails to configure (your first step-5 run)
+    assert follow["DiffDrive"]["plugin"] == "mppi::DiffDriveMotionModel"
     assert follow["vx_min"] == 0.0, "PX4's OFFBOARD velocity drives forward only (drive.py)"
     assert follow["vy_max"] == 0.0
     glob = p["global_costmap"]["global_costmap"]["ros__parameters"]

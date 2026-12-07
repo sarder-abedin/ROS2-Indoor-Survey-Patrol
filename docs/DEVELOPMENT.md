@@ -31,7 +31,7 @@ each time something changes.
 
 ### Current state
 
-- **Step 5 is in review** (pull request open; not run yet). The rover finds its position on the
+- **Step 5 is merged (PR #24), waiting for your test.** First run: Nav2's controller did not start (a missing `plugin` line, fixed in PR #25). The rover finds its position on the
   saved map (AMCL) and drives to a goal clicked in RViz (`./run view rover`). Tested here: the
   driving logic, configs, settings and views (132 unit tests, lint). Not tested here (no ROS, no
   Gazebo, no PX4): everything in a real run. The open points are in
@@ -159,7 +159,12 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
   dock: `gz model -p` gave (3.82, 11.32), 1.56 m from D1's centre (3, 10); heading -5.3 deg,
   as SLAM said. The rover was exactly on D4. New: `./run mapcheck` (scripts/map_check.py)
   measures a saved map against the true warehouse (shifted, or bent and where), so the drift is
-  measured before the rover drives on the map. The scenario tab's "flying (without the survey,
+  measured before the rover drives on the map.
+- 2026-12-07: `./run mapcheck` on your newest map (run 20261207_102521): 17104 wall cells; the
+  best fit is only 0.13 m and 0.3 deg off; after it, 86 % of cells within 0.1 m. One local
+  error: the north-east (warehouse y 20..30, x 20..40) lies about 0.4 m too far east. The map
+  is good enough for the rover. The tool said "SHIFTED" for this; it now says GOOD when the
+  best fit is under 0.25 m and 1 deg, and names the squares with a local error. The scenario tab's "flying (without the survey,
   SURVEY=0 ...)" line was shown with the survey on too; it now says "with SURVEY=0 it waits for
   a goal".
 
@@ -311,7 +316,7 @@ your test*, *done* (your real run passed).
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | done |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | done |
-| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | in review |
+| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | merged, waiting for your test |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
 Done: 4 of 6. Left: 2.
@@ -885,7 +890,12 @@ in RViz.
    it and stops at the goal. The scenario tab says `rover: driving`, then `rover: stopped`.
 6. Passed when the rover reaches a clicked goal.
 
-**Status.** In review (pull request open). Not run yet.
+**Status.** Merged (PR #24), waiting for your test.
+- 2026-12-07: first real run: AMCL started at the dock, PX4 followed the map position, the pilot
+  armed in OFFBOARD ("rover: ready"). But Nav2's controller_server stopped while configuring:
+  "Failed to load motion model plugin 'DiffDrive': No 'plugin' param". Nav2 1.5.3 needs
+  `FollowPath.DiffDrive.plugin` (as the drone's `omni.plugin`). So no goal was driven. Fixed:
+  `plugin: mppi::DiffDriveMotionModel`; a test checks it.
 - 2026-12-07: built. Tested here: the Driver, wheel odometry, configs, settings, the rover view
   (132 unit tests, lint, shellcheck). Not tested here (no ROS, Gazebo or PX4): all of the real
   run. Open points, to be seen in your run:
