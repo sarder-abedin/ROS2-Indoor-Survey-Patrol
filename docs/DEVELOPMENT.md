@@ -3,9 +3,9 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-07 (step 4 merged; first real run: fix for `./run dataset` open).
+Last updated: 2026-12-07 (step 4 done: your real run passed).
 
-**Progress: 3 of 6 steps done. 3 steps left (4, 5, 6).** The count changes only when your
+**Progress: 4 of 6 steps done. 2 steps left (5, 6).** The count changes only when your
 real run of a step passes.
 
 Contents: [Handoff](#handoff), [Steps](#steps), [Architecture](#architecture),
@@ -37,19 +37,29 @@ each time something changes.
   - explore_lite found no unmapped edge left; the map was saved (`survey/map.yaml`).
   - Nav2 flew it back to the dock; it landed there and PX4 disarmed.
   - 211 pictures recorded; the recording closed.
-- **Step 4 is merged (PR #16); your runs found two faults.** `./run doctor` was all green.
+- **Step 4 is done.** Your real run on 2026-12-07 passed (PRs #16 to #21), on the survey
+  recording of step 3 (211 pictures):
+  - Training on your GPU (Radeon RX 9060 XT, ROCm): validation precision 0.99, recall 0.94.
+  - `./run screen` (3 s on the GPU): 22 assets found, the warehouse has 18. Precision 0.82
+    (4 false: 2 compressors, 1 panel, 1 gauge, each with 2 or 3 views), recall 1.00 (18 of 18).
+    Every found real asset is within 0.53 m of its true box. All 4 faults of the fault table
+    were matched to a found asset (pump, motor, panel, gauge).
+  - Known weakness: the false assets have few views (2 or 3), but so does one real one (W3,
+    3 views), so a higher `--min-views` would lose it. The rover visits only suspects (step 6),
+    and none of the false assets is a suspect.
+- The faults your step-4 runs found, all fixed:
   1. `./run dataset` started Gazebo, but Gazebo saved no picture: it renders a camera only while
      a program subscribes to it. Fixed (PR #17): the tool subscribes to the camera's topic.
   2. Then 310 pictures were saved, and the tool stopped at picture 311: Gazebo made the move,
-     but its reply was lost ("Host unreachable" in gazebo.log). Fix (pull request open): a lost
-     reply no longer stops it, and a Gazebo that saves no new picture is started again. Fixed (PR #18).
+     but its reply was lost ("Host unreachable" in gazebo.log). Fixed (PR #18): a lost reply no
+     longer stops it, and a Gazebo that saves no new picture is started again.
   3. `./run train` used the CPU: PyTorch is the CPU build (`2.15.0+cpu`). Fixed (PR #19): setup
      and doctor find the AMD GPU (also without ROCm installed) and warn.
   4. `TORCH_BACKEND=rocm7.2` found no torch 2.15.0: PyTorch's ROCm index stops at 2.14.1 for
      Python 3.14. Fixed (PR #20): a ROCm build pins torch 2.14.1 (`requirements-rocm.txt`).
      Then training ran on your GPU: precision 0.99, recall 0.94, mAP50 0.96.
-  5. `./run screen` stopped when it wrote `assets.yaml` (numpy numbers). Fix (pull request
-     open): plain Python numbers.
+  5. `./run screen` stopped when it wrote `assets.yaml` (numpy numbers). Fixed (PR #21): plain
+     Python numbers.
 - Step 4 as built: Your decisions: ultralytics
   (AGPL-3.0 is fine, the project is open source), and uv installs the venv's packages.
   - `./run dataset`, `./run train`, `./run screen`: see [Step 4](#step-4-screening).
@@ -57,7 +67,7 @@ each time something changes.
     pictures on 4 CPU cores), detection to map points, merging, the asset list and the score
     on made-up pictures. Not tested here: Gazebo's dataset world, and a real survey recording
     (no Gazebo, ROS or PyTorch CPU index here). See DEPENDENCIES.md, "Not verified yet".
-- `./run ci static tests`: lint and 101 unit tests pass.
+- `./run ci static tests`: lint and 107 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -131,6 +141,8 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-07: step 4 done. Your real run passed: precision 0.82, recall 1.00 (22 found, 18
+  real, all found). 4 of 6 steps done.
 - 2026-12-07: step-4 fix 5: `./run screen` stopped when it wrote `assets.yaml`:
   "cannot represent an object", np.float64. rclpy gives `CameraInfo.k` as a numpy array, so the
   positions were numpy numbers, which `yaml.safe_dump` cannot write. `k_of` and the asset list
@@ -242,8 +254,7 @@ Newest first:
 
 ### Next step
 
-1. Your real run of step 4 (the commands are in [Step 4: Test](#step-4-screening)).
-2. Then step 5 (the rover on the saved map), one pull request.
+1. Step 5 (the rover on the saved map), one pull request.
 
 ## Steps
 
@@ -271,11 +282,11 @@ your test*, *done* (your real run passed).
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | done |
-| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | merged, waiting for your test |
+| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | done |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
-Done: 3 of 6. Left: 3.
+Done: 4 of 6. Left: 2.
 
 ## Architecture
 
@@ -730,7 +741,7 @@ rover visits.
   and is within 1 m of the true asset's box.
 - The truth is used only for the dataset's labels and aim, and for the score.
 
-**Which.** ultralytics 8.4.228 (AGPL-3.0), PyTorch 2.15.0 (ROCm GPU, else CPU), Gazebo's bounding-box camera
+**Which.** ultralytics 8.4.228 (AGPL-3.0), PyTorch 2.15.0 (CPU build) or 2.14.1 (ROCm build), Gazebo's bounding-box camera
 and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS node.
 
 **Where.**
@@ -757,7 +768,9 @@ and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS no
    ~/survey_logs/<run>`). It prints the asset list and the score.
 5. Passed when precision and recall are both at least 0.8 ("PASS" at the end).
 
-**Status.** Merged (PR #16), waiting for your test.
+**Status.** Done (PRs #16 to #21; your real run passed on 2026-12-07).
+- 2026-12-07: PASSED. `./run screen` on the step-3 survey: 22 found, 18 real; precision 0.82,
+  recall 1.00; all 4 faults matched. Step 4 done: 4 of 6, 2 left.
 - 2026-12-06: built. Waiting for your real run.
 - 2026-12-07: first real run: setup and doctor green; `./run dataset` saved no picture. Fix 1
   (PR #17): the tool subscribes to the camera so Gazebo renders it.
