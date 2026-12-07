@@ -197,3 +197,40 @@ def start_of(why):
     """The (x, y) the planner started from, as its error message tells it, or None."""
     found = _START.search(why or "")
     return (float(found.group(1)), float(found.group(2))) if found else None
+
+
+def freest_heading(ranges, angle_min, increment, sector_rad=math.radians(25),
+                   step_rad=math.radians(10), far_m=3.0):
+    """(heading rad, room m): the direction in the 2D lidar's view with the most free room: the
+    centre of the sector (+- sector_rad) whose nearest hit is farthest away. No hit (inf) counts
+    as far_m; NaN and -inf are left out. 0 rad is straight ahead, positive is to the left. None
+    when the scan is empty. Used to free a rover that Nav2 calls "occupied" (run 20261207_145040:
+    the nearest hits were 0.32 m away on the front left, and a turn of 180 deg was refused)."""
+    n = len(ranges)
+    if n == 0 or increment <= 0:
+        return None
+    angle_max = angle_min + increment * (n - 1)
+    best = None
+    a = angle_min + sector_rad
+    while a <= angle_max - sector_rad + 1e-9:
+        lo = max(0, int(round((a - sector_rad - angle_min) / increment)))
+        hi = min(n - 1, int(round((a + sector_rad - angle_min) / increment)))
+        values = [min(r, far_m) if r != math.inf else far_m
+                  for r in ranges[lo:hi + 1] if not math.isnan(r) and r > 0]
+        room = min(values) if values else 0.0
+        if best is None or room > best[1] + 1e-6:
+            best = (a, room)
+        a += step_rad
+    return best
+
+
+def nearest_hit(ranges, angle_min, increment, lidar_x=0.1):
+    """The distance of the nearest lidar hit from the rover's centre (the lidar is lidar_x m ahead
+    of it), or None."""
+    near = None
+    for i, r in enumerate(ranges):
+        if math.isfinite(r) and r > 0:
+            a = angle_min + i * increment
+            d = math.hypot(lidar_x + r * math.cos(a), r * math.sin(a))
+            near = d if near is None else min(near, d)
+    return near
