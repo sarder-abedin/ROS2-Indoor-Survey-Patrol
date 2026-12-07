@@ -19,9 +19,16 @@ survey: true
 # The longest exploration, minutes (1 .. 240): then the map is saved and the drone flies home.
 survey_timeout_min: 30
 
-# The saved map the rover drives on (step 5): latest = the map of the newest finished survey
-# (~/survey_logs/<run>/survey/map.yaml), or the path of a map.yaml.
+# The saved map the rover drives on (step 5) when survey is false: latest = the map of the newest
+# finished survey (~/survey_logs/<run>/survey/map.yaml), or the path of a map.yaml. With survey
+# true, the rover waits for this run's survey and drives on its map.
 rover_map: latest
+
+# true: the rover is dispatched to every suspicious asset for a close-up, then the HTML report is
+# written (step 6). With survey true: after this run's survey and screening. With survey false:
+# at once, with the asset list of the rover_map's survey. false: the rover only drives to goals
+# clicked in RViz (step 5).
+dispatch: true
 
 # The robots and the dock each one starts on (docks: maps/warehouse_docks.yaml). The ids are fixed:
 # every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).

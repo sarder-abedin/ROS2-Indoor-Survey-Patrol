@@ -37,7 +37,19 @@ if [ "$WHAT" = flight ]; then
             exit 1
         fi
     done
-    echo "The odometry is there: starting Nav2 and the pilot."
+    # Nav2's global costmap needs drone/map (slam_toolbox, once active): it gives up after its
+    # transform timeout, and the lifecycle manager then aborts all of Nav2 (seen in a run where
+    # slam_toolbox took 90 s to switch on).
+    echo "Waiting for the drone's map (/drone/map: slam_toolbox is active) ..."
+    until timeout 10 ros2 topic echo --once /drone/map --field info.resolution \
+            --qos-durability transient_local --qos-reliability reliable >/dev/null 2>&1; do
+        if [ "$SECONDS" -ge "${ODOM_WAIT_S:-300}" ]; then
+            echo "No map after ${ODOM_WAIT_S:-300} s: Nav2 is not started. Look at the" \
+                 "slam_drone lines (slam_activate says why slam_toolbox is not active)." >&2
+            exit 1
+        fi
+    done
+    echo "The odometry and the map are there: starting Nav2 and the pilot."
 fi
 if [ "$WHAT" = survey ]; then
     # The pilot says its state once per change, "latched" (transient local): ask for that, or a

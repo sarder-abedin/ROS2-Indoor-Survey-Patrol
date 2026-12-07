@@ -4,15 +4,34 @@
 #                    odometry + IMU (robot_localization), map_server + AMCL, the pose to PX4
 #   rover.sh drive   Nav2 and the pilot (launch/rover_drive.launch.py), started only once the
 #                    rover's odometry exists: Nav2's costmaps need its transforms (lesson 6)
-# The map: scenario.yaml rover_map (ROVER_MAP): latest = the newest survey's map.yaml. The start:
-# the rover's dock in that map's frame (scripts/settings.py rover_start). DRY_RUN=1 prints it.
+# The map: with SURVEY=1 this run's survey map ($SURVEY_LOG_DIR/survey/map.yaml): both parts
+# wait until the survey has saved it and closed its recording. With SURVEY=0 scenario.yaml
+# rover_map (ROVER_MAP): latest = the newest survey's map.yaml. The start: the rover's dock in
+# that map's frame (scripts/settings.py rover_start). DRY_RUN=1 prints it.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WHAT="${1:?usage: rover.sh loc|drive}"
 cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
+RUN_SURVEY="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}/survey"
+if [ "${SURVEY:-0}" = 1 ] && [ -z "${DRY_RUN:-}" ]; then
+    echo "Waiting for this run's survey map ($RUN_SURVEY/map.yaml; the drone tab) ..."
+    SECONDS=0
+    limit=$(( (${SURVEY_TIMEOUT_MIN%.*} + 30) * 60 ))
+    until [ -f "$RUN_SURVEY/map.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ]; do
+        if [ "$SECONDS" -ge "$limit" ]; then
+            echo "No finished survey after $limit s: the rover's parts stop here. Look at the" \
+                 "survey_drone lines." >&2
+            exit 1
+        fi
+        sleep 5
+    done
+    echo "The survey is finished: the rover drives on its map."
+fi
 case "$WHAT" in
     loc)
-        if ! map="$(ROVER_MAP="${ROVER_MAP:-latest}" cfg rover_map)"; then
+        if [ "${SURVEY:-0}" = 1 ]; then
+            map="$RUN_SURVEY/map.yaml"
+        elif ! map="$(ROVER_MAP="${ROVER_MAP:-latest}" cfg rover_map)"; then
             echo "The rover has no map to drive on, so its parts stop here. (Run a survey first:" \
                  "./run with survey: true.)" >&2
             exit 1

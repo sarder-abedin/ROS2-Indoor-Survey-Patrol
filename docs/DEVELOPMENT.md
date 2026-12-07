@@ -31,6 +31,9 @@ each time something changes.
 
 ### Current state
 
+- **Step 6 is built (pull request open), waiting for your test.** After the survey, the
+  screening, the rover's dispatch to every suspect (OR-Tools order, close-ups) and the HTML report
+  run by themselves. See [Step 6](#step-6-dispatch-and-report).
 - **Step 5 is done.** Your third real run on 2026-12-07 (run 20261207_105910) passed (PRs #24,
   #25): the rover found its position on the saved map (AMCL), and drove to goals clicked in RViz
   ("Reached the goal!", "Goal succeeded"). Two defects seen in that run are fixed in a follow-up
@@ -152,6 +155,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: step 6 built (pull request open): screening, dispatch and report in `./run`.
+  `./run` refuses to start while old nodes are alive in /drone or /rover (your `ps` showed a
+  second rover Nav2 and ROS2-Gazebo-Simulation's slam_bridge_node sending the drone a second
+  pose). The drone's Nav2 waits for its map. See [Step 6](#step-6-dispatch-and-report).
 - 2026-12-07: step 5 passed in your run 20261207_105910. Follow-up: once PX4 follows the map
   position, the check "PX4 follows it" allows 0.6 m and 30 deg (before: 0.3 m and 10 deg, which
   stay for the first agreement). `./run stop` also stops every node in /drone or /rover.
@@ -288,8 +295,8 @@ Newest first:
 
 ### Next step
 
-1. Merge the step-5 follow-up (the rover keeps driving in turns; `./run stop` stops Nav2).
-2. Then step 6 (dispatch and report), one pull request.
+1. Your real run of step 6 (the commands are in [Step 6: Test](#step-6-dispatch-and-report)).
+   Send `./run logs 80` if it stops.
 
 ## Steps
 
@@ -319,9 +326,9 @@ your test*, *done* (your real run passed).
 | 3 | Survey: exploration, recording, map saved, landing | done |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | done |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | done (your run 2026-12-07) |
-| 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
+| 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | built, pull request open |
 
-Done: 4 of 6. Left: 2.
+Done: 5 of 6. Left: 1.
 
 ## Architecture
 
@@ -943,19 +950,71 @@ report shows the result. `./run` does the whole scenario without help.
 
 **Why.** This is the end of the scenario: a check of each suspect, and a report a person can read.
 
-**How (plan).**
-- Nav2 `ComputePathToPose` gives the path length between each pair of points.
-- The OR-Tools routing solver finds the order.
-- At each asset the rover takes a close-up. The fault table gives the result: confirmed or
-  cleared.
-- The report shows the map, each asset with its picture and position, and each close-up with
-  its result.
-- The scenario tab tells the story, one line per event.
+**How.** The `mission` part of the scenario tab (`scripts/mission.sh`) runs after the survey:
+1. It waits for this run's survey: the map is saved and the recording is closed. (With
+   `SURVEY=0` it uses the survey of the rover's map, `rover_map`, at once.)
+2. Screening: `python -m screening.screen` (step 4) on the survey's pictures gives the asset list
+   (`<run>/survey/assets.yaml`). The fault table marks the suspects. Its whole output goes to
+   `<run>/screening.log`; the tab shows "screening: found N assets, K suspicious: ...".
+3. Meanwhile the rover's parts also wait for this run's map, then start AMCL and Nav2 on it.
+4. Dispatch: the `dispatcher` node (`survey_patrol/dispatcher.py`, in /rover):
+   - For each suspect, places to see it from: free floor of the saved map with 0.45 m of free
+     floor around it, 1.2 to 2.5 m from the asset, nothing between, facing it
+     (`survey_patrol/dispatch.py` `view_poses`). The first one Nav2's planner can reach from the
+     dock (`ComputePathToPose`) is used.
+   - Nav2's path lengths between the dock and all these places, then Google OR-Tools' routing
+     solver gives the shortest round trip (the rover drives at one speed, so it is also the
+     quickest).
+   - The visits, one `NavigateToPose` each (one retry). At each place the rover stands still
+     1.5 s and keeps one camera picture: the close-up (`<run>/dispatch/closeups/<id>.jpg`). The
+     result (confirmed / cleared) comes from the fault table. Then back to the dock.
+   - `<run>/dispatch/dispatch.yaml`: the order, each stop, its result, the paths.
+5. Report: `python -m screening.report` writes `<run>/report.html`: the numbers, each suspect
+   with the drone's picture and the rover's close-up and the result, the map with all assets and
+   the rover's route, every asset with its picture and position, the detector's score. Every
+   picture is inside the one file. `./run report [RUN]` writes it again.
 
-**Which.** OR-Tools 9.15.6755, Nav2.
+The scenario tab tells the story, one line per event ("rover: at motor_1, close-up taken:
+confirmed (suspected: hot spot on the housing)").
 
-**Where.** To be filled in when the step starts.
+Settings: `dispatch: true` in scenario.yaml. `./run DISPATCH=0` is step 5 (goals clicked in
+RViz). `./run SURVEY=0` dispatches at once on the newest saved survey: a quick test without a new
+survey.
 
-**Test.** `./run` does the whole scenario unattended.
+Also in this step (from your run 20261207_110634):
+- `./run` refuses to start while ROS nodes of an earlier run are alive in /drone or /rover.
+  Your `ps` showed nodes of earlier runs (a second rover Nav2) and of ROS2-Gazebo-Simulation:
+  `slam_bridge_node` in /drone and two `ground_navigator_node` in /rover. `slam_bridge_node`
+  publishes `/drone/mavros/vision_pose/pose`, `/drone/slam/px4_agrees` and `/tf`: a second pose
+  for the drone's PX4. This may be the cause of the drone's 1.56 m landing offset. Not proven.
+- The drone's Nav2 starts only once `/drone/map` exists. In that run slam_toolbox took 90 s to
+  switch on; the global costmap gave up waiting for `drone/map`, and the lifecycle manager
+  aborted all of the drone's Nav2.
 
-**Status.** Planned.
+**Which.** OR-Tools 9.15.6755 (`pywrapcp` routing, guided local search, 2 s), Nav2
+`ComputePathToPose` and `NavigateToPose` (nav2_msgs), OpenCV (the close-up and the map picture).
+
+**Where.** `scripts/mission.sh`, `src/survey_patrol/survey_patrol/dispatch.py` (the logic, no
+ROS), `src/survey_patrol/survey_patrol/dispatcher.py` (the node), `screening/report.py`,
+`scripts/session.sh`, `scripts/rover.sh`, `scripts/drone.sh`, `scripts/settings.py`,
+`scenario.yaml` (`dispatch`), `tests/test_dispatch.py`.
+
+**Test.** `./run` does the whole scenario unattended:
+1. `./run stop`
+2. `ps -eo pid,args | grep -E '__ns:=/(drone|rover)'`: only the grep line.
+3. `./run`
+4. The scenario tab: the survey (about 10 minutes), then "screening: found N assets, K
+   suspicious", the visit order, one "rover: at ..., close-up taken: ..." line per suspect, "rover:
+   back on its dock", "report: ...".
+5. Open `~/survey_logs/latest/report.html` in a web browser.
+
+A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=0`.
+
+**Status.** Built (pull request open). Tested here: the viewing places, the OR-Tools order, the
+report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
+or PX4): all of the real run. Open points:
+- The rover's camera is 0.6 m high and looks straight ahead: a gauge high on a wall may be at the
+  top edge of the close-up, or above it.
+- A suspect whose viewing places are all in unknown or narrow space is skipped ("no reachable
+  place"): it is shown as "not checked" in the report.
+- Screening on the CPU can take some minutes; the rover waits.

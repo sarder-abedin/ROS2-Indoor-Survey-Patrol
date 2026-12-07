@@ -10,7 +10,8 @@
 #   rover     everything of the rover: sensor bridge, MAVROS,    (bridge.sh, link.sh,
 #             its position on the saved map (loc_rover), Nav2     rover.sh loc|drive)
 #             and pilot (drive_rover)
-#   scenario  the story of the run, one short line per event    (survey_patrol's readiness node)
+#   scenario  the story of the run, one short line per event    (survey_patrol's readiness node,
+#             and the mission: screening, dispatch, report)       scripts/mission.sh)
 #
 # Each part's whole output goes to ~/survey_logs/<date_time>/<part>.log (~/survey_logs/latest is
 # the last run); a tab shows only its parts' important lines. Every part but sim waits for the
@@ -65,6 +66,14 @@ if [ -z "${DRY_RUN:-}" ]; then
         echo "Run ./run stop, then ./run again." >&2
         exit 1
     fi
+    # ROS nodes of an earlier run (or of another project) in /drone or /rover answer under the
+    # same names as the new ones: a second planner, a second pose sent to PX4.
+    if old="$(pgrep -a -f '__ns:=/(drone|rover)( |$)')"; then
+        echo "ROS nodes of an earlier run are still alive in /drone or /rover. Nothing was started:" >&2
+        echo "$old" | cut -c1-160 >&2
+        echo "Run ./run stop (it stops them), then ./run again." >&2
+        exit 1
+    fi
 fi
 
 LOG_DIR="${SURVEY_LOG_DIR:-$HOME/survey_logs/$(date +%Y%m%d_%H%M%S)}"
@@ -101,6 +110,9 @@ while read -r id; do
     fi
 done < <(python3 "$S/settings.py" ids)
 PARTS+=("scenario|readiness|$WAIT $S/ros.sh ros2 run survey_patrol readiness")
+if [ "$DISPATCH" = 1 ]; then       # step 6: screening, the rover's dispatch, the report
+    PARTS+=("scenario|mission|$WAIT $S/mission.sh")
+fi
 
 # The tabs in order, each running scripts/group.sh with its parts
 TABS=(); CMDS=()
@@ -121,7 +133,8 @@ done
 
 if [ -n "${DRY_RUN:-}" ]; then
     echo "settings: HEADLESS=$HEADLESS GZ_VERBOSE=$GZ_VERBOSE FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" \
-         "SURVEY=$SURVEY SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN ROVER_MAP=$ROVER_MAP"
+         "SURVEY=$SURVEY SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN ROVER_MAP=$ROVER_MAP" \
+         "DISPATCH=$DISPATCH"
     for entry in "${PARTS[@]}"; do
         rest="${entry#*|}"
         echo "tab ${entry%%|*}: part ${rest%%|*}: ${rest#*|}"
@@ -135,7 +148,7 @@ ln -sfn "$LOG_DIR" "$HOME/survey_logs/latest"
 # Everything a part needs from this start: the settings and where the logs go
 ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
       "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" "SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN"
-      "ROVER_MAP=$ROVER_MAP")
+      "ROVER_MAP=$ROVER_MAP" "SURVEY=$SURVEY" "DISPATCH=$DISPATCH")
 "${TMUX_CMD[@]}" -f /dev/null new-session -d -s "$SESSION" -n "${TABS[0]}" -c "$REPO" \
     "$(printf '%q ' "${ENVS[@]}")${CMDS[0]}"
 # a tab whose program stopped stays on screen, so its error can be read
