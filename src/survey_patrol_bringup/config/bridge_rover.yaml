@@ -28,9 +28,11 @@
 # The rover's true pose in Gazebo's world (its PosePublisher, models/r1_rover_survey/model.sdf),
 # for truth_check only (diagnosis: how far AMCL is from the truth; nothing drives on it).
 # Not /world/<world>/dynamic_pose/info: its poses carry entity ids, no names (run 20261207_145040:
-# 1348 messages, no name). Lazy: sent only while truth_check listens.
+# 1348 messages, no name). The topic is /<model>/pose, not /model/<model>/pose as in gz-sim's
+# source: run 20261207_150548, `gz topic -i` showed the PosePublisher on /r1_rover_survey_2/pose
+# and nobody on /model/r1_rover_survey_2/pose. Lazy: sent only while truth_check listens.
 - ros_topic_name: "rover/truth/pose"
-  gz_topic_name: "/model/{model}/pose"
+  gz_topic_name: "/{model}/pose"
   ros_type_name: "geometry_msgs/msg/PoseStamped"
   gz_type_name: "gz.msgs.Pose"
   direction: GZ_TO_ROS

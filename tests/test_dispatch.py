@@ -250,7 +250,7 @@ def test_truth_check_is_started_and_bridged():
     bridge = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                                "bridge_rover.yaml")).read()
     # run 20261207_145040: dynamic_pose/info has no names; the model's own PosePublisher instead
-    assert "/model/{model}/pose" in bridge and "rover/truth/pose" in bridge
+    assert '"/{model}/pose"' in bridge and "rover/truth/pose" in bridge
     assert "dynamic_pose" not in bridge.split("Not /world")[0]
     sdf = open(os.path.join(REPO, "src", "survey_patrol_bringup", "models", "r1_rover_survey",
                             "model.sdf")).read()

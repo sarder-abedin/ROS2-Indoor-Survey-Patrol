@@ -177,6 +177,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: the truth bridge reads `/r1_rover_survey_2/pose`. Run 20261207_150548:
+  truth_check got 0 messages. `gz topic -i` showed the PosePublisher on `/r1_rover_survey_2/pose`
+  and nobody on `/model/r1_rover_survey_2/pose` (the name in gz-sim's source code). One message
+  from the right topic: the rover at world (35.77, 21.98), so map (32.77, 11.98), 139 deg.
 - 2026-12-07: truth_check reads the rover's true pose from Gazebo's PosePublisher system, now in
   the rover's model.sdf (`/model/r1_rover_survey_2/pose`, bridged lazily to `/rover/truth/pose`,
   10 Hz). Runs 20261207_143733 and _145040: `dynamic_pose/info` carried 1348 messages but no
@@ -367,7 +371,8 @@ Newest first:
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
 | AMCL on the drone's 2 m map slice (step 6, run 20261207_142359) | The rover's map position jumped by 4 to 9 m in seconds, five times (slam_to_px4: "PX4's position is 9.02 m and 163 deg from the SLAM pose"); it flipped between (25.4, 10.5) and (30.1, 11.8) while the rover drove 0.5 m. Nav2 then said "Start occupied" (cost 253, once 254) at places the rover could not be; motor_1, panel_2 and the drive home failed. | Not proven. The robot_localization odometry uses only the wheels and the IMU, so the jumps come from AMCL: its particles were in two places at once. Possible causes: the map is a slice at 2 m and the rover's lidar is at 0.26 m (machines and pallets only in the lidar), and the rover pushed against Pump 2 (the wheels turn, the rover does not move). | truth_check measures AMCL's error against Gazebo in the next run; the fix follows from that. |
-| Gazebo's `/world/<w>/dynamic_pose/info` as the rover's true pose (step 6, runs 20261207_143733, _145040) | truth_check compared nothing: "1348 messages arrived; names in them: none" | That topic gives entity ids only, no names; the rover cannot be found in it. | The PosePublisher system in the rover's model.sdf: `/model/<name>/pose` carries the rover's pose alone. To prove on the next run. |
+| Gazebo's `/world/<w>/dynamic_pose/info` as the rover's true pose (step 6, runs 20261207_143733, _145040) | truth_check compared nothing: "1348 messages arrived; names in them: none" | That topic gives entity ids only, no names; the rover cannot be found in it. | The PosePublisher system in the rover's model.sdf: `/<name>/pose` carries the rover's pose alone. To prove on the next run. |
+| Bridge `/model/<name>/pose` for the PosePublisher (step 6, run 20261207_150548) | 0 messages | gz-sim's source code names that topic, but the user's Gazebo 10.5 publishes on `/<name>/pose` (`gz topic -i`). The cause of the difference is not known. | The bridge reads `/<name>/pose`, as seen in the real run. |
 | Turn round (180 deg) to free the rover (step 6, runs 20261207_143733, _145040) | Next to the panels: "Collision Ahead", the turn and the drive away stopped at once (status 6) | Nav2's spin checks the local costmap (the rover's lidar only); the nearest hits were 0.316 m away on the front left, inside the 0.3 m robot radius plus the turn. | Turn to the most open side the lidar sees; skip the collision check only when nothing is within 0.28 m of the centre. To prove on the next run. |
 | Nav2's default tree on "Start occupied" (step 6, run 20261207_114622) | After the close-up of gauge_2 every goal failed in 0.1 s: "GridBasedplugin failed to plan from (23.94, -3.79) ... Start occupied"; 3 assets not checked, not back on the dock | The cell under the rover was an obstacle in the global costmap. Not proven which layer (a lidar mark, or the saved map with AMCL off by some cm). Nav2's WouldAPlannerRecoveryHelp does no recovery for error 205. | The dispatcher clears the costmaps, then turns round and drives 0.5 m away, and tries again. To prove on the next run. |
 | Each Nav2 server in its own process (with 4 MiB buffers) | Run 20261207_113929: the rover's bt_navigator: "wait" action server not available after 60 s; bringup aborted; nav2_watch's activation waited again | Not proven why the drone's bt_navigator found its servers at once and the rover's did not. Each process finds the others over UDP, among about 35 processes. | One component container per robot for the servers and the lifecycle manager (nav2_bringup's use_composition). To prove on the next run. |
@@ -1153,6 +1158,15 @@ A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=
   away at 26 to 36 deg (front left). Fixed in a follow-up: the true pose comes from Gazebo's
   PosePublisher on the rover's model (`/model/r1_rover_survey_2/pose`), and the dispatcher
   turns to the most open side that the lidar sees, then drives up to 0.5 m.
+- 2026-12-07: seventh real run (`./run SURVEY=0`, run 20261207_150548, with PR #36): 1 confirmed,
+  1 cleared, 2 not checked, in 4 min. motor_1 and panel_2: every place gave an empty plan. On the
+  way home Nav2 put the rover at map (19.02, 10.88), 8 s later at (21.37, 6.76), 4.7 m apart,
+  each time in an obstacle (cost 253). The lidar's nearest hit was 3.76 m: the rover stood on
+  open floor. After the run Gazebo had the rover at map (32.77, 11.98); Nav2's last start was
+  (21.26, 7.01): about 12.6 m apart, if the rover did not move after it. So the map position
+  (AMCL) is wrong, not the costmap. The turn to the open side (-110 deg) did not finish in 20 s
+  ("Exceeded time allowance"); a turn of 90 deg earlier took 8 s. Not known why yet.
+  truth_check got nothing: the bridge read the wrong Gazebo topic (fixed in a follow-up).
 - Built (PR #27). Tested here: the viewing places, the OR-Tools order, the
 report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
 or PX4): all of the real run. Open points:

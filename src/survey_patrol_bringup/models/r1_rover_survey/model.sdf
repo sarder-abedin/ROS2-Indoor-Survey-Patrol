@@ -4,7 +4,7 @@
   JointStatePublisher, unchanged) plus a level 2D lidar and a forward camera on a short mast.
   Copied from ROS2-Gazebo-Simulation's r1_rover_camera_lidar, without its OdometryPublisher.
   The simulator's true pose is used only for diagnosis (survey_patrol truth_check): Gazebo's
-  PosePublisher sends the model's pose in the world on /model/r1_rover_survey_<instance>/pose,
+  PosePublisher sends the model's pose in the world on /r1_rover_survey_<instance>/pose,
   10 times a second. Nothing drives on it.
 
   The camera sits 0.6 m above the ground and looks forward with a wide field of view (90 degrees
