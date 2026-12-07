@@ -131,7 +131,9 @@ Newest first:
   installed PyTorch is `2.15.0+cpu`, and doctor called that "ok". Now setup and doctor warn when
   ROCm lists a GPU but PyTorch is the CPU build, and name the fix (`TORCH_BACKEND=rocm7.2 ...`).
   Setup keeps the asked build in `.venv/torch-backend`, not the CPU failsafe, so the next setup
-  tries the GPU build again.
+  tries the GPU build again. Your GPU: Radeon RX 9060 XT (Navi 44, gfx1200). Setup and doctor find an AMD GPU
+  also without ROCm installed (from the kernel: `/sys/class/kfd`), because uv's `auto` finds it
+  only through ROCm's `rocm_agent_enumerator`; PyTorch's ROCm build needs only the kernel driver.
 - 2026-12-07: step-4 fix 2: `./run dataset` stopped at picture 311 of 1000. gazebo.log:
   "RecvSrvRequest() error sending response: Host unreachable": Gazebo got the move and made it,
   but the asking `gz service` had stopped waiting, so the tool saw no reply. Now a lost reply

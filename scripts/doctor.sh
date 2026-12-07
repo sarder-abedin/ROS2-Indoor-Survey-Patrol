@@ -16,6 +16,14 @@ bad() {  # bad <what> <fix command>
     printf '  PROBLEM  %s\n           fix: %s\n' "$1" "$2"
     problems=$((problems + 1))
 }
+# The AMD GPU's name for ROCm (gfx1200 ...), or nothing. From rocm_agent_enumerator if ROCm is
+# installed, else from the kernel (amdgpu's KFD topology): PyTorch's ROCm build brings its own ROCm
+# libraries and needs only the kernel driver, so ROCm itself may be missing.
+amd_gpu() {
+    { rocm_agent_enumerator 2>/dev/null | grep -v '^gfx000$' ||
+      awk '$1 == "gfx_target_version" && $2 > 0 { printf "gfx%d%d%x\n", int($2 / 10000), int($2 / 100) % 100, $2 % 100 }' \
+          /sys/class/kfd/kfd/topology/nodes/*/properties 2>/dev/null; } | head -1 || true
+}
 warn() {  # warn <what> <what to do>: worth fixing, but nothing fails without it
     printf '  WARN     %s\n           do: %s\n' "$1" "$2"
 }
@@ -137,7 +145,7 @@ if [ -x "$REPO/.venv/bin/python" ]; then
     gpu="$(cd "$REPO" && "$py" -c "from screening.common import pick_device; print(pick_device()[1])" 2>/dev/null)"
     case "$torch_build" in
         none) ;;   # reported above
-        *+cpu) amd="$(rocm_agent_enumerator 2>/dev/null | grep -v '^gfx000$' | head -1 || true)"
+        *+cpu) amd="$(amd_gpu)"
                if [ -n "$amd" ]; then
                    warn "PyTorch $torch_build is the CPU build, but ROCm lists an AMD GPU ($amd)" \
                         "TORCH_BACKEND=rocm7.2 SETUP_STEPS=5 ./run setup (or rocm7.1, rocm7.0: the one nearest your ROCm, $(cat /opt/rocm/.info/version 2>/dev/null || echo unknown))"

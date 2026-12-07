@@ -232,6 +232,7 @@ def test_cpu_build_with_an_amd_gpu_is_reported():
     assert 'echo "$asked" > .venv/torch-backend' in setup
     for text in (setup, doctor):
         assert "rocm_agent_enumerator" in text and "TORCH_BACKEND=rocm7.2" in text
+        assert "/sys/class/kfd/kfd/topology" in text   # the GPU without ROCm installed
 
 
 def test_weights_lock_has_the_base_weights():

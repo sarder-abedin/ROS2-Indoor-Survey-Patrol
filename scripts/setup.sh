@@ -37,6 +37,14 @@ declare -A UV_SHA256=(
     [aarch64]=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
 )
 UV="$REPO/.tools/uv/uv"
+# The AMD GPU's name for ROCm (gfx1200 ...), or nothing. From rocm_agent_enumerator if ROCm is
+# installed, else from the kernel (amdgpu's KFD topology): PyTorch's ROCm build brings its own ROCm
+# libraries and needs only the kernel driver, so ROCm itself may be missing.
+amd_gpu() {
+    { rocm_agent_enumerator 2>/dev/null | grep -v '^gfx000$' ||
+      awk '$1 == "gfx_target_version" && $2 > 0 { printf "gfx%d%d%x\n", int($2 / 10000), int($2 / 100) % 100, $2 % 100 }' \
+          /sys/class/kfd/kfd/topology/nodes/*/properties 2>/dev/null; } | head -1 || true
+}
 # PyTorch's build: as asked, else as chosen before (.venv/torch-backend), else auto
 TORCH_BACKEND="${TORCH_BACKEND:-$(cat "$REPO/.venv/torch-backend" 2>/dev/null || echo auto)}"
 
@@ -229,7 +237,7 @@ if step 5 "the project's Python venv (.venv)"; then
         # keep what was asked, not the failsafe: the next setup tries the GPU build again
         echo "$asked" > .venv/torch-backend
         .venv/bin/python -c "import torch; print('  PyTorch', torch.__version__, '- GPU usable:', torch.cuda.is_available())" || true
-        amd="$(rocm_agent_enumerator 2>/dev/null | grep -v '^gfx000$' | head -1 || true)"
+        amd="$(amd_gpu)"
         if [ -n "$amd" ] && .venv/bin/python -c 'import torch, sys; sys.exit(not torch.__version__.endswith("+cpu"))' 2>/dev/null; then
             echo "  WARNING: ROCm lists an AMD GPU ($amd), but the PyTorch build is CPU only." >&2
             echo "           uv's 'auto' did not pick ROCm, or no ROCm build installed (see above)." >&2
