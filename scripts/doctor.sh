@@ -203,6 +203,17 @@ if [ "${FASTDDS_DEFAULT_PROFILES_FILE:-}" = "$REPO/config/fastdds_localhost.xml"
 else
     bad "scripts/env.sh did not set the discovery profile" "read scripts/env.sh (it is the project's, not yours)"
 fi
+# The profile asks for 4 MiB UDP buffers; Linux gives no more than these limits.
+for _limit in rmem_max wmem_max; do
+    _value=$(cat "/proc/sys/net/core/$_limit" 2>/dev/null || echo 0)
+    if [ "$_value" -ge 4194304 ]; then
+        ok "UDP buffer limit net.core.$_limit: $_value"
+    else
+        bad "UDP buffer limit net.core.$_limit is $_value, under 4 MiB: ROS 2 loses packets" \
+            "sudo sysctl -w net.core.$_limit=4194304 (and add it to /etc/sysctl.d/ to keep it)"
+    fi
+done
+unset _limit _value
 
 echo ""
 if [ "$problems" -eq 0 ]; then
