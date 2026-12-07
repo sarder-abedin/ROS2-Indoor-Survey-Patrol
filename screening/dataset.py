@@ -37,6 +37,7 @@ MARGIN_M = 0.3          # the camera keeps this far from every solid
 HEIGHTS_M = (0.8, 3.5)  # camera heights: the drone flies at 1 .. 4 m
 VAL_SHARE = 0.15
 MIN_BOX_PX = 8          # smaller boxes (a sliver at an edge, an asset far behind) are not labels
+MAX_RESTARTS = 5         # ./run dataset starts a stalled Gazebo again at most this often
 
 
 def solids(lay):
@@ -109,7 +110,9 @@ class Gazebo:
         self.raw = os.path.join(workdir, "gz_raw")
         self.env = dict(os.environ, GZ_PARTITION="survey_dataset",
                         GZ_SIM_RESOURCE_PATH=os.path.join(common.BRINGUP, "models"))
-        self.log = open(os.path.join(workdir, "gazebo.log"), "w")
+        # a restart starts the camera's picture numbers again at 0: no old pictures may stay
+        shutil.rmtree(self.raw, ignore_errors=True)
+        self.log = open(os.path.join(workdir, "gazebo.log"), "a")
         # -s: no window; -r: run at once. Like PX4 starts it (no --headless-rendering).
         self.proc = subprocess.Popen(["gz", "sim", "-s", "-r", "-v", "2", world_file],
                                      cwd=workdir, env=self.env, stdout=self.log,
@@ -182,22 +185,26 @@ class Gazebo:
 
 
 def capture(gz, request, timeout=15):
-    """Move the camera, then return the number of a picture surely taken at the new place.
+    """Move the camera, then return (number of a picture taken after the move, move confirmed).
 
     set_pose only queues the move: the picture being made may still be at the old place. So
-    wait for three new pictures and take the middle one (the third proves it is written)."""
+    wait for three new pictures and take the middle one (the third proves it is written).
+    The reply of set_pose can be lost although Gazebo made the move (found in a real run:
+    "RecvSrvRequest() error sending response: Host unreachable" in gazebo.log, the asking
+    `gz service` had stopped waiting). So a lost reply does not stop the capture: the picture
+    and its boxes come from the same frame, so the labels are right in all cases; at worst the
+    picture repeats the last place. The number is None only when no new picture comes."""
     before = max(gz.frames() or [-1])
-    if not gz.set_pose(request):
-        return None
+    moved = gz.set_pose(request)
     end = time.time() + timeout
     while time.time() < end:
         new = [n for n in gz.frames() if n > before]
         if len(new) >= 3:
-            return new[1]
+            return new[1], moved
         if not gz.alive():
-            return None
+            return None, moved
         time.sleep(0.05)
-    return None
+    return None, moved
 
 
 def preview(cv2, image, lines, names, path):
@@ -242,17 +249,27 @@ def main(argv=None):
     print("dataset: starting Gazebo with the dataset world (log: work/gazebo.log) ...")
     gz = Gazebo(world_file, mw.DATASET_WORLD, os.path.join(args.out, "work"), mw.DATASET_TOPIC)
     w, h = mw.DATASET_IMAGE
-    counts, empty, start = [0] * len(classes), 0, time.time()
+    counts, empty, unconfirmed, restarts, start = [0] * len(classes), 0, 0, 0, time.time()
     try:
         gz.wait_ready()
         print("dataset: Gazebo is up, taking pictures")
         for i, pose in enumerate(poses):
-            n = capture(gz, pose_request(mw.DATASET_CAMERA, pose))
+            n, moved = capture(gz, pose_request(mw.DATASET_CAMERA, pose))
+            while n is None and restarts < MAX_RESTARTS:
+                # no new picture: Gazebo stopped or its camera stalled. Start it again and
+                # take this picture again (the pictures before it are already saved).
+                restarts += 1
+                print(f"dataset: picture {i}: no new picture from Gazebo; starting it again "
+                      f"({restarts} of at most {MAX_RESTARTS})", file=sys.stderr)
+                gz.stop()
+                gz = Gazebo(world_file, mw.DATASET_WORLD, os.path.join(args.out, "work"),
+                            mw.DATASET_TOPIC)
+                gz.wait_ready()
+                n, moved = capture(gz, pose_request(mw.DATASET_CAMERA, pose))
             if n is None:
-                n = capture(gz, pose_request(mw.DATASET_CAMERA, pose))   # once more
-            if n is None:
-                raise RuntimeError(f"picture {i}: Gazebo did not move the camera or save a "
-                                   "picture (see work/gazebo.log)")
+                raise RuntimeError(f"picture {i}: Gazebo saved no new picture, also after "
+                                   f"{restarts} restarts (see work/gazebo.log)")
+            unconfirmed += not moved
             png, csv = gz.picture(n)
             image = cv2.imread(png)
             with open(csv) as handle:
@@ -280,6 +297,9 @@ def main(argv=None):
     shutil.rmtree(os.path.join(args.out, "work", "gz_raw"), ignore_errors=True)
     print("dataset: boxes per class: "
           + ", ".join(f"{c} {n}" for c, n in zip(classes, counts)))
+    if unconfirmed or restarts:
+        print(f"dataset: {unconfirmed} camera moves without a reply from Gazebo (their pictures "
+              f"are used: the boxes match them), {restarts} Gazebo restarts")
     print(f"dataset: {empty} pictures show no asset (they teach what is NOT an asset)")
     print(f"dataset: done. Look at {os.path.join(args.out, 'preview')}: each asset must have a "
           "green box with its class. Next: ./run train")

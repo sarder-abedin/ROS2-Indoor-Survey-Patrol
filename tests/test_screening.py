@@ -147,6 +147,38 @@ def test_dataset_tool_subscribes_so_gazebo_renders(monkeypatch, tmp_path):
     assert world.find("world/model/link/sensor/topic").text == make_warehouse.DATASET_TOPIC
 
 
+class FakeGazebo:
+    """Gazebo for capture(): every check of the folder shows one more picture."""
+
+    def __init__(self, reply, renders=True):
+        self.reply, self.renders, self.n = reply, renders, 4
+
+    def set_pose(self, request):
+        return self.reply
+
+    def frames(self):
+        if self.renders:
+            self.n += 1
+        return list(range(self.n))
+
+    def alive(self):
+        return True
+
+
+def test_capture_uses_the_picture_when_the_reply_is_lost():
+    """Real run: Gazebo made the move, but its reply was lost ("Host unreachable" in
+    gazebo.log). The picture and its boxes are from one frame, so it is used."""
+    assert dataset.capture(FakeGazebo(reply=False), "req") == (6, False)
+    assert dataset.capture(FakeGazebo(reply=True), "req") == (6, True)
+
+
+def test_capture_gives_none_when_the_camera_stalls():
+    """No new picture: main() starts Gazebo again (at most MAX_RESTARTS times)."""
+    n, moved = dataset.capture(FakeGazebo(reply=True, renders=False), "req", timeout=0.2)
+    assert n is None and moved
+    assert dataset.MAX_RESTARTS >= 1
+
+
 def test_dataset_world_labels_every_asset():
     world = ET.parse(make_warehouse.OUTPUTS["dataset_sdf"]).getroot().find("world")
     assert world.get("name") == make_warehouse.DATASET_WORLD
