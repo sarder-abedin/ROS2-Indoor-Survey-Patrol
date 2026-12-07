@@ -1,147 +1,350 @@
-# RViz view of ./run view. Step 2: the drone's map (/drone/map, slam_toolbox), its level lidar
-# slice, its 3D lidar, Nav2's path and the drone's frames, with the map as the fixed frame.
-# Step 3: explore_lite's frontiers (the edges still to explore) and where the last survey
-# picture was taken.
-# "2D Goal Pose" (the toolbar) sends a goal to the drone's Nav2 (/drone/goal_pose).
-# Later steps add the rover and the detections. RViz's File > Save Config As keeps your changes.
 Panels:
   - Class: rviz_common/Displays
+    Help Height: 70
     Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+      Splitter Ratio: 0.5
+    Tree Height: 420
   - Class: rviz_common/Views
+    Expanded:
+      - /Current View1
     Name: Views
+    Splitter Ratio: 0.5
 Visualization Manager:
   Class: ""
   Displays:
-    - Class: rviz_default_plugins/Grid
-      Name: Grid
-      Enabled: true
+    - Alpha: 0.5
       Cell Size: 1
-      Plane Cell Count: 40
-    - Class: rviz_default_plugins/Map
-      Name: drone map
+      Class: rviz_default_plugins/Grid
+      Color: 160; 160; 164
       Enabled: true
-      Topic:
-        Value: /drone/map
-        Depth: 1
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Durability Policy: Transient Local
-      Color Scheme: map
-      Alpha: 0.8
-    - Class: rviz_default_plugins/LaserScan
-      Name: drone lidar slice (what the map is made of)
-      Enabled: true
-      Topic:
-        Value: /drone/scan
-        Depth: 5
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-      Size (m): 0.08
-      Color Transformer: FlatColor
-      Color: 255; 80; 80
-    - Class: rviz_default_plugins/Path
-      Name: drone path (Nav2)
-      Enabled: true
-      Topic:
-        Value: /drone/plan
-        Depth: 1
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Durability Policy: Volatile
-      Color: 80; 200; 255
-    - Class: rviz_default_plugins/MarkerArray
-      Name: drone frontiers (explore_lite, step 3)
-      Enabled: true
-      Topic:
-        Value: /drone/explore/frontiers
-        Depth: 5
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Durability Policy: Volatile
-    - Class: rviz_default_plugins/Pose
-      Name: drone survey pictures (camera pose, step 3)
-      Enabled: true
-      Topic:
-        Value: /drone/survey/camera_pose
-        Depth: 5
-        History Policy: Keep Last
-        Reliability Policy: Reliable
-        Durability Policy: Volatile
-      Shape: Arrow
-      Color: 255; 200; 0
-      Shaft Length: 0.4
-      Head Length: 0.15
-    - Class: rviz_default_plugins/TF
-      Name: frames
-      Enabled: true
-      Show Names: false
-      Marker Scale: 2
-      Frames:
-        All Enabled: false
-        drone/base_link:
-          Value: true
-        drone/map:
-          Value: true
-    - Class: rviz_default_plugins/PointCloud2
-      Name: drone 3D lidar
-      Enabled: false
-      Topic:
-        Value: /drone/slam/points
-        Depth: 5
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-      Style: Points
-      Size (Pixels): 2
-      Color Transformer: AxisColor
-      Axis: Z
-      Decay Time: 0
-    - Class: rviz_default_plugins/Image
-      Name: drone camera
-      Enabled: true
-      Topic:
-        Value: /drone/camera/image_raw
-        Depth: 2
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-    - Class: rviz_default_plugins/Image
-      Name: drone depth
-      Enabled: true
-      Normalize Range: true
-      Topic:
-        Value: /drone/camera/depth
-        Depth: 2
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-    - Class: rviz_default_plugins/LaserScan
-      Name: rover 2D lidar (shown in the rover's own frame)
-      Enabled: false
-      Topic:
-        Value: /rover/scan
-        Depth: 5
-        History Policy: Keep Last
-        Reliability Policy: Best Effort
-        Durability Policy: Volatile
-  Global Options:
-    Fixed Frame: drone/map
-    Background Color: 48; 48; 48
-    Frame Rate: 30
-  Tools:
-    - Class: rviz_default_plugins/Interact
-    - Class: rviz_default_plugins/MoveCamera
-    - Class: rviz_default_plugins/SetGoal
-      Topic:
-        Value: /drone/goal_pose
-  Views:
-    Current:
-      Class: rviz_default_plugins/Orbit
-      Distance: 30
-      Pitch: 0.8
-      Yaw: 3.9
-      Focal Point:
+      Line Style:
+        Line Width: 0.029999999329447746
+        Value: Lines
+      Name: Grid
+      Normal Cell Count: 0
+      Offset:
         X: 0
         Y: 0
         Z: 0
+      Plane: XY
+      Plane Cell Count: 40
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Alpha: 0.800000011920929
+      Binary representation: false
+      Binary threshold: 100
+      Class: rviz_default_plugins/Map
+      Color Scheme: map
+      Draw Behind: false
+      Enabled: true
+      Name: drone map
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/map
+      Update Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/map_updates
+      Use Timestamp: false
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
+      Color: 255; 80; 80
+      Color Transformer: FlatColor
+      Decay Time: 0
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: drone lidar slice (what the map is made of)
+      Position Transformer: XYZ
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.07999999821186066
+      Style: Flat Squares
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /drone/scan
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz_default_plugins/Path
+      Color: 80; 200; 255
+      Enabled: true
+      Head Diameter: 0.30000001192092896
+      Head Length: 0.20000000298023224
+      Length: 0.30000001192092896
+      Line Style: Lines
+      Line Width: 0.029999999329447746
+      Name: drone path (Nav2)
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Pose Color: 255; 85; 255
+      Pose Style: None
+      Radius: 0.029999999329447746
+      Shaft Diameter: 0.10000000149011612
+      Shaft Length: 0.10000000149011612
+      Topic:
+        Depth: 1
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/plan
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: drone frontiers (explore_lite, step 3)
+      Namespaces:
+        Value: true
+        frontiers: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/explore/frontiers
+      Value: true
+    - Alpha: 1
+      Axes Length: 1
+      Axes Radius: 0.10000000149011612
+      Class: rviz_default_plugins/Pose
+      Color: 255; 200; 0
+      Enabled: true
+      Head Length: 0.15000000596046448
+      Head Radius: 0.10000000149011612
+      Name: drone survey pictures (camera pose, step 3)
+      Shaft Length: 0.4000000059604645
+      Shaft Radius: 0.05000000074505806
+      Shape: Arrow
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/survey/camera_pose
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Filter (blacklist): ""
+      Filter (whitelist): ""
+      Frame Timeout: 15
+      Frames:
+        All Enabled: false
+        base_link:
+          Value: true
+        base_link_frd:
+          Value: true
+        drone/base_link:
+          Value: true
+        drone/lidar3d_link:
+          Value: true
+        drone/map:
+          Value: true
+        drone/odom:
+          Value: true
+        map:
+          Value: true
+        map_ned:
+          Value: true
+        odom:
+          Value: true
+        odom_ned:
+          Value: true
+      Marker Scale: 2
+      Name: frames
+      Show Arrows: true
+      Show Axes: true
+      Show Names: false
+      Tree:
+        drone/map:
+          drone/odom:
+            drone/base_link:
+              drone/lidar3d_link:
+                {}
+      Update Interval: 0
+      Value: true
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/PointCloud2
+      Color: 255; 255; 255
+      Color Transformer: AxisColor
+      Decay Time: 0
+      Enabled: false
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: drone 3D lidar
+      Position Transformer: ""
+      Selectable: true
+      Size (Pixels): 2
+      Size (m): 0.009999999776482582
+      Style: Points
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /drone/slam/points
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: false
+    - Class: rviz_default_plugins/Image
+      Enabled: false
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Name: drone camera
+      Normalize Range: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Transport Override: ""
+        Value: /drone/camera/image_raw
+      Value: false
+    - Class: rviz_default_plugins/Image
+      Enabled: false
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Name: drone depth
+      Normalize Range: true
+      Topic:
+        Depth: 2
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Transport Override: ""
+        Value: /drone/camera/depth
+      Value: false
+    - Alpha: 1
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      Channel Name: intensity
+      Class: rviz_default_plugins/LaserScan
+      Color: 255; 255; 255
+      Color Transformer: ""
+      Decay Time: 0
+      Enabled: false
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: rover 2D lidar (shown in the rover's own frame)
+      Position Transformer: ""
+      Selectable: true
+      Size (Pixels): 3
+      Size (m): 0.009999999776482582
+      Style: Flat Squares
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Value: /rover/scan
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: false
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: drone/map
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+      Hide Inactive Objects: true
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /drone/goal_pose
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 28.8546199798584
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Focal Point:
+        X: 5.90077543258667
+        Y: 4.274199485778809
+        Z: 0.7895587682723999
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.6500003337860107
+      Target Frame: <Fixed Frame>
+      Value: Orbit (rviz_default_plugins)
+      Yaw: 3.0668323040008545
+    Saved: ~
+Window Geometry:
+  Displays:
+    collapsed: false
+  Height: 1011
+  Hide Left Dock: false
+  Hide Right Dock: false
+  QMainWindow State: 000000ff00000000fd0000000100000000000001c200000397fc0200000004fb0000001800640072006f006e0065002000630061006d006500720061000000003e000000210000001600fffffffb0000001600640072006f006e00650020006400650070007400680000000065000000200000001600fffffffb000000100044006900730070006c006100790073010000003e00000228000000ca00fffffffb0000000a00560069006500770073010000026c00000169000000a600ffffff000005750000039700000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  Views:
+    collapsed: false
+  Width: 1853
+  X: 67
+  Y: 32
+  drone camera:
+    collapsed: false
+  drone depth:
+    collapsed: false
