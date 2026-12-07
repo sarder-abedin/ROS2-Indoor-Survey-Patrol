@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-06 (step 4 built, pull request open; waiting for your real run).
+Last updated: 2026-12-07 (step 4 merged; first real run: fix for `./run dataset` open).
 
 **Progress: 3 of 6 steps done. 3 steps left (4, 5, 6).** The count changes only when your
 real run of a step passes.
@@ -37,14 +37,17 @@ each time something changes.
   - explore_lite found no unmapped edge left; the map was saved (`survey/map.yaml`).
   - Nav2 flew it back to the dock; it landed there and PX4 disarmed.
   - 211 pictures recorded; the recording closed.
-- **Step 4 is built** (pull request open), waiting for your real run. Your decisions: ultralytics
+- **Step 4 is merged (PR #16); your first run found one fault.** `./run doctor` was all green.
+  `./run dataset` started Gazebo, but Gazebo saved no picture: it renders a camera only while a
+  program subscribes to it. Fix (pull request open): the tool subscribes to the camera's topic.
+- Step 4 as built: Your decisions: ultralytics
   (AGPL-3.0 is fine, the project is open source), and uv installs the venv's packages.
   - `./run dataset`, `./run train`, `./run screen`: see [Step 4](#step-4-screening).
   - Tested here: training on a small made-up dataset (2 epochs, about 3 s per batch of 16
     pictures on 4 CPU cores), detection to map points, merging, the asset list and the score
     on made-up pictures. Not tested here: Gazebo's dataset world, and a real survey recording
     (no Gazebo, ROS or PyTorch CPU index here). See DEPENDENCIES.md, "Not verified yet".
-- `./run ci static tests`: lint and 100 unit tests pass.
+- `./run ci static tests`: lint and 101 unit tests pass.
 - **Step 2 is done.** Your real run on 2026-12-06 passed:
   - PX4 flew on the SLAM position ("PX4 uses the SLAM position"), about 29 poses a second.
   - The drone armed in OFFBOARD and took off by itself to 2.0 m.
@@ -118,6 +121,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-07: step-4 fix 1: `./run dataset` saved no picture in your first run (Gazebo ran, no
+  `gz_raw/images`). gz-sim's Sensors system renders a camera only while something subscribes to
+  it, and saving pictures does not count. The tool now subscribes to the camera's topic
+  (`gz topic -e -t /dataset/boxes`) while it runs.
 - 2026-12-06: added [Architecture](#architecture): a diagram of every part, where it runs and
   what flows between them (`docs/architecture.svg`), and a table of every algorithm.
 - 2026-12-06: step 4 started and built (pull request open). Your decisions: ultralytics, and uv.
@@ -188,6 +195,7 @@ Newest first:
 | Make `./run` also run setup | Ruled out (your decision) | Setup asks for sudo and takes long; `./run` already builds. | `./run setup && ./run` on a fresh clone. |
 | Share packages between venvs with uv | Not now (your decision) | The venvs are small now. | Step 4: uv installs `.venv`'s packages (your decision). `.venv-px4` stays with pip. |
 | uv with a constraints file for numpy (as pip had) | Would install a second numpy | uv does not count the system's packages (`--system-site-packages`) as installed: a constraint pins the version, but uv still installs it. | `requirements-exclude.txt` with `uv pip install --excludes`; setup checks no numpy or OpenCV is in the venv. |
+| A Gazebo camera that only saves pictures (`<save>`), with no subscriber | Gazebo ran, saved nothing; `./run dataset` waited | gz-sim's Sensors system skips a rendering sensor without connections (`HasConnections`), and the bounding-box camera counts only its publishers. Gazebo's own example works because its window subscribes. | The dataset tool subscribes to the camera's topic while it runs. |
 | Train with ultralytics' defaults | Downloads files during training | `check_det_dataset` downloads Arial.ttf; plots need it; AMP's check on a GPU downloads yolo26n.pt. | The font comes with the weights (setup step 6); `plots=False`, `amp=False`; `YOLO_OFFLINE=1`. |
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
@@ -224,7 +232,7 @@ your test*, *done* (your real run passed).
 | 1 | Skeleton: setup, doctor, warehouse, both robots, sensors, MAVROS links, local CI | done |
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | done |
-| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | in review |
+| 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | merged, waiting for your test |
 | 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | planned |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
@@ -710,8 +718,10 @@ and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS no
    ~/survey_logs/<run>`). It prints the asset list and the score.
 5. Passed when precision and recall are both at least 0.8 ("PASS" at the end).
 
-**Status.** In review (pull request open).
+**Status.** Merged (PR #16), waiting for your test.
 - 2026-12-06: built. Waiting for your real run.
+- 2026-12-07: first real run: setup and doctor green; `./run dataset` saved no picture. Fix 1
+  (pull request open): the tool subscribes to the camera so Gazebo renders it.
 - 2026-12-06: your AMD GPU (ROCm): setup's PyTorch build is `auto` (uv finds the GPU through
   ROCm), with the CPU build as failsafe. `./run train` and `./run screen` test the GPU and use
   it, else the CPU; training that fails on the GPU starts again on the CPU. Doctor says which.

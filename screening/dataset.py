@@ -104,7 +104,7 @@ def pose_request(name, pose):
 class Gazebo:
     """The Gazebo server with the dataset world, in its own transport partition."""
 
-    def __init__(self, world_file, world, workdir):
+    def __init__(self, world_file, world, workdir, topic):
         self.world = world
         self.raw = os.path.join(workdir, "gz_raw")
         self.env = dict(os.environ, GZ_PARTITION="survey_dataset",
@@ -114,6 +114,13 @@ class Gazebo:
         self.proc = subprocess.Popen(["gz", "sim", "-s", "-r", "-v", "2", world_file],
                                      cwd=workdir, env=self.env, stdout=self.log,
                                      stderr=subprocess.STDOUT, start_new_session=True)
+        # Gazebo renders the camera only while something subscribes to it (gz-sim's Sensors
+        # system skips a camera without connections; saving pictures does not count). Found in
+        # the first real run: Gazebo ran, but saved no picture. So listen to the boxes topic
+        # (small messages) and throw them away.
+        self.listener = subprocess.Popen(["gz", "topic", "-e", "-t", topic], env=self.env,
+                                         stdout=subprocess.DEVNULL, stderr=self.log,
+                                         start_new_session=True)
 
     def alive(self):
         return self.proc.poll() is None
@@ -131,7 +138,9 @@ class Gazebo:
             if self.service() in listed.split() and self.frames():
                 return
             time.sleep(1.0)
-        raise RuntimeError(f"no {self.service()} service or no picture after {timeout} s "
+        if self.service() not in listed.split():
+            raise RuntimeError(f"no {self.service()} service after {timeout} s (see gazebo.log)")
+        raise RuntimeError(f"Gazebo saved no picture in {timeout} s: the camera does not render "
                            "(see gazebo.log)")
 
     def set_pose(self, request):
@@ -161,6 +170,8 @@ class Gazebo:
                         os.remove(path)
 
     def stop(self):
+        if self.listener.poll() is None:
+            os.killpg(self.listener.pid, signal.SIGKILL)
         if self.alive():
             os.killpg(self.proc.pid, signal.SIGINT)
             try:
@@ -229,7 +240,7 @@ def main(argv=None):
     print(f"dataset: {args.count} pictures (seed {seed}), {n_val} for validation, "
           f"into {args.out}")
     print("dataset: starting Gazebo with the dataset world (log: work/gazebo.log) ...")
-    gz = Gazebo(world_file, mw.DATASET_WORLD, os.path.join(args.out, "work"))
+    gz = Gazebo(world_file, mw.DATASET_WORLD, os.path.join(args.out, "work"), mw.DATASET_TOPIC)
     w, h = mw.DATASET_IMAGE
     counts, empty, start = [0] * len(classes), 0, time.time()
     try:

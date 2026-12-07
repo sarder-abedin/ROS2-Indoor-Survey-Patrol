@@ -127,6 +127,26 @@ def test_pose_request_is_gazebo_text():
     assert "w: 1.000000" in text
 
 
+def test_dataset_tool_subscribes_so_gazebo_renders(monkeypatch, tmp_path):
+    """Gazebo renders a camera only while something subscribes to it: saving pictures does not
+    count (gz-sim Sensors.cc, HasConnections). Without a subscriber the first real run saved
+    no picture. The tool must listen to the camera's topic, the one in the dataset world."""
+    started = []
+
+    class Proc:
+        pid = 1
+
+        def __init__(self, cmd, **kw):
+            started.append(cmd)
+
+    monkeypatch.setattr(dataset.subprocess, "Popen", Proc)
+    dataset.Gazebo("world.sdf", "w", str(tmp_path), make_warehouse.DATASET_TOPIC)
+    assert started[0][:3] == ["gz", "sim", "-s"]
+    assert started[1] == ["gz", "topic", "-e", "-t", make_warehouse.DATASET_TOPIC]
+    world = ET.parse(make_warehouse.OUTPUTS["dataset_sdf"]).getroot()
+    assert world.find("world/model/link/sensor/topic").text == make_warehouse.DATASET_TOPIC
+
+
 def test_dataset_world_labels_every_asset():
     world = ET.parse(make_warehouse.OUTPUTS["dataset_sdf"]).getroot().find("world")
     assert world.get("name") == make_warehouse.DATASET_WORLD
