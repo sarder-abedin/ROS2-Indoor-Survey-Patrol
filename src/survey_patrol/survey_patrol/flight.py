@@ -50,10 +50,15 @@ def body_to_local(vx, vy, yaw):
 
 class Agreement:
     """PX4's own position (x, y, yaw) stays within distance_m / yaw_rad of the SLAM pose for
-    hold_s in a row: then PX4 uses the SLAM pose."""
+    hold_s in a row: then PX4 uses the SLAM pose. After that, the looser keep_distance_m /
+    keep_yaw_rad apply: while the vehicle turns, PX4's heading lags the one we send it by some
+    degrees (the rover: 12 deg, run 20261207_105910), and that is not "PX4 lost the pose"."""
 
-    def __init__(self, distance_m=0.3, yaw_rad=math.radians(10.0), hold_s=2.0):
+    def __init__(self, distance_m=0.3, yaw_rad=math.radians(10.0), hold_s=2.0,
+                 keep_distance_m=0.6, keep_yaw_rad=math.radians(30.0)):
         self.distance_m, self.yaw_rad, self.hold_s = distance_m, yaw_rad, hold_s
+        self.keep_distance_m = max(keep_distance_m, distance_m)
+        self.keep_yaw_rad = max(keep_yaw_rad, yaw_rad)
         self.since = None              # since when they have been close, or None
         self.last_distance_m = math.nan
         self.last_yaw_rad = math.nan
@@ -62,7 +67,11 @@ class Agreement:
         """px4 and slam are (x, y, yaw) at time t (s)."""
         self.last_distance_m = math.hypot(px4[0] - slam[0], px4[1] - slam[1])
         self.last_yaw_rad = abs(angle_diff(px4[2], slam[2]))
-        close = self.last_distance_m <= self.distance_m and self.last_yaw_rad <= self.yaw_rad
+        if self.agrees(t):
+            dist, yaw = self.keep_distance_m, self.keep_yaw_rad
+        else:
+            dist, yaw = self.distance_m, self.yaw_rad
+        close = self.last_distance_m <= dist and self.last_yaw_rad <= yaw
         if not close:
             self.since = None
         elif self.since is None:

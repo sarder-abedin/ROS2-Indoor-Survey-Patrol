@@ -31,11 +31,11 @@ each time something changes.
 
 ### Current state
 
-- **Step 5 is merged (PR #24), waiting for your test.** First run: Nav2's controller did not start (a missing `plugin` line, fixed in PR #25). The rover finds its position on the
-  saved map (AMCL) and drives to a goal clicked in RViz (`./run view rover`). Tested here: the
-  driving logic, configs, settings and views (132 unit tests, lint). Not tested here (no ROS, no
-  Gazebo, no PX4): everything in a real run. The open points are in
-  [Step 5: Status](#step-5-rover-on-the-saved-map).
+- **Step 5 is done.** Your third real run on 2026-12-07 (run 20261207_105910) passed (PRs #24,
+  #25): the rover found its position on the saved map (AMCL), and drove to goals clicked in RViz
+  ("Reached the goal!", "Goal succeeded"). Two defects seen in that run are fixed in a follow-up
+  pull request: the rover stopped for some seconds in turns, and `./run stop` did not look for
+  Nav2 and AMCL. See [Step 5: Status](#step-5-rover-on-the-saved-map).
 - **Step 3 is done.** Your fourth real run on 2026-12-06 passed (PRs #11, #12, #13, #14):
   - The drone explored by itself for 9 minutes: 1032 m2 known, 86 % of the floor (the rest is
     inside racks, walls and machines).
@@ -152,6 +152,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: step 5 passed in your run 20261207_105910. Follow-up: once PX4 follows the map
+  position, the check "PX4 follows it" allows 0.6 m and 30 deg (before: 0.3 m and 10 deg, which
+  stay for the first agreement). `./run stop` also stops every node in /drone or /rover.
 - 2026-12-07: step 5 built (pull request open): the rover on the saved map. See
   [Step 5](#step-5-rover-on-the-saved-map).
 - 2026-12-07: a full survey on the step-4 code: 88 % of the floor in 9 minutes, map saved,
@@ -285,8 +288,7 @@ Newest first:
 
 ### Next step
 
-1. Your real run of step 5 (the commands are in [Step 5: Test](#step-5-rover-on-the-saved-map)).
-   Send `./run logs 80` if the rover does not drive.
+1. Merge the step-5 follow-up (the rover keeps driving in turns; `./run stop` stops Nav2).
 2. Then step 6 (dispatch and report), one pull request.
 
 ## Steps
@@ -316,7 +318,7 @@ your test*, *done* (your real run passed).
 | 2 | Drone: SLAM position into PX4, take-off and landing, Nav2 at a fixed height | done |
 | 3 | Survey: exploration, recording, map saved, landing | done |
 | 4 | Screening: dataset from Gazebo, YOLO training, asset list with map positions | done |
-| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | merged, waiting for your test |
+| 5 | Rover: AMCL on the saved map, robot_localization, Nav2 | done (your run 2026-12-07) |
 | 6 | Dispatch: OR-Tools visit order, close-ups, HTML report, the whole scenario | planned |
 
 Done: 4 of 6. Left: 2.
@@ -890,7 +892,30 @@ in RViz.
    it and stops at the goal. The scenario tab says `rover: driving`, then `rover: stopped`.
 6. Passed when the rover reaches a clicked goal.
 
-**Status.** Merged (PR #24), waiting for your test.
+**Status.** Done: your run 20261207_105910 passed (PRs #24, #25, and a follow-up).
+- 2026-12-07: third real run (run 20261207_105910): passed. AMCL started at D4 (map 0, 12),
+  PX4 followed it, the pilot armed in OFFBOARD. Goals clicked in RViz were driven to; the last
+  one: "Reached the goal!", "Goal succeeded" at map (6.8, -0.1). `tf2_monitor` showed
+  `rover/map -> rover/odom` arriving. Seen and fixed in the follow-up:
+  - The rover stopped twice for 2 to 7 s while it drove: "PX4's position no longer follows the
+    map position (AMCL): standing still". In a turn, PX4's heading was 12 deg from AMCL's
+    (PX4 -86 deg, AMCL -74 deg; 0.10 m apart), and the check allowed 10 deg. Fixed: once PX4
+    follows, the check allows 0.6 m and 30 deg (`keep_distance_m`, `keep_yaw_deg`). The first
+    agreement still needs 0.3 m and 10 deg for 2 s. A test uses the run's numbers.
+  - `ros2 node list` showed `/rover/lifecycle_manager_navigation` twice. Not proven what the
+    second one was: probably a node of the earlier run. `./run stop` looked for our programs by
+    path, and Nav2's and AMCL's paths are not ours. Fixed: it also stops every node whose
+    namespace is /drone or /rover. The second run's failure (the planner never saw
+    `rover/map`, the drone's bt_navigator found no "wait" server) may have the same cause:
+    the old nodes answered under the same names. Not proven.
+  - Not defects: "NavigatorMutex: Major error! Navigation requested while another navigation
+    task is in progress" comes when a new goal is clicked before the old one is reached; Nav2
+    then drives to the new goal. One `ros2` command asked for `localization/scan` as Reliable;
+    the relay sends Best Effort, so that command got nothing (RViz asks for Best Effort).
+- 2026-12-07: second real run (run 20261207_105112): the rover's planner_server stopped after
+  60 s: "Invalid frame ID "rover/map" ... frame does not exist"; then bt_navigator rejected
+  goals. Your checks afterwards showed AMCL sends the frame, the scans arrive at 30 Hz and the
+  EKF's time is right. See the third run.
 - 2026-12-07: first real run: AMCL started at the dock, PX4 followed the map position, the pilot
   armed in OFFBOARD ("rover: ready"). But Nav2's controller_server stopped while configuring:
   "Failed to load motion model plugin 'DiffDrive': No 'plugin' param". Nav2 1.5.3 needs

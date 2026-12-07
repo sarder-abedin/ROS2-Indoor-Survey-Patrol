@@ -43,6 +43,24 @@ def test_agreement_needs_closeness_for_the_hold_time():
     assert a.since == 6.0
 
 
+def test_agreement_once_agreed_allows_the_lag_of_a_turn():
+    a = Agreement(distance_m=0.3, yaw_rad=math.radians(10), hold_s=2.0,
+                  keep_distance_m=0.6, keep_yaw_rad=math.radians(30))
+    a.update(0.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    assert not a.agrees(1.0)
+    a.update(1.0, (0.0, 0.0, math.radians(12)), (0.0, 0.0, 0.0))   # not agreed yet: too far
+    assert a.since is None
+    a.update(2.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    a.update(4.0, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    assert a.agrees(4.0)
+    a.update(4.1, (0.10, 0.0, math.radians(-86)), (0.0, 0.0, math.radians(-74)))  # a turn
+    assert a.agrees(4.1)
+    a.update(4.2, (0.0, 0.0, math.radians(40)), (0.0, 0.0, 0.0))   # PX4 lost it
+    assert not a.agrees(4.2)
+    a.update(4.3, (0.7, 0.0, 0.0), (0.0, 0.0, 0.0))
+    assert not a.agrees(10.0)
+
+
 def flown_pilot(**kw):
     """A pilot that has taken off and reached its height."""
     p = Pilot(height_m=2.0, **kw)
