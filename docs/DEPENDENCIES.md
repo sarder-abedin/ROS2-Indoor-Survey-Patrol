@@ -90,8 +90,8 @@ give the same set).
 | Library | Version | Licence | Used for |
 |---|---|---|---|
 | ultralytics | 8.4.228 | AGPL-3.0 | YOLO: training and detection (step 4) |
-| torch | 2.15.0 (ROCm, CUDA or CPU build) | BSD-3-Clause | ultralytics' engine |
-| torchvision | 0.29.2 | BSD-3-Clause | ultralytics' image operations |
+| torch | 2.15.0 (CPU or CUDA build); 2.14.1 (ROCm build, `requirements-rocm.txt`) | BSD-3-Clause | ultralytics' engine |
+| torchvision | 0.29.2; 0.29.1 (ROCm build) | BSD-3-Clause | ultralytics' image operations |
 | ortools | 9.15.6755 | Apache-2.0 | The rover's visit order (step 6) |
 | pytest | 9.2.0 | MIT | Tests (requirements-dev.txt) |
 | flake8 | 7.5.0 | MIT | Lint (requirements-dev.txt) |
@@ -114,10 +114,15 @@ source must be shared under the AGPL too.
 is `TORCH_BACKEND`; default `auto`, and after that the build chosen last time
 (`.venv/torch-backend`).
 
-- `auto`: uv looks for a GPU. AMD: it asks ROCm's `rocm_agent_enumerator` for the GPU
-  architecture (gfx1100, ...) and takes the newest ROCm build of PyTorch that supports it
-  (rocm7.2, 7.1 or 7.0). NVIDIA: the CUDA build for the driver. No GPU: the CPU build.
+- `auto`: an AMD GPU (setup finds it through `rocm_agent_enumerator`, or from the kernel when
+  ROCm is not installed): the ROCm build `rocm7.2`. Else uv looks for a GPU: NVIDIA, the CUDA
+  build for the driver; no GPU, the CPU build.
 - `cpu`, `rocm7.2`, `rocm7.1`, `cu130`, ...: that build.
+- **A ROCm build pins torch 2.14.1 and torchvision 0.29.1** (`requirements-rocm.txt`, given to uv
+  with `--overrides`). PyTorch's ROCm index has no torch 2.15.0 for Python 3.14 (checked on
+  2026-12-07: rocm7.2 has 2.12.0 to 2.14.1; rocm7.1 up to 2.13.0; rocm6.4, 7.0, 7.3, 7.4, 7.5
+  none). PyTorch's ROCm build brings its own ROCm libraries: the PC needs only the `amdgpu`
+  kernel driver (`/dev/kfd`), not ROCm itself.
 - **The failsafe:** when the chosen GPU build cannot be installed (for example PyTorch has no
   build of the pinned version for that ROCm), setup says so and installs the CPU build.
 - Change it: `TORCH_BACKEND=rocm7.1 SETUP_STEPS=5 ./run setup` (setup then replaces torch and
@@ -164,9 +169,8 @@ ultralytics download files.
 
 Step 4 (written where Gazebo, ROS and PyTorch's own index were not available):
 
-- the CPU and ROCm builds of torch 2.15.0 and torchvision 0.29.2 on download.pytorch.org for
-  Python 3.14, and which ROCm versions have them (the PyPI builds of the same versions were
-  installed and run here; training on a real GPU was not tested: there is no GPU here);
+- the CPU build of torch 2.15.0 installs (seen on a real PC). The ROCm build torch 2.14.1 +
+  torchvision 0.29.1 (rocm7.2) on a Radeon RX 9060 XT (gfx1200): not yet installed or run;
 - that Gazebo Jetty's bounding-box camera saves the pictures and boxes as gz-sensors' source
   says (`images/image_N.png`, `boxes/boxes_N.csv`), and gives ONE box for an asset made of
   several parts (pumps). Look at `data/dataset/preview/` after `./run dataset`;

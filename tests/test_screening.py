@@ -207,7 +207,8 @@ def requirement_names(name):
     return out
 
 
-@pytest.mark.parametrize("name", ["requirements.txt", "requirements-dev.txt"])
+@pytest.mark.parametrize("name", ["requirements.txt", "requirements-dev.txt",
+                                  "requirements-rocm.txt"])
 def test_requirements_pinned_and_never_what_ros_is_built_with(name):
     excluded = {line.strip() for line in open(os.path.join(REPO, "requirements-exclude.txt"))
                 if line.strip() and not line.startswith("#")}
@@ -230,9 +231,23 @@ def test_cpu_build_with_an_amd_gpu_is_reported():
     setup = open(os.path.join(REPO, "scripts", "setup.sh")).read()
     doctor = open(os.path.join(REPO, "scripts", "doctor.sh")).read()
     assert 'echo "$asked" > .venv/torch-backend' in setup
+    assert "ROCM_BACKEND=rocm7.2" in setup
     for text in (setup, doctor):
-        assert "rocm_agent_enumerator" in text and "TORCH_BACKEND=rocm7.2" in text
+        assert "rocm_agent_enumerator" in text and "TORCH_BACKEND=rocm7.2" in text.replace(
+            "$ROCM_BACKEND", "rocm7.2")
         assert "/sys/class/kfd/kfd/topology" in text   # the GPU without ROCm installed
+
+
+def test_rocm_build_uses_its_own_torch_pin():
+    """PyTorch's ROCm index has no torch 2.15.0 for Python 3.14 (real PC, 2026-12-07): a ROCm
+    build installs with requirements-rocm.txt as uv overrides; auto picks ROCm on an AMD GPU."""
+    setup = open(os.path.join(REPO, "scripts", "setup.sh")).read()
+    assert "rocm*) rocm=(--overrides requirements-rocm.txt)" in setup
+    assert 'TORCH_BACKEND=$ROCM_BACKEND' in setup
+    lines = open(os.path.join(REPO, "requirements-rocm.txt")).read().splitlines()
+    pins = dict(line.split("==") for line in lines if line.strip() and not line.startswith("#"))
+    assert set(pins) == {"torch", "torchvision"}
+    assert pins["torch"] == "2.14.1"
 
 
 def test_weights_lock_has_the_base_weights():
