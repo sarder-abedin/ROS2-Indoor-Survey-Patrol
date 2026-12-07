@@ -63,8 +63,9 @@ def read_pictures(bag):
 
 
 def k_of(info):
-    """(fx, fy, cx, cy) from a CameraInfo."""
-    return info.k[0], info.k[4], info.k[2], info.k[5]
+    """(fx, fy, cx, cy) from a CameraInfo, as Python floats: rclpy gives k as a numpy array, and
+    its numbers would reach assets.yaml, which yaml.safe_dump cannot write (real run)."""
+    return float(info.k[0]), float(info.k[4]), float(info.k[2]), float(info.k[5])
 
 
 def detect(pictures, model, args, np, cv2):
@@ -114,18 +115,21 @@ def save_views(assets, pictures, folder, np, cv2):
 
 
 def asset_list(assets, frame, dock, classes):
+    """The asset list as plain Python types (float(), int()): yaml.safe_dump writes no numpy."""
     out = []
     for a in assets:
         entry = {"id": a["id"], "class": a["class"],
-                 "at_map": [round(v, 2) for v in a["at"]],
-                 "at": [round(v, 2) for v in a["at_wh"][:2]],
-                 "views": a["views"], "confidence": round(a["conf"], 2), "view": a["view"]}
+                 "at_map": [round(float(v), 2) for v in a["at"]],
+                 "at": [round(float(v), 2) for v in a["at_wh"][:2]],
+                 "views": int(a["views"]), "confidence": round(float(a["conf"]), 2),
+                 "view": a["view"]}
         if "suspect" in a:
             entry["suspect"] = a["suspect"]
             entry["close_up"] = a["close_up"]
         out.append(entry)
     return {"frame": frame,
-            "map_to_warehouse": {"dock": dock[:2], "heading_deg": dock[2]},
+            "map_to_warehouse": {"dock": [float(v) for v in dock[:2]],
+                                 "heading_deg": float(dock[2])},
             "classes": classes, "assets": out}
 
 

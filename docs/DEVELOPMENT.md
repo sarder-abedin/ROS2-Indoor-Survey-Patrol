@@ -46,8 +46,10 @@ each time something changes.
   3. `./run train` used the CPU: PyTorch is the CPU build (`2.15.0+cpu`). Fixed (PR #19): setup
      and doctor find the AMD GPU (also without ROCm installed) and warn.
   4. `TORCH_BACKEND=rocm7.2` found no torch 2.15.0: PyTorch's ROCm index stops at 2.14.1 for
-     Python 3.14. Fix (pull request open): a ROCm build pins torch 2.14.1
-     (`requirements-rocm.txt`).
+     Python 3.14. Fixed (PR #20): a ROCm build pins torch 2.14.1 (`requirements-rocm.txt`).
+     Then training ran on your GPU: precision 0.99, recall 0.94, mAP50 0.96.
+  5. `./run screen` stopped when it wrote `assets.yaml` (numpy numbers). Fix (pull request
+     open): plain Python numbers.
 - Step 4 as built: Your decisions: ultralytics
   (AGPL-3.0 is fine, the project is open source), and uv installs the venv's packages.
   - `./run dataset`, `./run train`, `./run screen`: see [Step 4](#step-4-screening).
@@ -129,6 +131,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-07: step-4 fix 5: `./run screen` stopped when it wrote `assets.yaml`:
+  "cannot represent an object", np.float64. rclpy gives `CameraInfo.k` as a numpy array, so the
+  positions were numpy numbers, which `yaml.safe_dump` cannot write. `k_of` and the asset list
+  now give plain Python floats.
+- 2026-12-07: on your PC: the ROCm build installed (torch 2.14.1+rocm7.2); doctor: GPU 0, AMD
+  Radeon RX 9060 XT (ROCm 7.2). `./run dataset` made 1000 pictures. `./run train` on the GPU:
+  validation precision 0.99, recall 0.94, mAP50 0.96.
 - 2026-12-07: step-4 fix 4: `TORCH_BACKEND=rocm7.2` failed: PyTorch's ROCm index has no torch
   2.15.0 for Python 3.14 (your listing: rocm7.2 has up to 2.14.1, the others less or none).
   A ROCm build now uses `requirements-rocm.txt` (torch 2.14.1, torchvision 0.29.1, given to uv
@@ -225,6 +234,7 @@ Newest first:
 | Each camera move waits for the reply of a `gz service` call (3 s) | stopped at picture 311 of 1000 | The reply was lost although Gazebo made the move ("RecvSrvRequest() error sending response: Host unreachable": the asking program had stopped waiting). | A lost reply is not a failure: the picture and its boxes come from one frame. Only "no new picture in 15 s" counts, and then Gazebo is started again. |
 | `TORCH_BACKEND=auto` on a PC with an AMD GPU | PyTorch `2.15.0+cpu`, training on the CPU; doctor said "ok" | Not known yet: uv's `auto` did not pick ROCm, or the ROCm build failed and setup used the CPU failsafe and kept "cpu" as the choice. | Setup and doctor warn when ROCm lists a GPU and PyTorch is CPU only; setup keeps the asked build. Install the ROCm build by name. |
 | One torch pin (2.15.0) for every build | `TORCH_BACKEND=rocm7.2`: "there is no version of torch==2.15.0" | PyTorch's ROCm index has no 2.15.0 for Python 3.14; its newest ROCm build is 2.14.1+rocm7.2. | `requirements-rocm.txt` overrides torch and torchvision for a ROCm build. |
+| Numbers from ROS messages straight into `yaml.safe_dump` | `./run screen`: "cannot represent an object", np.float64 | rclpy gives array fields (`CameraInfo.k`) as numpy arrays; numpy numbers spread into every position. | `float()` where message numbers enter (`k_of`) and in the asset list. |
 | Train with ultralytics' defaults | Downloads files during training | `check_det_dataset` downloads Arial.ttf; plots need it; AMP's check on a GPU downloads yolo26n.pt. | The font comes with the weights (setup step 6); `plots=False`, `amp=False`; `YOLO_OFFLINE=1`. |
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
@@ -755,8 +765,11 @@ and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS no
   (PR #18): a lost reply is not a failure; a stalled Gazebo is started again.
 - 2026-12-07: `./run train` ran on the CPU: PyTorch `2.15.0+cpu` on a PC with an AMD GPU. Fix 3
   (PR #19): setup and doctor warn; install the ROCm build by name.
-- 2026-12-07: the ROCm index has no torch 2.15.0 for Python 3.14. Fix 4 (pull request open): a
-  ROCm build pins torch 2.14.1 and torchvision 0.29.1 (`requirements-rocm.txt`).
+- 2026-12-07: the ROCm index has no torch 2.15.0 for Python 3.14. Fix 4 (PR #20): a ROCm build
+  pins torch 2.14.1 and torchvision 0.29.1 (`requirements-rocm.txt`). Then: GPU usable; training
+  on the RX 9060 XT: precision 0.99, recall 0.94, mAP50 0.96 (validation).
+- 2026-12-07: `./run screen` stopped writing `assets.yaml` (np.float64). Fix 5 (pull request
+  open): plain Python numbers.
 - 2026-12-06: your AMD GPU (ROCm): setup's PyTorch build is `auto` (uv finds the GPU through
   ROCm), with the CPU build as failsafe. `./run train` and `./run screen` test the GPU and use
   it, else the CPU; training that fails on the GPU starts again on the CPU. Doctor says which.

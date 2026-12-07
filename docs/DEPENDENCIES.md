@@ -169,8 +169,9 @@ ultralytics download files.
 
 Step 4 (written where Gazebo, ROS and PyTorch's own index were not available):
 
-- the CPU build of torch 2.15.0 installs (seen on a real PC). The ROCm build torch 2.14.1 +
-  torchvision 0.29.1 (rocm7.2) on a Radeon RX 9060 XT (gfx1200): not yet installed or run;
+- (now verified on a real PC: the CPU build of torch 2.15.0, and the ROCm build torch 2.14.1 +
+  torchvision 0.29.1 (rocm7.2) on a Radeon RX 9060 XT (gfx1200), without ROCm installed:
+  setup, doctor, and training on the GPU all worked);
 - that Gazebo Jetty's bounding-box camera saves the pictures and boxes as gz-sensors' source
   says (`images/image_N.png`, `boxes/boxes_N.csv`), and gives ONE box for an asset made of
   several parts (pumps). Look at `data/dataset/preview/` after `./run dataset`;

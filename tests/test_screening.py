@@ -11,6 +11,7 @@ import yaml
 import make_warehouse
 from screening import assets as geo
 from screening import dataset
+from screening import screen
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TRUTH = os.path.join(REPO, "src", "survey_patrol_bringup", "maps", "warehouse_assets.yaml")
@@ -344,3 +345,20 @@ def test_training_falls_back_to_the_cpu_when_the_gpu_fails(monkeypatch, tmp_path
     assert devices == ["0", "cpu", "val:cpu"]
     assert "training again on the CPU" in capsys.readouterr().err
     assert (tmp_path / "detector.pt").read_text() == "model"
+
+
+def test_asset_list_writes_with_numpy_numbers():
+    """Real run: rclpy's CameraInfo.k is a numpy array, so positions were np.float64 and
+    yaml.safe_dump stopped ("cannot represent an object"). The list must be plain Python."""
+    np = pytest.importorskip("numpy")
+
+    class Info:
+        k = np.array([1397.2, 0, 960.0, 0, 1397.2, 540.0, 0, 0, 1])
+
+    assert all(type(v) is float for v in screen.k_of(Info()))
+    found = [{"id": "pump_1", "class": "pump", "at": np.array([27.94, 1.5, 0.4]),
+              "at_wh": (np.float64(30.9), np.float64(11.5)), "views": np.int64(4),
+              "conf": np.float32(0.91), "view": "assets/pump_1.jpg"}]
+    out = screen.asset_list(found, "drone/map", (3.0, 10.0, 0.0), ["pump"])
+    text = yaml.safe_dump(out, sort_keys=False, default_flow_style=None)
+    assert yaml.safe_load(text)["assets"][0]["at_map"] == [27.94, 1.5, 0.4]
