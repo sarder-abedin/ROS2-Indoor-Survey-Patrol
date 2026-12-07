@@ -9,6 +9,10 @@ takes least time, then drives back to its dock. Runs in the rover's namespace (/
        compute_path_to_pose    nav2_msgs/ComputePathToPose  Nav2's planner: can the rover reach a
                                viewing place, and how long is the path between two places
        navigate_to_pose        nav2_msgs/NavigateToPose  Nav2 drives the rover there
+       global_costmap/clear_entirely_global_costmap, local_costmap/clear_entirely_local_costmap
+                               nav2_msgs/ClearEntireCostmap  when Nav2 says "Start occupied"
+       global_costmap/get_cost_global_costmap  nav2_msgs/GetCosts  the cost under the rover then
+       spin, drive_on_heading  nav2_msgs/Spin, DriveOnHeading  turn round and move away from it
   files
        assets                  the screening's asset list (<run>/survey/assets.yaml): positions
                                on the drone's map, which is the rover's map (the saved map)
@@ -35,7 +39,8 @@ import rclpy
 import yaml
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
-from nav2_msgs.action import ComputePathToPose, NavigateToPose
+from nav2_msgs.action import ComputePathToPose, DriveOnHeading, NavigateToPose, Spin
+from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
@@ -50,6 +55,7 @@ CANDIDATES = 8          # viewing places per asset that the planner is asked abo
 # reachable viewing places kept per asset: the first, and two to try when Nav2 cannot get the
 # rover to it (each at least 1 m from the others)
 PLACES = 3
+STEP_AWAY_M = 0.5       # how far the rover drives away from a place Nav2 calls "occupied"
 
 
 def say(text):
@@ -82,6 +88,15 @@ class Dispatcher(Node):
         self.create_subscription(Bool, "nav2/active", self.on_nav2, latched())
         self.planner = ActionClient(self, ComputePathToPose, "compute_path_to_pose")
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.spin = ActionClient(self, Spin, "spin")
+        self.heading = ActionClient(self, DriveOnHeading, "drive_on_heading")
+        self.clear = [self.create_client(ClearEntireCostmap, f"{c}/clear_entirely_{c}")
+                      for c in ("global_costmap", "local_costmap")]
+        try:                                   # GetCosts: Nav2 1.3 and later
+            from nav2_msgs.srv import GetCosts
+            self.costs = self.create_client(GetCosts, "global_costmap/get_cost_global_costmap")
+        except ImportError:
+            self.costs = None
 
     # -- inputs (the executor's thread) ------------------------------------------------------
     def on_map(self, msg):
@@ -140,17 +155,78 @@ class Dispatcher(Node):
             return None
         return [(s.pose.position.x, s.pose.position.y) for s in result.path.poses]
 
-    def drive(self, goal):
-        """Nav2 drives the rover to goal (x, y, yaw): (reached, why)."""
+    def drive_once(self, goal):
+        """Nav2 drives the rover to goal (x, y, yaw): (reached, why, Nav2's error code)."""
         request = NavigateToPose.Goal()
         request.pose = self.pose(*goal)
         status, result = self.goal_result(self.nav, request, self.goal_timeout_s)
         if status == GoalStatus.STATUS_SUCCEEDED:
-            return True, ""
+            return True, "", 0
         if status is None:
-            return False, result
+            return False, result, None
         why = getattr(result, "error_msg", "") or f"status {status}"
-        return False, why
+        return False, why, getattr(result, "error_code", None)
+
+    def drive(self, goal):
+        """drive_once; when Nav2 says the rover stands in an obstacle ("Start occupied"), free
+        the rover (unstick) and try the same goal again, at most twice."""
+        reached, why, code = self.drive_once(goal)
+        for step in (1, 2):
+            if reached or not dispatch.start_blocked(code, why):
+                break
+            self.unstick(step, dispatch.start_of(why))
+            reached, why, code = self.drive_once(goal)
+        return reached, why
+
+    def cost_at(self, at):
+        """The global costmap's cost at (x, y) (0 free .. 254 obstacle), or None."""
+        if self.costs is None or at is None or not self.costs.wait_for_service(timeout_sec=2.0):
+            return None
+        request = self.costs.srv_type.Request()
+        request.use_footprint = False
+        request.poses = [self.pose(at[0], at[1], 0.0)]
+        future = self.costs.call_async(request)
+        if not self.wait(future.done, 5.0) or future.result() is None:
+            return None
+        costs = list(future.result().costs)
+        return round(costs[0]) if costs else None
+
+    def call(self, client, request, timeout_s=10.0):
+        if not client.wait_for_service(timeout_sec=2.0):
+            return False
+        future = client.call_async(request)
+        return self.wait(future.done, timeout_s) and future.result() is not None
+
+    def unstick(self, step, at):
+        """Nav2's default tree has no recovery for "Start occupied": every goal then fails at
+        once (run 20261207_114622). Step 1: clear both costmaps (old lidar marks under the
+        rover). Step 2: turn round and drive STEP_AWAY_M forward (the rover cannot reverse)."""
+        where = f" at ({at[0]:.2f}, {at[1]:.2f})" if at else ""
+        before = self.cost_at(at)
+        cost = "" if before is None else f", cost {before} there"
+        if step == 1:
+            cleared = sum(self.call(c, ClearEntireCostmap.Request()) for c in self.clear)
+            after = self.cost_at(at)
+            say(f"rover: Nav2 says the rover stands in an obstacle{where} (Start occupied"
+                f"{cost}): cleared {cleared} of 2 costmaps"
+                + ("" if after is None else f", cost there now {after}") + "; trying again")
+            time.sleep(1.0)                    # the costmaps fill again from the lidar
+            return
+        say(f"rover: still in an obstacle{where}{cost}: turning round and driving "
+            f"{STEP_AWAY_M} m away")
+        turn = Spin.Goal()
+        turn.target_yaw = math.pi
+        turn.time_allowance.sec = 20
+        status, _ = self.goal_result(self.spin, turn, 30.0)
+        if status != GoalStatus.STATUS_SUCCEEDED:
+            say(f"rover: the turn did not finish (status {status})")
+        away = DriveOnHeading.Goal()
+        away.target.x = STEP_AWAY_M
+        away.speed = 0.2
+        away.time_allowance.sec = 15
+        status, _ = self.goal_result(self.heading, away, 25.0)
+        if status != GoalStatus.STATUS_SUCCEEDED:
+            say(f"rover: the drive away did not finish (status {status})")
 
     def close_up(self, asset, result):
         """The rover's camera picture now, with a banner; its path in out_dir, or None."""

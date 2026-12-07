@@ -210,3 +210,23 @@ def test_bt_navigator_waits_a_minute_for_its_action_servers():
         top = next(iter(cfg.values())) if "bt_navigator" not in cfg else cfg
         params = top["bt_navigator"]["ros__parameters"]
         assert params["wait_for_service_timeout"] >= 60000, name
+
+
+def test_start_occupied_is_recognised_with_its_place():
+    # run 20261207_114622: after gauge_2 every goal failed at once with this answer
+    why = ('GridBasedplugin failed to plan from (23.94, -3.79) [q: 0.00, 0.00, 0.97, 0.26] '
+           '(yaw: 2.62) to (36.25, 16.32) [q: 0.00, 0.00, 1.00, 0.00] (yaw: 3.14): '
+           '"Start occupied"')
+    assert dispatch.start_blocked(None, why) and dispatch.start_blocked(205, "")
+    assert not dispatch.start_blocked(208, "no valid path") and not dispatch.start_blocked(0, None)
+    assert dispatch.start_of(why) == (23.94, -3.79)
+    assert dispatch.start_of("not done after 300 s") is None
+
+
+def test_dispatcher_frees_a_rover_that_stands_in_an_obstacle():
+    text = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
+                             "dispatcher.py")).read()
+    assert "dispatch.start_blocked(code, why)" in text and "def unstick(" in text
+    for name in ("clear_entirely_{c}", "get_cost_global_costmap", '"spin"',
+                 '"drive_on_heading"'):
+        assert name in text, name

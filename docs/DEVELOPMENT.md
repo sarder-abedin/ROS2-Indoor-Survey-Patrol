@@ -43,6 +43,11 @@ each time something changes.
   Run 20261207_113929 with them: the rover armed in 1.2 s, the drone flew; the rover's
   bt_navigator still did not find "wait" in 60 s. A follow-up runs each robot's Nav2 in one
   process.
+  Run 20261207_114622 with both (PRs #31, #32): the rover armed in 1.2 s, Nav2 was active at
+  once, the rover drove 82 s to gauge_2 and took the close-up (confirmed). Then Nav2 refused every
+  goal at once with "Start occupied" (the cell under the rover marked as an obstacle): 3 assets
+  not checked, the rover did not go back to its dock. A follow-up frees the rover: it clears the
+  costmaps, then turns round and drives 0.5 m away, and tries the same goal again.
 - **Step 5 is done.** Your third real run on 2026-12-07 (run 20261207_105910) passed (PRs #24,
   #25): the rover found its position on the saved map (AMCL), and drove to goals clicked in RViz
   ("Reached the goal!", "Goal succeeded"). Two defects seen in that run are fixed in a follow-up
@@ -164,6 +169,15 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: the dispatcher frees a rover that Nav2 says stands in an obstacle ("Start
+  occupied", error 205). Nav2's default tree does no recovery for this error (only for "no valid
+  path", "timeout" and unknown errors), so each goal failed in 0.1 s. Run 20261207_114622: after
+  the close-up of gauge_2 at map (23.94, -3.79), all 9 tries to the next 3 assets and the drive
+  home failed this way. Now: clear both costmaps and try again; if still blocked, turn round
+  (Nav2's spin) and drive 0.5 m forward (drive_on_heading; the rover cannot reverse) and try
+  again. The scenario tab tells the global costmap's cost under the rover before and after the
+  clear: that tells whether the mark came from the lidar (it goes away) or from the saved map
+  (AMCL places the rover in a wall).
 - 2026-12-07: each robot's Nav2 servers and lifecycle manager run in one process (a component
   container, `survey_patrol/nav2_container.py`), as nav2_bringup does. Run 20261207_113929 (with
   the 4 MiB buffers): the rover armed in 1.2 s and only 523 UDP packets were lost, but the
@@ -322,6 +336,7 @@ Newest first:
 | Train with ultralytics' defaults | Downloads files during training | `check_det_dataset` downloads Arial.ttf; plots need it; AMP's check on a GPU downloads yolo26n.pt. | The font comes with the weights (setup step 6); `plots=False`, `amp=False`; `YOLO_OFFLINE=1`. |
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
+| Nav2's default tree on "Start occupied" (step 6, run 20261207_114622) | After the close-up of gauge_2 every goal failed in 0.1 s: "GridBasedplugin failed to plan from (23.94, -3.79) ... Start occupied"; 3 assets not checked, not back on the dock | The cell under the rover was an obstacle in the global costmap. Not proven which layer (a lidar mark, or the saved map with AMCL off by some cm). Nav2's WouldAPlannerRecoveryHelp does no recovery for error 205. | The dispatcher clears the costmaps, then turns round and drives 0.5 m away, and tries again. To prove on the next run. |
 | Each Nav2 server in its own process (with 4 MiB buffers) | Run 20261207_113929: the rover's bt_navigator: "wait" action server not available after 60 s; bringup aborted; nav2_watch's activation waited again | Not proven why the drone's bt_navigator found its servers at once and the rover's did not. Each process finds the others over UDP, among about 35 processes. | One component container per robot for the servers and the lifecycle manager (nav2_bringup's use_composition). To prove on the next run. |
 | The Linux default UDP socket buffers (208 KiB) with Fast DDS on UDP only | Run 20261207_113327: the rover never armed (pilot: "MAVROS's service mavros/set_mode is not there", 2+ min); bt_navigator: follow_path not found in 60 s, two times; the drone's slam_toolbox "Node not found" | Images and point clouds go through the same UDP sockets; full buffers drop packets (`nstat` UdpRcvbufErrors 230 million). Lost discovery packets: processes miss each other for minutes. A longer wait (60 s) did not help. | 4 MiB send and receive buffers in the Fast DDS profile; doctor checks the Linux limits. To prove on the next run. |
 | bt_navigator's `wait_for_service_timeout` 10000 ms | Rover bringup aborted twice (runs 20261207_111409, _112914): "follow_path action server not available after waiting for 10.00s" | Discovery between the Nav2 servers is slow while all parts start at once; the controller had been active 12 s. | 60000 ms; nav2_watch stays as the second line. |
@@ -1079,6 +1094,14 @@ A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=
   Also seen: the scenario tab printed "ready ..." and "driving" every second while Nav2's
   controller stopped and started (fixed: 3 s hold). And AMCL jumped 1.75 m once (11:22:40): the
   pilot stood still 3 s until PX4 followed again, as designed.
+- 2026-12-07: third real run (`./run SURVEY=0`, run 20261207_114622, the same map, with PRs #31
+  and #32): proven: the rover armed in 1.2 s (4 MiB buffers) and Nav2 was active at once (one
+  container). The dispatch planned the same order (109 m). gauge_2: reached in 82 s, close-up
+  taken, confirmed. Then at map (23.94, -3.79) the planner answered "Start occupied" for every
+  goal: pump_1, motor_1, panel_2 (3 places each, 2 s apart) and the dock all failed in 18 s.
+  Report written: 1 confirmed, 3 not checked. Fixed: the dispatcher frees the rover (clear,
+  then turn round and drive 0.5 m away). The drone's slam_toolbox needed 70 s to become active
+  ("Node not found" twice), then flew; not needed for the dispatch.
 - Built (PR #27). Tested here: the viewing places, the OR-Tools order, the
 report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
 or PX4): all of the real run. Open points:
