@@ -28,6 +28,7 @@ setup(
             "rover_pilot = survey_patrol.rover_pilot:main",
             "rover_scan = survey_patrol.rover_scan:main",
             "dispatcher = survey_patrol.dispatcher:main",
+            "nav2_watch = survey_patrol.nav2_watch:main",
         ],
     },
 )

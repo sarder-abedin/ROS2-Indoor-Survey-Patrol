@@ -44,6 +44,9 @@ def generate_launch_description():
         name="lifecycle_manager_navigation", namespace=NS, output="screen",
         parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                              "node_names": [name for _, name in NAV2_NODES]}]))
+    # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)
+    nodes.append(Node(package="survey_patrol", executable="nav2_watch", namespace=NS,
+                      output="screen"))
     nodes.append(Node(package="survey_patrol", executable="rover_pilot", namespace=NS,
                       output="screen"))
     return LaunchDescription(nodes)

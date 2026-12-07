@@ -1010,7 +1010,28 @@ ROS), `src/survey_patrol/survey_patrol/dispatcher.py` (the node), `screening/rep
 
 A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=0`.
 
-**Status.** Built (pull request open). Tested here: the viewing places, the OR-Tools order, the
+**Status.** Merged (PR #27), first real run failed; fix in a follow-up pull request.
+- 2026-12-07: first real run (`./run SURVEY=0`, run 20261207_111409, the map of 20261207_102521):
+  the screening found 24 assets, 4 suspicious (9 s on the GPU); OR-Tools gave the order
+  gauge_2 -> pump_1 -> motor_1 -> panel_2 -> dock, 109 m. Then every goal was rejected within
+  1 s: "could not reach ...", 4 not checked. The broken link: the rover's Nav2 bringup. Its
+  bt_navigator waited 10 s for `compute_path_to_pose` and did not find it ("action server not
+  available after waiting for 10.00s"); the lifecycle manager then aborted the bringup, and
+  bt_navigator answered every goal with "Action server is inactive. Rejecting the goal". The
+  planner was up (it answered the dispatcher's path questions), so the bt_navigator's late
+  discovery on a busy computer is the probable cause (the screening ran on the GPU at the same
+  time); not proven. Fixed:
+  - `nav2_watch` (both robots' Nav2 launches): when Nav2 is not active 90 s after its start, it
+    moves each server that is not active on through its standard lifecycle services
+    (configure, activate), at most 3 times. Nav2's own RESET cannot do this: it stops at the
+    first server that is not active (`reset()` is not hard, nav2_lifecycle_manager).
+  - The dispatcher starts only when `nav2_watch` says every server is active (`nav2/active`),
+    and waits 5 s before its one retry.
+  - Seen, not changed: on this older recording the screening had precision 0.75 (6 duplicates:
+    two pumps, a gauge, a valve, a compressor and an extinguisher seen twice). The fault "oil
+    under the seal" went to pump_1, a duplicate 0.6 m from the true pump 2; the rover still
+    drives to the right place. The step-4 merge radius may need to grow for long assets.
+- Built (PR #27). Tested here: the viewing places, the OR-Tools order, the
 report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
 or PX4): all of the real run. Open points:
 - The rover's camera is 0.6 m high and looks straight ahead: a gauge high on a wall may be at the
