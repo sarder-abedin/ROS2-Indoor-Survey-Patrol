@@ -31,9 +31,13 @@ each time something changes.
 
 ### Current state
 
-- **Step 6 is built (pull request open), waiting for your test.** After the survey, the
-  screening, the rover's dispatch to every suspect (OR-Tools order, close-ups) and the HTML report
-  run by themselves. See [Step 6](#step-6-dispatch-and-report).
+- **Step 6 is built (PRs #27, #28), in test.** After the survey, the screening, the rover's
+  dispatch to every suspect (OR-Tools order, close-ups) and the HTML report run by themselves.
+  Your run 20261207_112007 (`./run SURVEY=0`): Nav2 came up, OR-Tools planned
+  gauge_2 -> pump_1 -> motor_1 -> panel_2 -> dock (109 m), gauge_2 was confirmed, pump_1 was
+  reached only at the second try (the first place was too close to Pump 2). A follow-up pull
+  request gives each asset 3 places to try and stops the flood of rover lines. See
+  [Step 6](#step-6-dispatch-and-report).
 - **Step 5 is done.** Your third real run on 2026-12-07 (run 20261207_105910) passed (PRs #24,
   #25): the rover found its position on the saved map (AMCL), and drove to goals clicked in RViz
   ("Reached the goal!", "Goal succeeded"). Two defects seen in that run are fixed in a follow-up
@@ -155,6 +159,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: step 6 follow-up (run 20261207_112007): the viewing places keep 0.7 m of free floor
+  (before 0.45 m); each asset gets up to 3 places at least 1 m apart, and when Nav2 cannot get the
+  rover to one, the next is tried (before: the same place again); 300 s per try (before 600 s).
+  The scenario tab says the rover's "ready" / "driving" only when it held for 3 s, and later stops
+  as "stopped".
 - 2026-12-07: step 6 built (pull request open): screening, dispatch and report in `./run`.
   `./run` refuses to start while old nodes are alive in /drone or /rover (your `ps` showed a
   second rover Nav2 and ROS2-Gazebo-Simulation's slam_bridge_node sending the drone a second
@@ -291,6 +300,7 @@ Newest first:
 | Train with ultralytics' defaults | Downloads files during training | `check_det_dataset` downloads Arial.ttf; plots need it; AMP's check on a GPU downloads yolo26n.pt. | The font comes with the weights (setup step 6); `plots=False`, `amp=False`; `YOLO_OFFLINE=1`. |
 | `./run ci` on a ROS computer | Lint: Q000 "double quotes found"; test: `test_env_sh_keeps_vendor_gazebo_without_gz_ws` got every vendor Gazebo path | ROS's apt flake8 plugins load in `.venv`; the test sourced the real `install/setup.bash`. Here neither exists, so it passed here. | flake8 `select = E,W,F,C90`; the sandbox gets a missing overlay. |
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
+| Viewing places with 0.45 m of free floor on the saved map, one retry to the same place (step 6, run 20261207_112007) | The rover stood 2.5 min next to Pump 2: "Failed to make progress" | The place was free on the drone's map, but in Nav2's inflated zone around the pump that the rover's lidar saw. The same place again can fail the same way. | 0.7 m of free floor; up to 3 places at least 1 m apart, tried in turn. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
 ### Next step
@@ -958,14 +968,15 @@ report shows the result. `./run` does the whole scenario without help.
    `<run>/screening.log`; the tab shows "screening: found N assets, K suspicious: ...".
 3. Meanwhile the rover's parts also wait for this run's map, then start AMCL and Nav2 on it.
 4. Dispatch: the `dispatcher` node (`survey_patrol/dispatcher.py`, in /rover):
-   - For each suspect, places to see it from: free floor of the saved map with 0.45 m of free
+   - For each suspect, places to see it from: free floor of the saved map with 0.7 m of free
      floor around it, 1.2 to 2.5 m from the asset, nothing between, facing it
-     (`survey_patrol/dispatch.py` `view_poses`). The first one Nav2's planner can reach from the
-     dock (`ComputePathToPose`) is used.
+     (`survey_patrol/dispatch.py` `view_poses`). Up to 3 that Nav2's planner can reach from the
+     dock (`ComputePathToPose`), each at least 1 m from the others (`distinct`): the first is
+     planned with, the others are tried in turn when Nav2 cannot get the rover to it.
    - Nav2's path lengths between the dock and all these places, then Google OR-Tools' routing
      solver gives the shortest round trip (the rover drives at one speed, so it is also the
      quickest).
-   - The visits, one `NavigateToPose` each (one retry). At each place the rover stands still
+   - The visits, one `NavigateToPose` each (at most 300 s; then the next place). At each place the rover stands still
      1.5 s and keeps one camera picture: the close-up (`<run>/dispatch/closeups/<id>.jpg`). The
      result (confirmed / cleared) comes from the fault table. Then back to the dock.
    - `<run>/dispatch/dispatch.yaml`: the order, each stop, its result, the paths.
@@ -1031,6 +1042,18 @@ A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=
     two pumps, a gauge, a valve, a compressor and an extinguisher seen twice). The fault "oil
     under the seal" went to pump_1, a duplicate 0.6 m from the true pump 2; the rover still
     drives to the right place. The step-4 merge radius may need to grow for long assets.
+- 2026-12-07: second real run (`./run SURVEY=0`, run 20261207_112007, the same map): Nav2 came
+  up by itself ("Nav2 is active"; nav2_watch had nothing to do). The dispatch planned
+  gauge_2 -> pump_1 -> motor_1 -> panel_2 -> dock, 109 m, about 5 min. gauge_2: reached in 80 s,
+  close-up taken, confirmed. pump_1: the rover stood still 0.6 m south of Pump 2 (map (29.1, 10.4),
+  warehouse (32.1, 20.4)) for 2.5 min: "Path validation failed", then "Failed to make progress"
+  every 10 s and a spin; at 11:24:35 the goal failed. The retry to the same place succeeded at
+  11:25:18 (cleared). Why: the viewing place had 0.45 m of free floor on the saved map, but Nav2
+  keeps the rover 0.3 m (its radius) plus an inflated zone off the pump that its own lidar sees;
+  so the end of the path was in high cost. Fixed: 0.7 m of free floor, and other places to try.
+  Also seen: the scenario tab printed "ready ..." and "driving" every second while Nav2's
+  controller stopped and started (fixed: 3 s hold). And AMCL jumped 1.75 m once (11:22:40): the
+  pilot stood still 3 s until PX4 followed again, as designed.
 - Built (PR #27). Tested here: the viewing places, the OR-Tools order, the
 report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
 or PX4): all of the real run. Open points:

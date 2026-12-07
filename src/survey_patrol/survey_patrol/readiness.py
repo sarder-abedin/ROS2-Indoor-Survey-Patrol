@@ -137,6 +137,45 @@ ROVER_STATES = {
 }
 
 
+class RoverStateLines:
+    """The rover pilot's states as scenario-tab lines, without the flood: Nav2's controller stops
+    and starts the rover many times a minute (run 20261207_112007: "ready" and "driving" every
+    second next to a pump). The first "ready" (the long help line) is said at once; after it, a
+    state is said only when it held for hold_s and differs from the state said last, and "ready"
+    is then just "stopped". Every other state (waiting, engaging, px4_control) is said at once."""
+
+    QUIET = ("ready", "driving")
+
+    def __init__(self, hold_s=3.0):
+        self.hold_s = hold_s
+        self.said = None              # the state said last
+        self.ready_said = False
+        self.pending = None           # (state, since)
+
+    def _line(self, state):
+        self.said = state
+        if state == "ready":
+            if self.ready_said:
+                return "stopped (waiting for the next goal)"
+            self.ready_said = True
+        return ROVER_STATES.get(state, state)
+
+    def update(self, state, t):
+        """A new pilot state: a line to print now, or None."""
+        if state not in self.QUIET or (state == "ready" and not self.ready_said):
+            self.pending = None
+            return self._line(state)
+        self.pending = (state, t)
+        return None
+
+    def tick(self, t):
+        """A line for a quiet state that held for hold_s, or None."""
+        if self.pending is None or t - self.pending[1] < self.hold_s:
+            return None
+        state, self.pending = self.pending[0], None
+        return None if state == self.said else self._line(state)
+
+
 class MapGrowth:
     """Says how much of the map is known: at the first map, then whenever it grew by at least
     `step_m2` and `every_s` passed since the last line."""
@@ -189,9 +228,8 @@ def main(args=None):
                         qos_profile_sensor_data))
             self.growth = MapGrowth()
             self.create_subscription(String, "/drone/pilot/state", self.on_pilot, latched)
-            self.create_subscription(
-                String, "/rover/pilot/state",
-                lambda m: self.say("rover: " + ROVER_STATES.get(m.data, m.data)), latched)
+            self.rover_lines = RoverStateLines()
+            self.create_subscription(String, "/rover/pilot/state", self.on_rover, latched)
             self.create_subscription(OccupancyGrid, "/drone/map", self.on_map, latched)
             self.surveying = False
             self.create_subscription(
@@ -205,6 +243,11 @@ def main(args=None):
 
         def on_pilot(self, msg):
             self.say("drone: " + PILOT_STATES.get(msg.data, msg.data))
+
+        def on_rover(self, msg):
+            line = self.rover_lines.update(msg.data, time.monotonic())
+            if line:
+                self.say("rover: " + line)
 
         def on_survey(self, msg):
             self.surveying = True
@@ -220,6 +263,9 @@ def main(args=None):
 
         def tick(self):
             self.logic.tick(time.monotonic())
+            line = self.rover_lines.tick(time.monotonic())
+            if line:
+                self.say("rover: " + line)
             for line in self.logic.take_lines():
                 print(time.strftime("%H:%M:%S ") + line, flush=True)
             if self.logic.all_up and self.sensor_subs:

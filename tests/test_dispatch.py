@@ -165,3 +165,24 @@ def test_both_nav2_launches_start_the_watch():
     for name in ("rover_drive.launch.py", "drone_flight.launch.py"):
         text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch", name)).read()
         assert 'executable="nav2_watch"' in text, name
+
+
+def test_other_places_to_try_are_really_elsewhere():
+    # run 20261207_112007: the place next to Pump 2 failed; the next one must not be 0.3 m away
+    asset = (5.0, 4.0)
+    g = room(boxes=[(4.8, 3.8, 5.2, 4.2)])
+    poses = dispatch.view_poses(g, asset)
+    kept = dispatch.distinct(poses, 1.0)
+    assert kept[0] == poses[0] and len(kept) >= 3
+    for i, a in enumerate(kept):
+        for b in kept[i + 1:]:
+            assert math.dist(a[:2], b[:2]) >= 1.0
+    for x, y, _ in poses:                       # room: 0.7 m to anything, the default
+        assert g.clear(x, y, 0.7)
+
+
+def test_dispatcher_tries_other_places_not_the_same_one_again():
+    text = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
+                             "dispatcher.py")).read()
+    assert "dispatch.distinct(dispatch.view_poses(" in text
+    assert "trying another place" in text and "trying once more" not in text

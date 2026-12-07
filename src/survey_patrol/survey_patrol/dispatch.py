@@ -71,11 +71,13 @@ class Grid:
         return True
 
 
-def view_poses(grid, target, distances=(1.2, 1.6, 2.0, 2.5), directions=24, clearance_m=0.45):
+def view_poses(grid, target, distances=(1.2, 1.6, 2.0, 2.5), directions=24, clearance_m=0.7):
     """Places (x, y, yaw) to take a close-up of the asset at target (x, y) from, best first:
     the nearest distance first; at one distance, the free directions in turn. Each place is free
-    floor with clearance_m of free floor around it (the rover's radius 0.3 m and some room), sees
-    the asset (sight), and faces it (yaw)."""
+    floor with clearance_m of free floor around it, sees the asset (sight), and faces it (yaw).
+    clearance_m 0.7: the rover's radius 0.3 m and 0.4 m of room. With 0.45 m (run
+    20261207_112007) a place 0.45 m from Pump 2 lay in Nav2's inflated zone once the rover's own
+    lidar saw the pump: the rover stood still next to it ("Failed to make progress")."""
     tx, ty = target[0], target[1]
     out = []
     for d in distances:
@@ -84,6 +86,17 @@ def view_poses(grid, target, distances=(1.2, 1.6, 2.0, 2.5), directions=24, clea
             x, y = tx + d * math.cos(a), ty + d * math.sin(a)
             if grid.clear(x, y, clearance_m) and grid.sight((x, y), (tx, ty)):
                 out.append((x, y, math.atan2(ty - y, tx - x)))
+    return out
+
+
+def distinct(poses, apart_m=1.0):
+    """The poses in their order, without one closer than apart_m to a pose kept before it: other
+    places to try when one fails are then really elsewhere, not the next 15 degrees of the same
+    ring (0.3 m away, in front of the same obstacle)."""
+    out = []
+    for pose in poses:
+        if all(math.dist(pose[:2], kept[:2]) >= apart_m for kept in out):
+            out.append(pose)
     return out
 
 
