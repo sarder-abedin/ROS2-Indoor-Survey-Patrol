@@ -49,3 +49,22 @@ def test_link_lost_and_back():
     assert r.take_lines() == ["rover: link to PX4 up",
                               "rover: link to PX4 LOST (look at the rover tab)",
                               "rover: link to PX4 back"]
+
+
+def test_rover_state_lines_hide_nav2s_stops_and_starts():
+    from survey_patrol.readiness import ROVER_STATES, RoverStateLines
+    lines = RoverStateLines(hold_s=3.0)
+    assert lines.update("waiting", 0.0) == ROVER_STATES["waiting"]
+    assert lines.update("ready", 1.0) == ROVER_STATES["ready"]          # the help line, at once
+    # run 20261207_112007: ready / driving every second next to a pump
+    t = 2.0
+    for state in ("driving", "ready") * 5:
+        assert lines.update(state, t) is None
+        assert lines.tick(t + 0.9) is None
+        t += 1.0
+    assert lines.update("driving", t) is None
+    assert lines.tick(t + 3.0) == ROVER_STATES["driving"]               # held: said once
+    assert lines.tick(t + 9.0) is None
+    assert lines.update("ready", t + 10.0) is None
+    assert lines.tick(t + 13.0) == "stopped (waiting for the next goal)"
+    assert lines.update("px4_control", t + 14.0) == ROVER_STATES["px4_control"]   # at once

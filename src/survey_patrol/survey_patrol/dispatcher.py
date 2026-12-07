@@ -47,6 +47,9 @@ from std_msgs.msg import Bool, String
 from survey_patrol import dispatch
 
 CANDIDATES = 8          # viewing places per asset that the planner is asked about
+# reachable viewing places kept per asset: the first, and two to try when Nav2 cannot get the
+# rover to it (each at least 1 m from the others)
+PLACES = 3
 
 
 def say(text):
@@ -68,7 +71,7 @@ class Dispatcher(Node):
         self.speed = float(p("speed_m_s", 0.4).value)
         self.settle_s = float(p("settle_s", 1.5).value)
         self.ready_timeout_s = float(p("ready_timeout_s", 900.0).value)
-        self.goal_timeout_s = float(p("goal_timeout_s", 600.0).value)
+        self.goal_timeout_s = float(p("goal_timeout_s", 300.0).value)
         self.frame = f"{self.get_namespace().strip('/')}/map"
         self.grid = None
         self.pilot = None
@@ -217,20 +220,23 @@ class Dispatcher(Node):
                 say(f"dispatch FAILED: Nav2's {name} is not there (the drive_rover part)")
                 return self.write(report, 1)
 
-        # 1. a viewing place per asset that the planner can reach from the dock
-        places, reachable = [self.start], []
+        # 1. viewing places per asset that the planner can reach from the dock: the first is
+        # the one planned with, the others are tried when Nav2 cannot get the rover to it
+        places, reachable, options = [self.start], [], {}
         for asset in todo:
             target = asset["at_map"][:2]
-            found = None
-            for goal in dispatch.view_poses(self.grid, target)[:CANDIDATES]:
+            found = []
+            for goal in dispatch.distinct(dispatch.view_poses(self.grid, target))[:CANDIDATES]:
                 if self.plan(self.start, goal) is not None:
-                    found = goal
-                    break
-            if found is None:
+                    found.append(goal)
+                    if len(found) == PLACES:
+                        break
+            if not found:
                 say(f"dispatch: no reachable place to see {asset['id']} from: it is skipped")
                 report["unreachable"].append(asset["id"])
                 continue
-            places.append(found)
+            places.append(found[0])
+            options[asset["id"]] = found
             reachable.append(asset)
         if not reachable:
             say("dispatch: no suspicious asset can be reached")
@@ -256,13 +262,17 @@ class Dispatcher(Node):
         # 4. the visits
         started, previous = time.monotonic(), 0
         for k in order:
-            asset, goal = reachable[k - 1], places[k]
+            asset = reachable[k - 1]
             say(f"rover: driving to {asset['id']} ({asset['class']})")
-            reached, why = self.drive(goal)
-            if not reached:
-                say(f"rover: {asset['id']} not reached ({why}); trying once more in 5 s")
-                time.sleep(5.0)
+            tries = options[asset["id"]]
+            for n, goal in enumerate(tries, 1):
                 reached, why = self.drive(goal)
+                if reached:
+                    break
+                if n < len(tries):
+                    say(f"rover: {asset['id']} not reached ({why}); trying another place to "
+                        f"see it from ({n + 1} of {len(tries)})")
+                    time.sleep(2.0)
             stop = {"id": asset["id"], "class": asset["class"], "suspect": asset["suspect"],
                     "at_map": asset["at_map"], "view": [round(v, 3) for v in goal],
                     "path": [[round(x, 2), round(y, 2)] for x, y in
