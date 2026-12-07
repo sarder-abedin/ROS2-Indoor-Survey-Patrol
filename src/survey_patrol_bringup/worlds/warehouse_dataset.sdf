@@ -711,7 +711,7 @@
         <gravity>false</gravity>
         <inertial><mass>0.1</mass><inertia><ixx>0.0002</ixx><iyy>0.0002</iyy><izz>0.0002</izz></inertia></inertial>
         <sensor name="boxes" type="boundingbox_camera">
-          <topic>dataset/boxes</topic>
+          <topic>/dataset/boxes</topic>
           <camera>
             <box_type>visible_2d</box_type>
             <horizontal_fov>1.204</horizontal_fov>
