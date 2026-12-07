@@ -5,6 +5,9 @@
     settings.py ids                    the robots' ids, one per line
     settings.py vehicle <id> <field>   one value of a robot (fields: see VEHICLE_FIELDS)
     settings.py bridge <id>            the robot's ros_gz_bridge config (YAML) on stdout
+    settings.py rover_map              the saved map the rover drives on (rover_map: a path, or
+                                       latest: the newest survey map in ~/survey_logs)
+    settings.py rover_start            "x y yaw": the rover's dock in that map's frame
     settings.py check                  check everything; exit 1 with the reason
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
@@ -39,7 +42,9 @@ ROLES = {
     "rover": {"instance": 2, "autostart": 4009},   # PX4 airframe 4009_gz_r1_rover
 }
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
-           "flight_height_m": float, "survey": bool, "survey_timeout_min": float}
+           "flight_height_m": float, "survey": bool, "survey_timeout_min": float,
+           "rover_map": str}
+LOGS_ROOT = os.environ.get("SURVEY_LOGS_ROOT", os.path.expanduser("~/survey_logs"))
 # the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
 FLIGHT_HEIGHT_RANGE_M = (1.0, 4.0)
 VEHICLE_FIELDS = ("type", "instance", "fcu_url", "tgt_system", "model", "gz_model", "autostart",
@@ -232,6 +237,40 @@ def bridge_yaml(vehicle):
     return yaml.safe_dump(out, sort_keys=False)
 
 
+def rover_map(settings, logs_root=None):
+    """The saved map's yaml the rover drives on: rover_map as a path, or for "latest" the newest
+    <run>/survey/map.yaml under logs_root (a finished survey's map, scripts/drone.sh)."""
+    want = settings["rover_map"].strip()
+    if want != "latest":
+        path = os.path.abspath(os.path.expanduser(want))
+        if not os.path.isfile(path):
+            raise SettingsError(f"rover_map {want!r}: no such file.")
+        return path
+    root = logs_root or LOGS_ROOT
+    try:
+        runs = os.listdir(root)
+    except OSError:
+        runs = []
+    maps = [os.path.join(root, r, "survey", "map.yaml") for r in runs if r != "latest"]
+    maps = [m for m in maps if os.path.isfile(m)]
+    if not maps:
+        raise SettingsError(f"rover_map latest: no saved map in {root}/*/survey/map.yaml. "
+                            "Run a survey first (./run), or set rover_map to a map.yaml.")
+    return max(maps, key=os.path.getmtime)
+
+
+def rover_start(settings):
+    """(x, y, yaw) of the rover's dock in the saved map's frame. The map's origin is where the
+    drone started mapping: its dock, facing its dock's heading (slam_toolbox starts there)."""
+    drone, rover = settings["fleet"]["drone"], settings["fleet"]["rover"]
+    h = math.radians(drone.heading_deg)
+    dx, dy = rover.x - drone.x, rover.y - drone.y
+    x = math.cos(h) * dx + math.sin(h) * dy
+    y = -math.sin(h) * dx + math.cos(h) * dy
+    yaw = math.radians(rover.heading_deg - drone.heading_deg)
+    return x, y, math.atan2(math.sin(yaw), math.cos(yaw))
+
+
 def env_lines(settings):
     """`export NAME=value` lines (true/false as 1/0) for the shell."""
     lines = []
@@ -251,6 +290,8 @@ def main(argv=None):
     e.add_argument("overrides", nargs="*")
     sub.add_parser("ids")
     sub.add_parser("check")
+    sub.add_parser("rover_map")
+    sub.add_parser("rover_start")
     v = sub.add_parser("vehicle")
     v.add_argument("id")
     v.add_argument("field")
@@ -264,6 +305,10 @@ def main(argv=None):
             print("\n".join(env_lines(settings)))
         elif args.cmd == "ids":
             print("\n".join(fleet))
+        elif args.cmd == "rover_map":
+            print(rover_map(settings))
+        elif args.cmd == "rover_start":
+            print(" ".join(f"{v:.3f}" for v in rover_start(settings)))
         elif args.cmd == "check":
             robots = ", ".join(f"{v.id} ({v.model} on {v.dock})" for v in fleet.values())
             print(f"settings ok: {robots}; {len(settings['faults'])} fault(s) in the table")

@@ -12,7 +12,8 @@ usage: ./run [what]
                         one run with NAME=value, e.g.  ./run HEADLESS=1
   ./run stop            stops everything, checks nothing is left running
   ./run logs [N]        the last N lines (default 30) of every part, to paste into a chat
-  ./run view            RViz on the running survey
+  ./run view            RViz on the running survey (the drone)
+  ./run view rover      RViz on the rover: click "2D Goal Pose" and it drives there
   ./run shell           a terminal with ROS 2 and the workspace loaded
   ./run dataset         the training pictures, made in Gazebo (step 4; about 10 minutes)
   ./run train           trains the YOLO detector on them (step 4; slow on a CPU)
@@ -27,7 +28,7 @@ case "${1:-}" in
     [A-Z]*=*)   exec "$S/session.sh" "$@" ;;
     stop)       exec "$S/stop.sh" ;;
     logs)       shift; exec "$S/logs.sh" "$@" ;;
-    view)       exec "$S/view.sh" ;;
+    view)       shift; exec "$S/view.sh" "$@" ;;
     shell)      exec "$S/shell.sh" ;;
     dataset|train|screen)
                 what="$1"; shift; cd "$HERE"; exec "$S/ros.sh" python -m "screening.$what" "$@" ;;

@@ -8,6 +8,7 @@ and each sensor stream, and prints one short line per event:
     drone: 3D lidar at 10.0 Hz
     everything is up: 7 of 7 ...
 
+From step 5 on it tells the rover's pilot state (on the saved map: ready, driving, ...).
 From step 2 on it also tells the drone's flight (its pilot's state: taking off, flying, ...) and
 how its map grows ("drone: map 412 m2 known"), the test of step 2. From step 3 on it tells the
 survey's story (survey_mission's /drone/survey/events: "survey: 40% of the floor mapped", ...);
@@ -126,6 +127,13 @@ PILOT_STATES = {
     "px4_control": "PX4 took over (failsafe?): look at the sim and drone tabs",
     "landed": "landed",
 }
+ROVER_STATES = {
+    "waiting": "waiting until PX4 uses its position on the saved map (AMCL)",
+    "engaging": "PX4 uses the map position: arming in OFFBOARD",
+    "ready": "ready on the saved map: click a goal in RViz (./run view rover, '2D Goal Pose')",
+    "driving": "driving to the goal (Nav2)",
+    "px4_control": "PX4 took over (another mode): look at the sim and rover tabs",
+}
 
 
 class MapGrowth:
@@ -180,6 +188,9 @@ def main(args=None):
                         qos_profile_sensor_data))
             self.growth = MapGrowth()
             self.create_subscription(String, "/drone/pilot/state", self.on_pilot, latched)
+            self.create_subscription(
+                String, "/rover/pilot/state",
+                lambda m: self.say("rover: " + ROVER_STATES.get(m.data, m.data)), latched)
             self.create_subscription(OccupancyGrid, "/drone/map", self.on_map, latched)
             self.surveying = False
             self.create_subscription(

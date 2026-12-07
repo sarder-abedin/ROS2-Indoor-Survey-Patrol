@@ -48,7 +48,8 @@ bottom. To stop everything:
 | `./run NAME=value` | The same, with one setting changed, e.g. `./run HEADLESS=1`. |
 | `./run stop` | Stops everything. |
 | `./run logs [N]` | The last N lines of every part, to paste into a chat. |
-| `./run view` | RViz on the running survey. |
+| `./run view` | RViz on the running survey (the drone). |
+| `./run view rover` | RViz on the rover: click "2D Goal Pose" and it drives there (step 5). |
 | `./run shell` | A terminal with ROS 2 and the workspace loaded. |
 | `./run dataset` | Makes the training pictures in Gazebo (step 4). |
 | `./run train` | Trains the YOLO detector on them (step 4). |
