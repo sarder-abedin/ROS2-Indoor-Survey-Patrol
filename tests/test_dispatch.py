@@ -241,10 +241,6 @@ def test_truth_check_compares_in_the_map_frame():
     assert turned == pytest.approx((0.0, -1.0, math.pi / 2))
     assert T.error((0, 0, 3.1), (3, 4, -3.1)) == pytest.approx((5.0, 2 * math.pi - 6.2))
     assert T.yaw_of((0, 0, math.sin(0.5), math.cos(0.5))) == pytest.approx(1.0)
-    assert T.matches("r1_rover_survey_2", "r1_rover_survey_2")
-    assert T.matches("warehouse::r1_rover_survey_2", "r1_rover_survey_2")
-    assert T.matches("warehouse/r1_rover_survey_2", "r1_rover_survey_2")   # after the bridge
-    assert not T.matches("r1_rover_survey_20", "r1_rover_survey_2")
 
 
 def test_truth_check_is_started_and_bridged():
@@ -253,6 +249,36 @@ def test_truth_check_is_started_and_bridged():
     assert 'executable="truth_check"' in text
     bridge = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                                "bridge_rover.yaml")).read()
-    assert "/world/{world}/dynamic_pose/info" in bridge and "rover/truth/poses" in bridge
+    # run 20261207_145040: dynamic_pose/info has no names; the model's own PosePublisher instead
+    assert "/model/{model}/pose" in bridge and "rover/truth/pose" in bridge
+    assert "dynamic_pose" not in bridge.split("Not /world")[0]
+    sdf = open(os.path.join(REPO, "src", "survey_patrol_bringup", "models", "r1_rover_survey",
+                            "model.sdf")).read()
+    assert "gz-sim-pose-publisher-system" in sdf
+    assert "<publish_model_pose>true</publish_model_pose>" in sdf
     rover = open(os.path.join(REPO, "scripts", "rover.sh")).read()
     assert "truth_origin:=$(cfg vehicle drone pose)" in rover
+
+
+def test_freest_heading_points_away_from_the_near_hits():
+    # run 20261207_145040: 1080 beams from -135 deg, hits 0.32 m away at 26..36 deg (front left)
+    inc = math.radians(270) / 1079
+    a0 = math.radians(-135)
+    ranges = []
+    for i in range(1080):
+        deg = math.degrees(a0 + i * inc)
+        ranges.append(0.32 if 20 <= deg <= 40 else (1.0 if deg > 40 else math.inf))
+    heading, room = dispatch.freest_heading(ranges, a0, inc)
+    assert math.degrees(heading) < -10 and room == pytest.approx(3.0)   # to the right: free
+    near = dispatch.nearest_hit(ranges, a0, inc)
+    assert 0.38 < near < 0.42                    # 0.32 m from the lidar, 0.1 m ahead of centre
+    assert dispatch.freest_heading([], 0.0, 0.1) is None
+    assert dispatch.nearest_hit([math.inf, math.nan], 0.0, 0.1) is None
+    assert dispatch.freest_heading([math.nan] * 100, 0.0, 0.05)[1] == 0.0
+
+
+def test_dispatcher_turns_to_the_open_side():
+    text = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
+                             "dispatcher.py")).read()
+    assert "dispatch.freest_heading(" in text and "disable_collision_checks" in text
+    assert "turn.target_yaw = math.pi" not in text

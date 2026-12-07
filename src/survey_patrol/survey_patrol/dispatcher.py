@@ -12,7 +12,8 @@ takes least time, then drives back to its dock. Runs in the rover's namespace (/
        global_costmap/clear_entirely_global_costmap, local_costmap/clear_entirely_local_costmap
                                nav2_msgs/ClearEntireCostmap  when Nav2 says "Start occupied"
        global_costmap/get_cost_global_costmap  nav2_msgs/GetCosts  the cost under the rover then
-       spin, drive_on_heading  nav2_msgs/Spin, DriveOnHeading  turn round and move away from it
+       spin, drive_on_heading  nav2_msgs/Spin, DriveOnHeading  turn to the most open side the
+                               lidar sees (scan, sensor_msgs/LaserScan) and move away
   files
        assets                  the screening's asset list (<run>/survey/assets.yaml): positions
                                on the drone's map, which is the rover's map (the saved map)
@@ -46,7 +47,7 @@ from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, LaserScan
 from std_msgs.msg import Bool, String
 
 from survey_patrol import dispatch
@@ -56,6 +57,8 @@ CANDIDATES = 8          # viewing places per asset that the planner is asked abo
 # rover to it (each at least 1 m from the others)
 PLACES = 3
 STEP_AWAY_M = 0.5       # how far the rover drives away from a place Nav2 calls "occupied"
+# half the r1_rover's diagonal (0.45 m x 0.33 m): with nothing nearer, it can turn on the spot
+TURN_CLEAR_M = 0.28
 
 
 def say(text):
@@ -112,6 +115,9 @@ class Dispatcher(Node):
 
     def on_image(self, msg):
         self.image = msg
+
+    def on_scan(self, msg):
+        self.scan = msg
 
     # -- helpers (the main thread) -----------------------------------------------------------
     @staticmethod
@@ -200,7 +206,8 @@ class Dispatcher(Node):
     def unstick(self, step, at):
         """Nav2's default tree has no recovery for "Start occupied": every goal then fails at
         once (run 20261207_114622). Step 1: clear both costmaps (old lidar marks under the
-        rover). Step 2: turn round and drive STEP_AWAY_M forward (the rover cannot reverse)."""
+        rover). Step 2: turn to the most open side the lidar sees and drive up to STEP_AWAY_M
+        forward (the rover cannot reverse)."""
         where = f" at ({at[0]:.2f}, {at[1]:.2f})" if at else ""
         before = self.cost_at(at)
         cost = "" if before is None else f", cost {before} there"
@@ -212,16 +219,38 @@ class Dispatcher(Node):
                 + ("" if after is None else f", cost there now {after}") + "; trying again")
             time.sleep(1.0)                    # the costmaps fill again from the lidar
             return
-        say(f"rover: still in an obstacle{where}{cost}: turning round and driving "
-            f"{STEP_AWAY_M} m away")
-        turn = Spin.Goal()
-        turn.target_yaw = math.pi
-        turn.time_allowance.sec = 20
-        status, _ = self.goal_result(self.spin, turn, 30.0)
-        if status != GoalStatus.STATUS_SUCCEEDED:
-            say(f"rover: the turn did not finish (status {status})")
+        # Turn toward the most open side the lidar sees, not simply round: run 20261207_145040,
+        # the nearest hits were 0.32 m away on the front left and Nav2 refused the 180 deg turn
+        # ("Collision Ahead" in the local costmap). With nothing within TURN_CLEAR_M a turn on
+        # the spot touches nothing, so then the turn skips Nav2's collision check.
+        self.scan = None
+        sub = self.create_subscription(LaserScan, "scan", self.on_scan, qos_profile_sensor_data)
+        self.wait(lambda: self.scan is not None, 3.0)
+        self.destroy_subscription(sub)
+        scan, heading, room, near = self.scan, math.pi, None, None
+        if scan is not None:
+            ranges = list(scan.ranges)
+            best = dispatch.freest_heading(ranges, scan.angle_min, scan.angle_increment)
+            near = dispatch.nearest_hit(ranges, scan.angle_min, scan.angle_increment)
+            if best is not None:
+                heading, room = best
+        distance = STEP_AWAY_M if room is None else max(0.2, min(STEP_AWAY_M, room - 0.4))
+        free_turn = near is not None and near >= TURN_CLEAR_M
+        say(f"rover: still in an obstacle{where}{cost}: turning {math.degrees(heading):.0f} deg "
+            + ("(no lidar scan) " if scan is None else
+               f"to the most open side ({room:.1f} m free; nearest hit {near:.2f} m) ")
+            + f"and driving {distance:.1f} m")
+        if abs(heading) > math.radians(10):
+            turn = Spin.Goal()
+            turn.target_yaw = float(heading)
+            turn.time_allowance.sec = 20
+            if hasattr(turn, "disable_collision_checks"):
+                turn.disable_collision_checks = free_turn
+            status, _ = self.goal_result(self.spin, turn, 30.0)
+            if status != GoalStatus.STATUS_SUCCEEDED:
+                say(f"rover: the turn did not finish (status {status})")
         away = DriveOnHeading.Goal()
-        away.target.x = STEP_AWAY_M
+        away.target.x = float(distance)
         away.speed = 0.2
         away.time_allowance.sec = 15
         status, _ = self.goal_result(self.heading, away, 25.0)

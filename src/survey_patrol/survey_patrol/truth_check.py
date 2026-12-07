@@ -6,16 +6,18 @@ several times in seconds (slam_to_px4: "PX4's position is 9.02 m and 163 deg fro
 pose"), and Nav2 then said "Start occupied" at places where the rover could not be. The logs do
 not say which position was right. Gazebo knows: this node compares.
 
-  in   truth/poses   tf2_msgs/TFMessage  Gazebo's /world/<world>/dynamic_pose/info (ros_gz_bridge,
-                     config/bridge_rover.yaml): the pose of every moving model in the world frame
+  in   truth/pose    geometry_msgs/PoseStamped  the rover model's pose in Gazebo's world (its
+                     PosePublisher, models/r1_rover_survey/model.sdf; ros_gz_bridge,
+                     config/bridge_rover.yaml)
        /tf           <id>/map -> <id>/base_link (AMCL + robot_localization)
   out  the log       every report_s: the error; at once (at most every warn_every_s) when it is
                      more than warn_m: a WARNING line with both positions
        <csv>         when the parameter csv is set: time, true x y yaw, AMCL x y yaw, error
 
-Parameters: model (the rover's name in Gazebo), origin_x, origin_y, origin_yaw (where the map's
-origin is in Gazebo's world: the drone's dock, where slam_toolbox started), warn_m, report_s,
-warn_every_s, csv. The arithmetic (to_map, error) has no ROS in it: tests/test_dispatch.py.
+Parameters: model (the rover's name in Gazebo, for the log), origin_x, origin_y, origin_yaw (where
+the map's origin is in Gazebo's world: the drone's dock, where slam_toolbox started), warn_m,
+report_s, warn_every_s, csv. The arithmetic (to_map, error, yaw_of) has no ROS in it:
+tests/test_dispatch.py.
 """
 
 import math
@@ -42,12 +44,6 @@ def yaw_of(q):
     return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
 
 
-def matches(name, model):
-    """Whether a pose name is the model: also scoped names, world::model in Gazebo, world/model
-    after ros_gz_bridge (it turns "::" into "/")."""
-    return name == model or name.endswith("::" + model) or name.endswith("/" + model)
-
-
 def _wrap(a):
     return math.atan2(math.sin(a), math.cos(a))
 
@@ -60,7 +56,7 @@ def main(args=None):
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
     from rclpy.time import Time
-    from tf2_msgs.msg import TFMessage
+    from geometry_msgs.msg import PoseStamped
     from tf2_ros import Buffer, TransformException, TransformListener
 
     class TruthCheck(Node):
@@ -81,14 +77,14 @@ def main(args=None):
             self.last_report = self.last_warn = time.monotonic()
             self.started = time.monotonic()
             self.said_no_truth = False
-            self.messages, self.names = 0, set()
+            self.messages = 0
             self.out = open(csv, "a", buffering=1) if csv else None
             if self.out is not None and self.out.tell() == 0:
                 self.out.write("t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m,"
                                "error_deg\n")
             self.buffer = Buffer()
             self.listener = TransformListener(self.buffer, self)
-            self.create_subscription(TFMessage, "truth/poses", self.on_truth,
+            self.create_subscription(PoseStamped, "truth/pose", self.on_truth,
                                      qos_profile_sensor_data)
             self.create_timer(0.5, self.check)
             self.get_logger().info(
@@ -99,25 +95,19 @@ def main(args=None):
 
         def on_truth(self, msg):
             self.messages += 1
-            if len(self.names) < 40:
-                self.names.update(tf.child_frame_id for tf in msg.transforms)
-            for tf in msg.transforms:
-                if matches(tf.child_frame_id, self.model):
-                    t, r = tf.transform.translation, tf.transform.rotation
-                    self.truth = to_map((t.x, t.y, yaw_of((r.x, r.y, r.z, r.w))), self.origin)
-                    self.truth_t = time.monotonic()
-                    return
+            t, r = msg.pose.position, msg.pose.orientation
+            self.truth = to_map((t.x, t.y, yaw_of((r.x, r.y, r.z, r.w))), self.origin)
+            self.truth_t = time.monotonic()
 
         def check(self):
             now = time.monotonic()
             if self.truth is None or now - self.truth_t > 2.0:
                 if not self.said_no_truth and now - self.started > 30.0:
                     self.said_no_truth = True
-                    names = ", ".join(sorted(self.names)[:40]) or "none"
                     self.get_logger().warning(
-                        f"no pose of {self.model} from Gazebo on truth/poses in 30 s (the "
-                        f"bridge_rover part): no comparison. {self.messages} messages arrived; "
-                        f"names in them: {names}")
+                        f"no pose of {self.model} from Gazebo on truth/pose in 30 s (the "
+                        f"bridge_rover part, Gazebo's PosePublisher): no comparison "
+                        f"({self.messages} messages arrived)")
                 return
             try:
                 tf = self.buffer.lookup_transform(self.map_frame, self.base_frame, Time())
