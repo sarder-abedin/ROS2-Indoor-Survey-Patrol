@@ -141,6 +141,8 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 
 Newest first:
 
+- 2026-12-07: added `docs/TRAINING.md`: the training process, PyTorch on the GPU (ROCm pin,
+  what the PC needs) and a debugging table with every fault of the step-4 runs.
 - 2026-12-07: step 4 done. Your real run passed: precision 0.82, recall 1.00 (22 found, 18
   real, all found). 4 of 6 steps done.
 - 2026-12-07: step-4 fix 5: `./run screen` stopped when it wrote `assets.yaml`:
@@ -740,6 +742,8 @@ rover visits.
   true assets (`maps/warehouse_assets.yaml`): a found asset counts when it has the right class
   and is within 1 m of the true asset's box.
 - The truth is used only for the dataset's labels and aim, and for the score.
+
+How to run and debug it: [TRAINING.md](TRAINING.md).
 
 **Which.** ultralytics 8.4.228 (AGPL-3.0), PyTorch 2.15.0 (CPU build) or 2.14.1 (ROCm build), Gazebo's bounding-box camera
 and Label system, rosbag2_py, OpenCV (system). All in `.venv`, never in a ROS node.
