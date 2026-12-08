@@ -6,20 +6,6 @@
 #   frames, topics      the rover's: rover/*, the scan /rover/localization/scan (rover_scan:
 #                       stamped now, frame rover/lidar_link), the map /rover/map
 #   max_laser_range 12  the rover's lidar range (scan_odometry's range_max)
-#   do_loop_closing false
-#                       Run 20261208_152130: the rover's pose was within 0.12 m of the truth
-#                       for 9 minutes; then in one scan (15:31:36.3 to 36.8, at 0.48 m/s,
-#                       wheels and lidar odometry normal) it jumped 2.2 m along the aisle
-#                       between racks RB and RC, and stayed there: the map got its walls a
-#                       second time, 1 to 2 m off, and AMCL started the dispatch 2.1 m off.
-#                       Only a loop closure moves the pose more than the scan match's
-#                       +-0.25 m (correlation_search_space_dimension 0.5). At 0.26 m the
-#                       aisles are two long walls of pallet loads: matched along the aisle,
-#                       every shift fits. The rover does not need its own loop closures: its
-#                       map frame comes from the drone's map (the anchor on its dock, then
-#                       the fit to the drone's voxels), and the drone's map passed its truth
-#                       check in both runs. Without them its pose can drift slowly, but it
-#                       cannot jump.
 # The map frame: slam_toolbox puts its first node at the odometry's pose, and the rover's
 # odometry starts at the rover's dock in the drone's map frame (ekf initial_state,
 # launch/rover_odometry.launch.py). So rover/map is the drone's map frame from the start.
@@ -76,7 +62,7 @@
     link_match_minimum_response_fine: 0.1
     link_scan_maximum_distance: 1.5
     loop_search_maximum_distance: 3.0
-    do_loop_closing: false             # see the header
+    do_loop_closing: true
     loop_match_minimum_chain_size: 10
     loop_match_maximum_variance_coarse: 3.0
     loop_match_minimum_response_coarse: 0.35

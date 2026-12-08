@@ -246,14 +246,24 @@ def build(run, height_m, log=print):
                           f"{math.degrees(motion[2]):+.1f} deg "
                           f"({'applied' if ok else 'NOT applied: a poor match'}); after: "
                           f"median {after[0]:.2f} m, {100 * after[1]:.0f}% within 0.10 m")
-            off = S.regions_off(S.transform(rover_occ, motion) if ok else rover_occ, matcher)
-            say_off = ("; ".join(f"x {x:.0f}..{x + 10:.0f} y {y:.0f}..{y + 10:.0f}: {n} cells, "
-                                 f"{100 * share:.0f}%" for x, y, n, share in off) or "none")
-            off_note = (f"rover map squares (10 m, map frame) where less than half of its "
-                        f"walls lie within 0.3 m of the drone's: {say_off}")
+            # check 1: the rover's map square by square against the drone's; the rover's data
+            # in a square that fails is left out (walls, free floor and track)
+            squares = S.check_squares(rover_map.centres(rover_map.data == S.OCCUPIED), low,
+                                      matcher)
+            off = sorted(k for k, v in squares.items() if v[0] == "off")
+            unchecked = sorted(k for k, v in squares.items() if v[0] == "not checked")
             if off:
-                off_note += (" (the rover's SLAM pose was off there: its walls are drawn in the "
-                             "wrong place)")
+                rover_map = S.without_squares(rover_map, off)
+                if len(track):
+                    track = track[~S.in_squares(track, off)]
+            judged = sum(1 for v in squares.values() if v[0] in ("ok", "off"))
+            off_note = (f"rover map checked against the drone's in {S.SQUARE_M:.0f} m squares "
+                        f"(map frame): {judged} judged, {len(off)} failed"
+                        + (f" and LEFT OUT (the rover's pose was wrong while it drew them): "
+                           f"{named_squares(off, squares)}" if off else "")
+                        + (f"; not checked (the drone saw nothing there): "
+                           f"{named_squares(unchecked, squares)}"
+                           if unchecked else ""))
         else:
             rover_note = "rover map used as it is (too few drone voxels to compare)"
     say(rover_note)
@@ -315,6 +325,12 @@ def keyframe_truth(path, keyframes, motions):
             f"{np.percentile(b, 95):.2f} m, largest {b.max():.2f} m; after: median "
             f"{np.median(a):.2f} m, 95 % {np.percentile(a, 95):.2f} m, largest {a.max():.2f} m; "
             f"made worse by more than 0.2 m: {worse}")
+
+
+def named_squares(keys, squares):
+    return ", ".join(f"x {x:.0f}..{x + S.SQUARE_M:.0f} y {y:.0f}..{y + S.SQUARE_M:.0f} "
+                     f"({squares[(x, y)][1]} walls, {100 * squares[(x, y)][2]:.0f}% agree)"
+                     for x, y in keys)
 
 
 def moved_grid(grid, motion):

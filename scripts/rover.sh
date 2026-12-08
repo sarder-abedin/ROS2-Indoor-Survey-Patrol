@@ -56,7 +56,8 @@ if [ -n "${DRY_RUN:-}" ]; then
     if [ "$WHAT" = map ] && [ "${SURVEY:-0}" = 1 ]; then
         amcl_cmd "$RUN_SURVEY/shared/rover_map.yaml" "<end x>" "<end y>" "<end yaw>"
         echo "BEFORE: ros2 run survey_patrol start_pose (the odometry to the dock x $x y $y yaw $yaw)"
-        echo "THEN: python -m screening.shared_map $LOG; ${cmd[*]}"
+        echo "THEN: python -m screening.shared_map $LOG;" \
+             "python -m screening.start_place (check 2); ${cmd[*]}"
     fi
     exit 0
 fi
@@ -150,6 +151,19 @@ case "$WHAT" in
                 read -r x y yaw < <(python3 -c 'import sys, yaml
 p = yaml.safe_load(open(sys.argv[1]))
 print(p["x"], p["y"], p["yaw"])' "$OUT/end_pose.yaml")
+            fi
+            # check 2: the rover finds its place on the map with its lidar; the pose its
+            # SLAM ended with is not trusted (run 20261208_152130: 2.1 m off)
+            echo "Check 2: the rover finds its place on the map with its lidar ..."
+            place="$OUT/start_place.txt"
+            rm -f "$place"
+            (cd "$REPO" && python -m screening.start_place "$map" "$x" "$y" "$yaw" "$place") \
+                >"$LOG/start_place.log" 2>&1 || true
+            grep -E '^start_place:' "$LOG/start_place.log" \
+                || { tail -n 5 "$LOG/start_place.log"; echo "start_place FAILED: AMCL starts" \
+                     "from the SLAM pose, NOT checked." >&2; }
+            if [ -s "$place" ]; then
+                read -r x y yaw < "$place"
             fi
             echo "Switching from SLAM to AMCL on $map at x $x m, y $y m, heading $yaw rad."
             kill -INT "$slam" 2>/dev/null || true

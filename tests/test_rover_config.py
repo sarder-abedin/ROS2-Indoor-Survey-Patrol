@@ -174,8 +174,6 @@ def test_rover_slam_is_in_the_drones_frame():
         "rover/map", "rover/odom", "rover/base_link")
     assert p["scan_topic"] == "/rover/localization/scan" and p["map_name"] == "/rover/map"
     assert p["mode"] == "mapping"
-    # run 20261208_152130: a loop closure in a rack aisle moved the rover 2.2 m in one scan
-    assert p["do_loop_closing"] is False
     text = open(os.path.join(BRINGUP, "launch", "rover_odometry.launch.py")).read()
     assert '"initial_state": initial_state(x, y, yaw)' in text
 

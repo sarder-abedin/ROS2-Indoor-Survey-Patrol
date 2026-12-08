@@ -625,6 +625,7 @@ its SLAM map to AMCL on it.
   shared: floor per keyframe: z <z> m in the map frame, 5 to 95 %: <a> to <b> m (PX4's height drift); <n> keyframes with too little floor left out of the rover's layer
   shared: keyframe poses against Gazebo's truth (simulation only, <n> keyframes): SLAM's error before the correction median <m> m, 95 % <m> m, largest <m> m; after: median <m> m, 95 % <m> m, largest <m> m; made worse by more than 0.2 m: <k>
   shared: rover map against the drone's voxels at 0.1 to 0.7 m: median <m> m, <p>% within 0.10 m; best fit (<dx>, <dy>) m <deg> deg (applied); after: median <m> m, <p>% within 0.10 m
+  shared: rover map checked against the drone's in 10 m squares (map frame): <J> judged, <F> failed and LEFT OUT (...): x <a>..<b> y <c>..<d> (<n> walls, <p>% agree), ...; not checked (the drone saw nothing there): ...
   shared: rover's map: <A> m2 free, <B> m2 occupied (<V> drone voxels at the rover's height, rover track <T> poses): <path>
   ```
 - **How to read it:**
@@ -642,7 +643,11 @@ its SLAM map to AMCL on it.
   - Line 4 is Phase 2's test: the rover's map and the drone's voxels must agree. "after:" with a
     median of 0.05 m or less and 80 % or more within 0.10 m is good. "NOT applied: a poor match"
     means the two maps do not fit: send this file and `map_rover.log`.
-  - Line 5: the rover's map. A small free area means the rover drove little and the drone saw
+  - Line 5 (check 1): squares where the rover's walls do not lie on the drone's. The rover's
+    SLAM pose was wrong while it drew them; its data there is left out of the rover's map.
+    "0 failed" is good. Failed squares: look at `rover_truth.csv` for when its pose went wrong.
+    "not checked": the drone saw nothing there; the rover's data is kept as it is.
+  - Line 6: the rover's map. A small free area means the rover drove little and the drone saw
     little floor.
 
 ### `grep -E "survey:|slam_toolbox takes|pause" ~/survey_logs/latest/survey_drone.log | tail -8`
@@ -655,6 +660,18 @@ its SLAM map to AMCL on it.
   every keyframe are from one SLAM state. "pause_new_measurements service is not there" or "did
   NOT confirm the pause": SLAM keeps taking scans on the dock (its pose can run away while the
   rover drives past): send the log.
+
+### `grep -A1 "Check 2" ~/survey_logs/latest/map_rover.log` (and `start_place.log`)
+
+- **When:** after the surveys, at the switch from the rover's SLAM to AMCL (check 2).
+- **Output:** `start_place: the SLAM pose (<x>, <y>) m <deg> deg: <p>% of the scan on the map's
+  walls; the best place within 3 m: <q>%, <d> m away.` and then one of: "The SLAM pose is right:
+  AMCL starts at ...", "WARN: the rover is NOT where its SLAM says: AMCL starts at ..., <m> m
+  from it", "WARN: no place fits the scan well: AMCL starts from the SLAM pose, NOT checked".
+- **How to read it:** "NOT where its SLAM says" with a few metres: the rover's SLAM jumped
+  during the survey (check `shared.txt` line 5 and `rover_truth.csv`); AMCL starts at the place
+  the scan fits. "no fit": the rover is more than 3 m from its SLAM pose, or the map lacks what
+  it sees: send `start_place.log`.
 
 ### `./run shared [RUN]`
 

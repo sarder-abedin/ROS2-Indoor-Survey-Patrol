@@ -120,6 +120,41 @@ its scans. PR #49 reads SLAM's answer instead (slam_toolbox 2.10, Lyrical, publi
 The check stays the same: `shared.txt` line 3 against Gazebo's truth, and the goal 95 % within
 0.3 m. A run from before PR #49 has no SLAM poses: `./run shared` on it moves no keyframe.
 
+Run 20261208_152130 (after PR #49) showed:
+
+* The drone's keyframes are now as good as its map. SLAM moved its own poses by at most 0.12 m.
+  The error left against Gazebo (median 0.18 m) is the same at every speed and standing still:
+  the drone's whole map frame is about 0.12 m and 0.3 deg from Gazebo's (`mapcheck` best fit
+  (-0.09, +0.07) m). It is not in the keyframes, and the truth check is not late (the error
+  along the path at 0.3 to 0.6 m/s: -0.01 m). The drone's map passed (`GOOD`).
+* The rover's SLAM jumped 2.2 m in one scan (15:31:36.3 to 36.8, at 0.48 m/s, odometry normal)
+  in the aisle between racks RB and RC, and kept the error. Only a loop closure moves its pose
+  that far in one scan. The rover then drew its walls a second time, 1 to 2 m off; the shared
+  map took them; AMCL started from SLAM's last pose and the whole dispatch was 2.1 m off.
+  Nothing checked the rover's data: the whole-map fit stayed at median 0.05 m.
+
+The fault is not that the rover maps: it is that its data was trusted without a check. The rule
+from here, for any building: **the drone's map is the reference** (its truth check passed in
+every run); the rover takes part in the mapping, and its data is checked against the drone's
+before it is used:
+
+* Check 1 (`./run shared`, `shared.check_squares`): the rover's map against the drone's walls at
+  0.1 to 0.7 m, in 10 m squares. A square fails when less than half of its rover walls have a
+  drone wall within 0.3 m; the rover's walls, free floor and track in it are left out (the
+  drone's data still fills it). A square where the drone saw nothing is kept and marked "not
+  checked". `shared.txt` lists both.
+* Check 2 (`screening/start_place.py`, at the switch from SLAM to AMCL): the rover finds its
+  place on the shared map with one lidar scan, within 3 m and 15 deg of the pose its SLAM ended
+  with. AMCL starts there. SLAM's pose is kept unless another place fits clearly better (15 %
+  more of the scan on walls): many places in a warehouse look alike.
+* The values (10 m, 0.3 m, half; 3 m, 15 deg, 15 %) are general rules for "agrees with the
+  reference", not measured from this warehouse; they are choices and are listed here.
+* The rover's loop closures stay on. One jump does not show whether they help or hurt over a
+  survey; the next runs' `rover_truth.csv` shows it.
+
+Not solved by this: after a jump the rover's later data is lost, and on its way back to its dock
+it can still miss the dock (it drives on its wrong pose); check 2 corrects it only at the switch.
+
 The order from here, one pull request each, each tested in a real run:
 
 1. The rover's anchor and the zero-velocity update (section 3). Test: `rover_truth.csv`'s first
@@ -158,6 +193,8 @@ The code is built and its tests pass, but these points are proven only by a real
   are recorded (checked in the Lyrical release list and the source, not on the user's computer);
   `pause_new_measurements` stops its scans; one node's correction moves the keyframes after it
   to within the final map's error (only the arithmetic is tested; a run shows it).
+- Check 2 finds the rover's place from one scan on its dock (only tested with made-up scans; a
+  run shows it). A place out of its reach (more than 3 m off) is not found: it says "no fit".
 - A keyframe stamped in the short time between a scan and SLAM's processing of it was made with
   the node before; it takes the newer node's motion. The two differ only at a loop closure.
 - Smac 2D takes a change of `GridBased.allow_unknown` while it runs.
