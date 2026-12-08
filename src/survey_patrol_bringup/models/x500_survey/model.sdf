@@ -19,8 +19,9 @@
                (OakD-Lite's IMX214 has no <topic>: scoped default name)
     depth      /depth_camera  (OakD-Lite sets <topic>depth_camera</topic>: a GLOBAL name)
     flow, rangefinder: read by PX4 itself (GZBridge.cpp), no ROS bridge
+    true pose  /x500_survey_1/pose  (PosePublisher, for truth_check only)
   config/bridge_drone.yaml bridges the first three to /drone/points, /drone/camera/image_raw and
-  /drone/camera/depth.
+  /drone/camera/depth, and the true pose to /drone/truth/pose.
 -->
 <sdf version='1.9'>
   <model name='x500_survey'>
@@ -150,6 +151,19 @@
       <parent>base_link</parent>
       <child>lidar_sensor_link</child>
     </joint>
+
+    <!-- The true pose, for truth_check only (diagnosis, docs/PLAN.md phase 0): the model's pose
+         in the world on /x500_survey_<instance>/pose, as the rover's -->
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_model_pose>true</publish_model_pose>
+      <publish_link_pose>false</publish_link_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+      <publish_collision_pose>false</publish_collision_pose>
+      <publish_sensor_pose>false</publish_sensor_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <update_frequency>10</update_frequency>
+    </plugin>
 
   </model>
 </sdf>

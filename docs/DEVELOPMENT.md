@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-07 (step 4 done: your real run passed).
+Last updated: 2026-12-08 (step 6: the shared map of docs/PLAN.md is built, in test).
 
 **Progress: 4 of 6 steps done. 2 steps left (5, 6).** The count changes only when your
 real run of a step passes.
@@ -31,6 +31,22 @@ each time something changes.
 
 ### Current state
 
+- **Step 6: the shared map (option B of [PLAN.md](PLAN.md)) is built, not yet run.** Your run
+  20261208_091036 showed two faults that tuning does not fix: the drone's map is a slice at 2 m
+  (the rover bumps into low objects it does not have), and assets were placed off by 1 to 3 m
+  (from SLAM's pose when the picture was taken, or from the depth). Now, with SURVEY=1:
+  - The drone and the rover survey at the same time. The rover explores the floor with its own
+    SLAM (explore_lite) in the drone's map frame and ends on its dock.
+  - The drone records a 3D keyframe cloud each second, and Gazebo's true pose (truth_check).
+  - After both surveys, `python -m screening.shared_map` corrects each drone keyframe against the
+    drone's final map, builds voxels (0.1 m, seen in 2 or more keyframes), and makes the rover's
+    map: low objects (0.1 to 0.7 m above the floor) plus the rover's own map
+    (`survey/shared/rover_map.yaml`). The rover then switches from SLAM to AMCL on it.
+  - The screening corrects each camera pose, leaves out detections behind a wall ("hidden"), and
+    keeps an asset only if it was seen from places at least 1 m apart. Some assets can be lost;
+    that is accepted (PLAN.md).
+  - Not proven: see PLAN.md, section 8. The next run shows each point in `shared.txt`,
+    `./run mapcheck`, `views.csv` and `drone_truth.csv` ([DEBUGGING.md section 12](DEBUGGING.md#12-the-shared-map-docsplanmd)).
 - **Step 6 is built (PRs #27, #28), in test.** After the survey, the screening, the rover's
   dispatch to every suspect (OR-Tools order, close-ups) and the HTML report run by themselves.
   Your run 20261207_112007 (`./run SURVEY=0`): Nav2 came up, OR-Tools planned
@@ -177,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: the shared map (docs/PLAN.md, option B). New: `survey_cloud` node (drone
+  keyframes), the drone's truth_check, `screening/shared.py` and `screening/shared_map.py` (ICP
+  correction, voxels, rover layer), the rover's survey (`rover_slam`, `rover_survey`; Smac's
+  `allow_unknown` true only during the survey), the rover parts odom_rover / map_rover /
+  drive_rover / survey_rover (`loc_rover` is gone), the screening's pose correction, line-of-sight
+  check and 1 m baseline (`survey/views.csv`), `./run mapcheck` against the true solids at the
+  rover's height. SURVEY=0 works as before (AMCL on the saved map).
 - 2026-12-08: the EKF drops a wheel speed more than 2 standard deviations from its own speed
   (odom0_twist_rejection_threshold 2), and the wheel odometry sends at most 30 Hz (the lidar's
   rate). Run 20261208_091036 (with alpha4 0.2 and beam skipping): on the way to gauge_4, at map
@@ -423,12 +446,14 @@ Newest first:
 | The Linux default UDP socket buffers (208 KiB) with Fast DDS on UDP only | Run 20261207_113327: the rover never armed (pilot: "MAVROS's service mavros/set_mode is not there", 2+ min); bt_navigator: follow_path not found in 60 s, two times; the drone's slam_toolbox "Node not found" | Images and point clouds go through the same UDP sockets; full buffers drop packets (`nstat` UdpRcvbufErrors 230 million). Lost discovery packets: processes miss each other for minutes. A longer wait (60 s) did not help. | 4 MiB send and receive buffers in the Fast DDS profile; doctor checks the Linux limits. To prove on the next run. |
 | bt_navigator's `wait_for_service_timeout` 10000 ms | Rover bringup aborted twice (runs 20261207_111409, _112914): "follow_path action server not available after waiting for 10.00s" | Discovery between the Nav2 servers is slow while all parts start at once; the controller had been active 12 s. | 60000 ms; nav2_watch stays as the second line. |
 | Viewing places with 0.45 m of free floor on the saved map, one retry to the same place (step 6, run 20261207_112007) | The rover stood 2.5 min next to Pump 2: "Failed to make progress" | The place was free on the drone's map, but in Nav2's inflated zone around the pump that the rover's lidar saw. The same place again can fail the same way. | 0.7 m of free floor; up to 3 places at least 1 m apart, tried in turn. |
+| Tune AMCL and the odometry on the drone's 2 m slice (step 6, runs 20261207 to 20261208_091036) | Each run lost the rover or placed assets wrong in a new place | The map lacks what the rover's lidar sees, and SLAM's pose errors go into the asset places. Each fix moved the fault. | Stopped (your decision). docs/PLAN.md: the drone and the rover survey together; a shared map. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
 ### Next step
 
-1. Your real run of step 6 (the commands are in [Step 6: Test](#step-6-dispatch-and-report)).
-   Send `./run logs 80` if it stops.
+1. Your real run with `./run SURVEY=1`: the shared map (PLAN.md phases 0 to 4). Send
+   `survey/shared/shared.txt`, `./run mapcheck` on `survey/shared/rover_map.yaml`, the tail of
+   `drone_truth.csv` and the screening summary. Send `./run logs 80` if it stops.
 
 ## Steps
 

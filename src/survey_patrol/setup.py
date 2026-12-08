@@ -23,6 +23,7 @@ setup(
             "slam_to_px4 = survey_patrol.slam_to_px4:main",
             "drone_pilot = survey_patrol.drone_pilot:main",
             "survey_camera = survey_patrol.survey_camera:main",
+            "survey_cloud = survey_patrol.survey_cloud:main",
             "survey_mission = survey_patrol.survey_mission:main",
             "wheel_odometry = survey_patrol.wheel_odometry:main",
             "scan_odometry = survey_patrol.scan_odometry:main",

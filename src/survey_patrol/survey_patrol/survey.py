@@ -23,7 +23,7 @@ class Survey:
         exploring    explore_lite sends Nav2 to the nearest unmapped edge, again and again
         saving_map   explore_lite has none left (or time is up): Nav2's map_saver saves the map
         to_dock      Nav2 flies the drone back to its start, the dock (0, 0 in the map)
-        landing      the pilot lands it
+        landing      the pilot lands it (not with lands=False: the rover, docs/PLAN.md)
         done         landed: the survey is over (the recording is closed)
 
     Feed it what happens (map_area, explore_status, pilot, map_saved, dock_reached) and call
@@ -37,12 +37,14 @@ class Survey:
     """
 
     def __init__(self, floor_m2, timeout_s=1800.0, report_step_pct=10, dock_tries=2,
-                 landing_timeout_s=90.0):
+                 landing_timeout_s=90.0, lands=True):
         self.floor_m2 = float(floor_m2)
         self.timeout_s = float(timeout_s)
         self.step = int(report_step_pct)
         self.dock_tries = int(dock_tries)
         self.landing_timeout_s = float(landing_timeout_s)
+        # False for the rover (docs/PLAN.md option B): back on its dock, the survey is done
+        self.lands = bool(lands)
         self.landing_since = None
         self.state = None
         self.started = None
@@ -58,7 +60,7 @@ class Survey:
     def start(self, t):
         self.state, self.started = "exploring", t
         self.lines.append("started: exploring by itself (explore_lite picks the nearest "
-                          "unmapped edge, Nav2 flies there)")
+                          f"unmapped edge, Nav2 {'flies' if self.lands else 'drives'} there)")
 
     def percent(self):
         return 100.0 * self.area_m2 / self.floor_m2 if self.floor_m2 > 0 else 0.0
@@ -103,7 +105,7 @@ class Survey:
             self.actions.append("done")
             return
         self.state, self.tries = "to_dock", 1
-        self.lines.append("flying back to the dock")
+        self.lines.append("flying back to the dock" if self.lands else "driving back to the dock")
         self.actions.append("go_dock")
 
     def dock_reached(self, ok):
@@ -113,6 +115,12 @@ class Survey:
             self.tries += 1
             self.lines.append("Nav2 did not reach the dock: trying again")
             self.actions.append("go_dock")
+            return
+        if not self.lands:
+            self.state = "done"
+            self.lines.append("back on the dock: the survey is done" if ok else
+                              "Nav2 could not reach the dock: the survey ends where the rover is")
+            self.actions.append("done")
             return
         self.state = "landing"
         self.lines.append("over the dock: landing" if ok else

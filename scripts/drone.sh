@@ -12,9 +12,13 @@ set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WHAT="${1:?usage: drone.sh slam|flight|survey}"
 HEIGHT="${FLIGHT_HEIGHT_M:-2.0}"
-OUT="${SURVEY_LOG_DIR:-$HOME/survey_logs/$(date +%Y%m%d_%H%M%S)}/survey"
+LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/$(date +%Y%m%d_%H%M%S)}"
+OUT="$LOG/survey"
+cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
 case "$WHAT" in
-    slam)   cmd=(ros2 launch survey_patrol_bringup drone_slam.launch.py "height_m:=$HEIGHT") ;;
+    slam)   cmd=(ros2 launch survey_patrol_bringup drone_slam.launch.py "height_m:=$HEIGHT"
+                 "truth_model:=$(cfg vehicle drone gz_model)"
+                 "truth_origin:=$(cfg vehicle drone pose)" "truth_csv:=$LOG/drone_truth.csv") ;;
     flight) cmd=(ros2 launch survey_patrol_bringup drone_flight.launch.py "height_m:=$HEIGHT") ;;
     survey) cmd=(ros2 launch survey_patrol_bringup drone_survey.launch.py "out_dir:=$OUT"
                  "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}") ;;

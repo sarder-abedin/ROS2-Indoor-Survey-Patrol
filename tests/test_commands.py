@@ -29,6 +29,32 @@ def test_run_without_the_survey_has_no_survey_part(sandbox):
     assert done.returncode == 0, done.stderr
     assert "SURVEY=0" in done.stdout and "survey_drone" not in done.stdout
     assert "part flight_drone:" in done.stdout
+    assert "survey_rover" not in done.stdout
+    for part in ("odom_rover", "map_rover", "drive_rover"):
+        assert f"part {part}:" in done.stdout
+
+
+def test_run_with_the_survey_has_the_rovers_survey(sandbox):
+    # docs/PLAN.md option B: the rover maps the floor while the drone flies
+    env, _ = sandbox
+    done = run(["./run", "SURVEY=1"], dict(env, DRY_RUN="1"))
+    assert done.returncode == 0, done.stderr
+    for part in ("odom_rover", "map_rover", "drive_rover", "survey_rover", "survey_drone"):
+        assert f"part {part}:" in done.stdout
+    assert "part loc_rover:" not in done.stdout
+
+
+def test_rover_sh_dry_run(sandbox):
+    env, _ = sandbox
+    for what, want in (("odom", "rover_odometry.launch.py"), ("survey", "rover_survey.launch.py"),
+                       ("drive", "rover_drive.launch.py")):
+        done = run(["scripts/rover.sh", what], dict(env, DRY_RUN="1", SURVEY="1"))
+        assert done.returncode == 0, done.stderr
+        assert want in done.stdout and "y:=12.000" in done.stdout or what == "drive"
+    done = run(["scripts/rover.sh", "map"], dict(env, DRY_RUN="1", SURVEY="1"))
+    assert done.returncode == 0, done.stderr
+    assert "rover_slam.launch.py" in done.stdout
+    assert "screening.shared_map" in done.stdout and "shared/rover_map.yaml" in done.stdout
 
 
 def test_run_refuses_a_typo_and_starts_nothing(sandbox):

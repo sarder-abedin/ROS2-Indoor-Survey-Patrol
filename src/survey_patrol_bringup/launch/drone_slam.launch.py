@@ -14,6 +14,9 @@ The chain, all in the namespace /drone, every frame starting with drone/:
   drone/map -> drone/base_link
     -> slam_to_px4 (survey_patrol)         /drone/mavros/vision_pose/pose: PX4 fuses it
                                            (EKF2_EV_CTRL 9); /drone/slam/px4_agrees
+  /drone/truth/pose (Gazebo) + the TF
+    -> truth_check (survey_patrol)         diagnosis only (docs/PLAN.md phase 0): the SLAM
+                                           pose's error against Gazebo's, in truth_csv
 
 slam_toolbox is a lifecycle node: scripts/slam_activate.sh configures and activates it and keeps
 asking until it is active (a lost request left a drone without a map in ROS2-Gazebo-Simulation).
@@ -53,8 +56,15 @@ def slice_params(height_m):
     }
 
 
+def truth_origin(text):
+    """truth_check's map origin from "x,y,z,roll,pitch,yaw" (settings.py vehicle drone pose)."""
+    x, y, _, _, _, yaw = (float(v) for v in text.split(","))
+    return {"origin_x": x, "origin_y": y, "origin_yaw": yaw}
+
+
 def _nodes(context):
-    height = float(context.launch_configurations["height_m"])
+    cfg = context.launch_configurations
+    height = float(cfg["height_m"])
     share = get_package_share_directory("survey_patrol_bringup")
     config = os.path.join(share, "config")
     return [
@@ -72,6 +82,9 @@ def _nodes(context):
         ExecuteProcess(cmd=["bash", os.path.join(share, "scripts", "slam_activate.sh"), NS],
                        name="slam_activate", output="screen"),
         Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
+        Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
+             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"], "source": "SLAM",
+                          "warn_m": 0.3, **truth_origin(cfg["truth_origin"])}]),
     ]
 
 
@@ -79,5 +92,11 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("height_m", default_value="2.0",
                               description="the flying height above the start (m): the slice"),
+        DeclareLaunchArgument("truth_model", default_value="x500_survey_1",
+                              description="the drone's model name in Gazebo (truth_check)"),
+        DeclareLaunchArgument("truth_origin", default_value="3,10,0,0,0,0",
+                              description="the map's origin in Gazebo's world (truth_check)"),
+        DeclareLaunchArgument("truth_csv", default_value="",
+                              description="truth_check's CSV file; empty: none"),
         OpaqueFunction(function=_nodes),
     ])

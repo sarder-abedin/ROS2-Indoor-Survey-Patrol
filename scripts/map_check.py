@@ -4,6 +4,9 @@
     ./run mapcheck                  the newest saved map (as the rover's rover_map: latest)
     ./run mapcheck ~/survey_logs/<run>              that run's survey/map.yaml
     ./run mapcheck path/to/map.yaml
+    ./run mapcheck ~/survey_logs/<run>/survey/shared/rover_map.yaml   the rover's layer of the
+                                    shared map (docs/PLAN.md): compared with the true solids at
+                                    0.1 to 0.7 m (pumps, conveyor, motor, pallets, desk ...)
 
 The map's walls (its occupied cells) are put into the warehouse through the drone's dock (the
 map's origin is where the drone started mapping). Each wall cell is compared with the true solids
@@ -16,6 +19,7 @@ at the slice's height (worlds/warehouse.yaml, the same file Gazebo's world is ma
               but its origin is off. Large distances after it too: the map is bent (drift).
   per region  10 m x 10 m squares of the warehouse: how far off the map is there, and in which
               direction. This shows where in the survey the drift happened.
+  missing     the true solids in the band with no wall cell near them: what the map lacks.
 
 No ROS and no simulator: plain Python with numpy. The truth is used for this check only.
 """
@@ -44,18 +48,24 @@ REGION_M = 10.0
 
 
 # ------------------------------------------------------------------ the truth
-def true_rects(flight_height_m, spec=None):
+def true_rects(flight_height_m, spec=None, band=None, with_ids=False):
     """(x0, y0, x1, y1) of every solid the lidar slice cuts: walls, racks, machines, pipes,
-    clutter that reach into the band flight_height_m - 0.5 .. + 0.3 m."""
+    clutter that reach into the band flight_height_m - 0.5 .. + 0.3 m (or band: (low, high) m).
+    with_ids: also the solids' ids (racks: their id)."""
     lay = make_warehouse.Layout(spec or make_warehouse.load_spec())
-    lo, hi = flight_height_m - SLICE_BELOW_M, flight_height_m + SLICE_ABOVE_M
-    boxes = [s.box for s in lay.building + lay.machines + lay.clutter
-             if s.visual and s.id != "ceiling"]
+    lo, hi = band or (flight_height_m - SLICE_BELOW_M, flight_height_m + SLICE_ABOVE_M)
+    solids = [s for s in lay.building + lay.machines + lay.clutter
+              if s.visual and s.id != "ceiling"]
+    boxes = [s.box for s in solids]
+    ids = [s.id for s in solids]
     for rack in lay.spec["racks"]:
         x0, y0, x1, y1 = (float(v) for v in rack["rect"])
         boxes.append((x0, y0, 0.0, x1, y1, float(rack["height_m"])))
-    rects = [(b[0], b[1], b[3], b[4]) for b in boxes if b[2] < hi and b[5] > lo]
-    return np.array(rects, dtype=float)
+        ids.append(rack["id"])
+    keep = [i for i, b in enumerate(boxes) if b[2] < hi and b[5] > lo]
+    rects = np.array([(boxes[i][0], boxes[i][1], boxes[i][3], boxes[i][4]) for i in keep],
+                     dtype=float)
+    return (rects, [ids[i] for i in keep]) if with_ids else rects
 
 
 def nearest_on_rects(points, rects):
@@ -171,19 +181,36 @@ def regions(points, rects, size=REGION_M):
     return out
 
 
-def check(map_yaml, dock_xy, dock_heading_deg, flight_height_m, spec=None):
+# the rover's layer of the shared map (screening/shared_map.py): what the rover can bump into
+ROVER_BAND_M = (0.1, 0.7)
+FOUND_M = 0.15       # a solid is in the map when a wall cell is this near its outline
+
+
+def missing_solids(world, rects, ids, found_m=FOUND_M):
+    """The ids of the true solids with no map wall cell within found_m of them."""
+    out = []
+    for rect, sid in zip(rects, ids):
+        _, d = nearest_on_rects(world, rect.reshape(1, 4))
+        if not (d <= found_m).any():
+            out.append(sid)
+    return out
+
+
+def check(map_yaml, dock_xy, dock_heading_deg, flight_height_m, spec=None, band=None):
     raw, res = occupied_points(map_yaml)
     if len(raw) == 0:
         raise ValueError(f"{map_yaml}: no occupied cell")
     world = to_world(raw, dock_xy[0], dock_xy[1], math.radians(dock_heading_deg))
-    rects = true_rects(flight_height_m, spec)
+    rects, ids = true_rects(flight_height_m, spec, band, with_ids=True)
     _, d0 = nearest_on_rects(world, rects)
     dx, dy, turn, moved = best_fit(world, rects)
     _, d1 = nearest_on_rects(moved, rects)
     return {"map": map_yaml, "cells": int(len(world)), "resolution": res,
             "as_saved": summary(d0),
             "fit": {"dx_m": dx, "dy_m": dy, "turn_deg": math.degrees(turn), **summary(d1)},
-            "regions": regions(world, rects)}
+            "regions": regions(world, rects),
+            "band": band or (flight_height_m - SLICE_BELOW_M, flight_height_m + SLICE_ABOVE_M),
+            "missing": missing_solids(world, rects, ids)}
 
 
 def verdict(result):
@@ -220,6 +247,10 @@ def report(result):
         mark = "  <-" if med > 0.3 else ""
         lines.append(f"  x {x0:4.0f}..{x0 + REGION_M:<3.0f} y {y0:4.0f}..{y0 + REGION_M:<3.0f} "
                      f"{n:6d}  {med:5.2f} m  ({ox:+.2f}, {oy:+.2f}) m{mark}")
+    lo, hi = result["band"]
+    missing = result["missing"]
+    lines.append(f"true solids at {lo:g} to {hi:g} m with no wall cell within {FOUND_M:g} m: "
+                 + (", ".join(missing) if missing else "none"))
     lines.append(verdict(result))
     return "\n".join(lines)
 
@@ -247,7 +278,10 @@ def main(argv=None):
         print(f"mapcheck: {exc}", file=sys.stderr)
         return 1
     drone = s["fleet"]["drone"]
-    result = check(map_yaml, (drone.x, drone.y), drone.heading_deg, s["flight_height_m"])
+    # the rover's layer of the shared map holds what is near the floor, not the drone's slice
+    band = ROVER_BAND_M if os.path.basename(map_yaml) == "rover_map.yaml" else None
+    result = check(map_yaml, (drone.x, drone.y), drone.heading_deg, s["flight_height_m"],
+                   band=band)
     print(report(result))
     return 0
 

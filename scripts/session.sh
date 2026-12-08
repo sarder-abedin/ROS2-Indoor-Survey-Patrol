@@ -8,8 +8,10 @@
 #             its map and position (slam_drone), Nav2 and pilot   drone.sh slam|flight|survey)
 #             (flight_drone), the survey (survey_drone)
 #   rover     everything of the rover: sensor bridge, MAVROS,    (bridge.sh, link.sh,
-#             its position on the saved map (loc_rover), Nav2     rover.sh loc|drive)
-#             and pilot (drive_rover)
+#             its odometry (odom_rover), its map frame: SLAM in   rover.sh odom|map|drive|survey)
+#             the survey, then AMCL on the shared map (map_rover),
+#             Nav2 and pilot (drive_rover), its survey of the floor
+#             (survey_rover, docs/PLAN.md)
 #   scenario  the story of the run, one short line per event    (survey_patrol's readiness node,
 #             and the mission: screening, dispatch, report)       scripts/mission.sh)
 #
@@ -105,8 +107,12 @@ while read -r id; do
             PARTS+=("drone|survey_drone|$WAIT $S/drone.sh survey")
         fi
     fi
-    if [ "$id" = rover ]; then     # step 5: the rover drives on the saved map
-        PARTS+=("rover|loc_rover|$WAIT $S/rover.sh loc" "rover|drive_rover|$WAIT $S/rover.sh drive")
+    if [ "$id" = rover ]; then     # steps 5 and 6, docs/PLAN.md: odometry, map frame, driving
+        PARTS+=("rover|odom_rover|$WAIT $S/rover.sh odom" "rover|map_rover|$WAIT $S/rover.sh map"
+                "rover|drive_rover|$WAIT $S/rover.sh drive")
+        if [ "$SURVEY" = 1 ]; then     # option B: the rover maps the floor while the drone flies
+            PARTS+=("rover|survey_rover|$WAIT $S/rover.sh survey")
+        fi
     fi
 done < <(python3 "$S/settings.py" ids)
 PARTS+=("scenario|readiness|$WAIT $S/ros.sh ros2 run survey_patrol readiness")

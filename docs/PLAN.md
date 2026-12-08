@@ -1,0 +1,103 @@
+# Plan: one shared map from the drone and the rover (option B)
+
+This plan replaces the run-by-run tuning of steps 3 to 6. Each phase has a test. A phase is done
+only when its test passes in a real run. When a test fails, the next change comes from a
+measurement, not from a new number.
+
+## 1. Why
+
+Three faults came back in every run of step 6. They have one cause: the system had one flat map,
+cut from the drone's 3D lidar at the flying height (1.5 to 2.3 m).
+
+| Fault | Evidence | Cause |
+|---|---|---|
+| The rover is lost; viewing places are blocked | AMCL jumps of 0.4 to 0.8 m next to Pump 2; motor_1 never reached (runs 20261207_153237 to 20261208_085615) | Pumps (1.0 m), the conveyor (0.9 m), its motor (1.1 m), the pallets and the desk are not in the map. The rover's lidar (0.26 m) sees them. |
+| The rover's odometry falls short | The wheels said 0.00 m/s while the rover moved 0.25 m/s (run 20261208_091036) | Skid steering slides in turns. Fixed apart (lidar odometry, PR #39; the EKF drops wheel speeds far from its own, PR #43). |
+| Duplicate assets | 6 copies 0.5 to 1.5 m south of the true assets, two behind a wall; 3 false assets on a rack end (run 20261208_091036) | Every detection was put on the map, also where the map shows it cannot be. Not known yet: the drone's pose or the depth. |
+
+## 2. The idea
+
+* Both robots survey at the same time: the drone the upper levels (and the pictures), the rover
+  the floor level. Each makes its own SLAM map; both maps are in one frame from the start.
+* After the survey, one program builds the **shared map** from all the data:
+  a 3D grid of occupied cells (voxels, 0.1 m) from the drone's 3D lidar, the drone's 2D map, and
+  the rover's 2D map.
+* Every later part reads the shared map: the rover's localization (AMCL), its Nav2, the
+  dispatch's viewing places, and the screening's checks of the asset positions.
+* An asset position that the geometry forbids is dropped (for example: behind a wall as seen
+  from the camera). Some real assets can be lost that way; a false asset is worse than a missed
+  one.
+
+## 3. Frames
+
+* One frame for everything: the drone's map frame. Its origin is the drone's dock (D1), facing
+  east. The docks are fixed, measured points (maps/warehouse_docks.yaml), as in a real
+  warehouse.
+* The rover's odometry starts at the rover's dock in that frame (robot_localization
+  `initial_state`, from `settings.py rover_start`). slam_toolbox starts its map at the odometry's
+  pose, so the rover's SLAM map is in the drone's frame from the start, without a later jump.
+* After the survey, the shared-map program measures how well the two maps agree (scan matching
+  on the walls both robots see) and corrects the rover map by that amount if the match is good.
+
+## 4. The run with SURVEY=1 (what happens, in order)
+
+1. Both robots start. The drone flies and explores (explore_lite, as before). The rover explores
+   the floor at the same time (slam_toolbox mapping, explore_lite, Nav2).
+2. The drone records its pictures and, at each keyframe, a thinned 3D lidar cloud with its
+   origin (`survey/cloud`, `survey/cloud_origin`).
+3. Each robot goes back to its dock. The drone lands. The rover saves its map
+   (`survey/rover/map.yaml`), its driven track (`survey/rover/track.csv`) and its end pose.
+4. The shared-map program (`python -m screening.shared_map`) builds `survey/shared/`:
+   * `rover_map.yaml/.pgm`: the rover's map. Occupied: the rover's own map, plus the drone's
+     voxels at 0.1 to 0.7 m. Free: where the rover drove or its lidar saw free floor, or where
+     the drone's lidar hit the floor. Unknown elsewhere.
+   * `voxels.npz`: the occupied voxels (for the screening's checks).
+   * `corrections.csv`: the drone's keyframe poses corrected against its final map.
+   * `shared.txt`: the numbers (map agreement, corrections) for the run log.
+5. The rover's localization starts on `rover_map.yaml` (map_server + AMCL), at its end pose.
+6. The screening puts each detection on the map with the corrected pose, drops the ones the
+   voxels forbid, keeps an asset only if 2 camera places at least 1 m apart saw it, and writes
+   one line per view to `survey/views.csv`.
+7. The dispatch and the report, as before, on the shared map.
+
+With SURVEY=0 the rover drives on the newest saved `shared/rover_map.yaml` (or, for an older
+survey without it, on `map.yaml`).
+
+## 5. Phases and tests
+
+| Phase | What | Test in a real run |
+|---|---|---|
+| 0. Measure | The drone gets a true-pose check (Gazebo's pose against the SLAM pose: `drone_truth.csv`). The screening writes `views.csv`. The drone records keyframe clouds. | One SURVEY=1 run: the CSVs say whether the duplicates come from the drone's pose or from the depth. |
+| 1. Shared map | `screening/shared_map.py`: voxels, the drone's corrected poses, the rover's map from both robots. | The rover's map has the pumps, the conveyor, the motor, the pallets and the desk (`./run mapcheck` on it). |
+| 2. Rover in the survey | The rover explores the floor while the drone flies; both maps in one frame. | `shared.txt`: the rover map and the drone map agree within 0.1 m on the walls. |
+| 3. Geometric screening | Occlusion check against the voxels; 2 camera places at least 1 m apart. | No asset behind a wall; no duplicate. Precision and recall measured as they are. |
+| 4. Dispatch on the shared map | AMCL and Nav2 on `rover_map.yaml`; the viewing places on it. | `./run` does the whole scenario unattended: every reachable suspect visited, the rover back on its dock, AMCL error below 0.3 m. |
+
+All phases are built together (they need each other's data), but each has its own test and its
+own lines in the run log of [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## 6. What is not in this plan
+
+* A second drone (option C): it adds a third PX4, SLAM and Nav2 to the computer, has little room
+  above 2 m (pipes at 4.5 and 5.0 m, racks 6.5 m), and does not fix the floor map.
+* Tuning the merge radius or AMCL numbers against this warehouse's true asset list.
+
+## 7. Open decisions
+
+* The spec's test for the screening asks for precision and recall of at least 0.8. With
+  "a false asset is worse than a missed one" recall can fall below 0.8. The score shows both;
+  whether the spec's number changes is your decision.
+* The spec's order (the drone surveys, then the rover patrols) changes: the rover also surveys.
+
+## 8. Unverified
+
+The code is built and its tests pass, but these points are proven only by a real run:
+
+- slam_toolbox puts the rover's first node at its odometry pose, so the rover's map is in the
+  drone's frame (the EKF starts at the dock with `initial_state`).
+- Smac 2D takes a change of `GridBased.allow_unknown` while it runs.
+- `sensor_msgs_py` is installed with ROS.
+- The rover's explore time and the CPU load with both surveys at once.
+- The gap in PX4's vision position while the rover switches from SLAM to AMCL.
+- Whether the asset places were off from SLAM's pose or from the depth (`views.csv` and
+  `drone_truth.csv` show it).

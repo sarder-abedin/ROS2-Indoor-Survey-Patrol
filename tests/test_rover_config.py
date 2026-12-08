@@ -61,7 +61,11 @@ def test_localization_launch_fills_in_the_map_and_start():
     assert map_params == {"yaml_filename": "/m/map.yaml"}
     assert (pose["initial_pose.x"], pose["initial_pose.y"], pose["initial_pose.yaw"]) == (
         0.0, 12.0, 0.5)
-    assert set(module.SENSORS) == {"lidar_link", "camera_link"}
+    odometry = launch_module("rover_odometry.launch.py")
+    assert set(odometry.SENSORS) == {"lidar_link", "camera_link"}
+    # the odometry starts at the dock in the drone's frame: the rover's SLAM map is in it too
+    state = odometry.initial_state(0.0, 12.0, 0.5)
+    assert len(state) == 15 and (state[0], state[1], state[5]) == (0.0, 12.0, 0.5)
 
 
 def test_rover_launches_have_no_bond_and_no_tf_remap():
@@ -69,7 +73,8 @@ def test_rover_launches_have_no_bond_and_no_tf_remap():
     container = open(os.path.join(BRINGUP, "..", "survey_patrol", "survey_patrol",
                                   "nav2_container.py")).read()
     assert '"bond_timeout": 0.0' in container and "remappings" not in container
-    for name in ("rover_localization.launch.py", "rover_drive.launch.py"):
+    for name in ("rover_localization.launch.py", "rover_drive.launch.py",
+                 "rover_survey.launch.py"):
         text = open(os.path.join(BRINGUP, "launch", name)).read()
         assert '"bond_timeout": 0.0' in text or "nav2_container.container(" in text, name
         assert "remappings" not in text, name
@@ -133,3 +138,27 @@ def test_wheels_do_not_outvote_the_lidar():
     with open(os.path.join(REPO, "src/survey_patrol/survey_patrol/wheel_odometry.py")) as f:
         text = f.read()
     assert "MAX_RATE_HZ = 30.0" in text and "min_period_ns" in text
+
+
+def test_rover_map_latest_prefers_the_shared_map(tmp_path):
+    s = settings.load(environ={})
+    path = tmp_path / "run_a" / "survey" / "map.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("image: map.pgm\n")
+    assert settings.rover_map(s, logs_root=str(tmp_path)) == str(path)
+    shared = path.parent / "shared" / "rover_map.yaml"
+    shared.parent.mkdir()
+    shared.write_text("image: rover_map.pgm\n")
+    assert settings.rover_map(s, logs_root=str(tmp_path)) == str(shared)
+    assert settings.survey_folder(str(shared)) == str(path.parent)
+    assert settings.survey_folder(str(path)) == str(path.parent)
+
+
+def test_rover_slam_is_in_the_drones_frame():
+    p = load("slam_rover.yaml")["/**"]["ros__parameters"]
+    assert (p["map_frame"], p["odom_frame"], p["base_frame"]) == (
+        "rover/map", "rover/odom", "rover/base_link")
+    assert p["scan_topic"] == "/rover/localization/scan" and p["map_name"] == "/rover/map"
+    assert p["mode"] == "mapping"
+    text = open(os.path.join(BRINGUP, "launch", "rover_odometry.launch.py")).read()
+    assert '"initial_state": initial_state(x, y, yaw)' in text

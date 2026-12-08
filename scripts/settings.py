@@ -6,7 +6,9 @@
     settings.py vehicle <id> <field>   one value of a robot (fields: see VEHICLE_FIELDS)
     settings.py bridge <id>            the robot's ros_gz_bridge config (YAML) on stdout
     settings.py rover_map              the saved map the rover drives on (rover_map: a path, or
-                                       latest: the newest survey map in ~/survey_logs)
+                                       latest: the newest survey's map in ~/survey_logs: its
+                                       shared/rover_map.yaml if it has one, else its map.yaml)
+    settings.py survey_folder <map>    the survey folder of such a map
     settings.py rover_start            "x y yaw": the rover's dock in that map's frame
     settings.py check                  check everything; exit 1 with the reason
 
@@ -256,7 +258,17 @@ def rover_map(settings, logs_root=None):
     if not maps:
         raise SettingsError(f"rover_map latest: no saved map in {root}/*/survey/map.yaml. "
                             "Run a survey first (./run), or set rover_map to a map.yaml.")
-    return max(maps, key=os.path.getmtime)
+    newest = max(maps, key=os.path.getmtime)
+    # the shared map's rover layer when that survey has one (docs/PLAN.md option B)
+    shared = os.path.join(os.path.dirname(newest), "shared", "rover_map.yaml")
+    return shared if os.path.isfile(shared) else newest
+
+
+def survey_folder(map_yaml):
+    """The survey folder of a map the rover drives on: <run>/survey for survey/map.yaml and for
+    survey/shared/rover_map.yaml."""
+    folder = os.path.dirname(os.path.abspath(map_yaml))
+    return os.path.dirname(folder) if os.path.basename(folder) == "shared" else folder
 
 
 def rover_start(settings):
@@ -292,6 +304,8 @@ def main(argv=None):
     sub.add_parser("check")
     sub.add_parser("rover_map")
     sub.add_parser("rover_start")
+    f = sub.add_parser("survey_folder")
+    f.add_argument("map")
     v = sub.add_parser("vehicle")
     v.add_argument("id")
     v.add_argument("field")
@@ -307,6 +321,8 @@ def main(argv=None):
             print("\n".join(fleet))
         elif args.cmd == "rover_map":
             print(rover_map(settings))
+        elif args.cmd == "survey_folder":
+            print(survey_folder(args.map))
         elif args.cmd == "rover_start":
             print(" ".join(f"{v:.3f}" for v in rover_start(settings)))
         elif args.cmd == "check":

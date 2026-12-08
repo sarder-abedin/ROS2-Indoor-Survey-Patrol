@@ -9,16 +9,23 @@ marks the suspects.
 
     ./run screen [RUN_FOLDER]     (default: the last run, ~/survey_logs/latest)
 
+With the shared map (screening/shared_map.py, docs/PLAN.md option B): each picture's camera pose
+is corrected (shared/corrections.csv), a detection behind a wall as the camera saw it is left out
+(shared/voxels.npz), and an asset is kept only if two camera places at least --min-baseline apart
+saw it. A false asset is worse than a missed one.
+
 Writes into <run>/survey/:
   assets.yaml   the asset list: id, class, position on the map and in the warehouse, views,
                 suspect (from the fault table); the input of the rover's dispatch (step 6)
   assets/       the best picture of each asset, with its box
   screening.txt the score: precision and recall against the true assets
+  views.csv     one line per detection: camera, correction, class, point, status, asset
 
 Only the score reads the true assets (maps/warehouse_assets.yaml); the list never does.
 """
 
 import argparse
+import math
 import os
 import shutil
 import sys
@@ -31,6 +38,7 @@ if __package__ in (None, ""):
 
 from screening import assets as geo  # noqa: E402
 from screening import common  # noqa: E402
+from screening import shared  # noqa: E402
 
 NS = "drone"
 TOPICS = {f"/{NS}/survey/{t}": t for t in ("image", "depth", "camera_pose", "camera_info",
@@ -68,8 +76,18 @@ def k_of(info):
     return float(info.k[0]), float(info.k[4]), float(info.k[2]), float(info.k[5])
 
 
-def detect(pictures, model, args, np, cv2):
-    """Every detection with its map point. Pictures in batches, so YOLO runs fast."""
+def detect(pictures, model, args, np, cv2, geometry=None):
+    """Every detection with its map point. Pictures in batches, so YOLO runs fast.
+
+    geometry (docs/PLAN.md phase 3, from the shared map; None or {} without one):
+      corrections  the drone's pose corrections by time (shared/corrections.csv): each picture's
+                   camera pose is moved by the correction at its time
+      occupied, voxel_m  the occupied voxels: a detection whose line from the camera crosses one
+                   (more than 0.3 m from both ends) is behind something: status "hidden"
+    Each detection has status "ok" or "hidden"; only "ok" ones are merged."""
+    geometry = geometry or {}
+    corrections = geometry.get("corrections") or []
+    occupied, voxel_m = geometry.get("occupied"), geometry.get("voxel_m", 0.1)
     out, batch = [], 8
     for start in range(0, len(pictures), batch):
         group = pictures[start:start + batch]
@@ -83,20 +101,59 @@ def detect(pictures, model, args, np, cv2):
             d = pic["depth"]
             depth = np.frombuffer(bytes(d.data), np.float32).reshape(d.height, d.step // 4)
             k, k_d = k_of(pic["camera_info"]), k_of(pic["depth_info"])
+            stamp_msg = pic["camera_pose"].header.stamp
+            stamp = stamp_msg.sec + stamp_msg.nanosec * 1e-9
             pose = pic["camera_pose"].pose
             position = (pose.position.x, pose.position.y, pose.position.z)
             q = pose.orientation
+            quat = (q.x, q.y, q.z, q.w)
+            motion = geo.correction_at(corrections, stamp)
+            if motion is not None:
+                position, quat = geo.corrected_pose(position, quat, motion)
             for box, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(),
                                       result.boxes.conf.tolist()):
                 dist = geo.depth_at(depth, box, k, k_d, (d.width, d.height))
                 if dist is None or dist > args.max_range:
                     continue
                 u, v = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-                out.append({"class": model.names[int(cls)], "conf": float(conf),
-                            "at": geo.to_map(u, v, dist, k, position, (q.x, q.y, q.z, q.w)),
+                at = geo.to_map(u, v, dist, k, position, quat)
+                status = "ok"
+                if occupied is not None and shared.hidden(position, at, occupied, voxel_m):
+                    status = "hidden"
+                out.append({"class": model.names[int(cls)], "conf": float(conf), "at": at,
                             "size": geo.width_m(box, dist, k), "picture": start + index,
-                            "box": [round(b, 1) for b in box], "distance": dist})
+                            "box": [round(b, 1) for b in box], "distance": dist,
+                            "camera": position, "stamp": stamp, "correction": motion,
+                            "status": status})
     return out
+
+
+def load_geometry(survey, np):
+    """The shared map's corrections and voxels (screening/shared_map.py), or {} without them."""
+    folder = os.path.join(survey, "shared")
+    geometry = {"corrections": geo.read_corrections(os.path.join(folder, "corrections.csv"))}
+    voxels = os.path.join(folder, "voxels.npz")
+    if os.path.isfile(voxels):
+        data = np.load(voxels)
+        geometry["occupied"] = set(map(tuple, data["keys"].tolist()))
+        geometry["voxel_m"] = float(data["voxel_m"])
+    return geometry
+
+
+def write_views(detections, path):
+    """views.csv: one line per detection (docs/PLAN.md phase 0): when, where the camera was, the
+    pose correction used, what was seen, where it was put, and what became of it."""
+    with open(path, "w") as handle:
+        handle.write("picture,t,cam_x,cam_y,cam_z,corr_x,corr_y,corr_deg,class,conf,distance,"
+                     "x,y,z,status,asset\n")
+        for det in detections:
+            cx, cy, cz = det["camera"]
+            corr = det["correction"] or (0.0, 0.0, 0.0)
+            handle.write(f"{det['picture']},{det['stamp']:.3f},{cx:.3f},{cy:.3f},{cz:.3f},"
+                         f"{corr[0]:.3f},{corr[1]:.3f},{math.degrees(corr[2]):.2f},"
+                         f"{det['class']},{det['conf']:.3f},{det['distance']:.3f},"
+                         f"{det['at'][0]:.3f},{det['at'][1]:.3f},{det['at'][2]:.3f},"
+                         f"{det['status']},{det.get('asset', '')}\n")
 
 
 def save_views(assets, pictures, folder, np, cv2):
@@ -170,6 +227,8 @@ def main(argv=None):
                         help="detections farther than this (metres) are not used")
     parser.add_argument("--merge-m", type=float, default=0.7)
     parser.add_argument("--min-views", type=int, default=2)
+    parser.add_argument("--min-baseline", type=float, default=1.0,
+                        help="an asset is kept only if camera places this far apart (m) saw it")
     args = parser.parse_args(argv)
     survey = os.path.join(os.path.realpath(args.run), "survey")
     bag = os.path.join(survey, "bag")
@@ -190,25 +249,42 @@ def main(argv=None):
     from ultralytics import YOLO
 
     start = time.time()
+    geometry = load_geometry(survey, np)
     pictures = read_pictures(bag)
     print(f"screen: {len(pictures)} pictures in {bag}")
     model = YOLO(args.model)
     args.device, why = common.pick_device(args.device)
     print(f"screen: YOLO on {why}")
     try:
-        detections = detect(pictures, model, args, np, cv2)
+        detections = detect(pictures, model, args, np, cv2, geometry)
     except Exception as exc:
         if args.device == "cpu":
             raise
         print(f"screen: the GPU failed ({type(exc).__name__}: {exc}); again on the CPU",
               file=sys.stderr)
         args.device = "cpu"
-        detections = detect(pictures, YOLO(args.model), args, np, cv2)
+        detections = detect(pictures, YOLO(args.model), args, np, cv2, geometry)
     print(f"screen: {len(detections)} detections with a depth, {time.time() - start:.0f} s")
-    merged = geo.merge(detections, radius=args.merge_m, min_views=args.min_views)
+    hidden = sum(d["status"] == "hidden" for d in detections)
+    print(f"screen: shared map: {len(geometry['corrections'])} pose corrections, "
+          f"{'voxels' if 'occupied' in geometry else 'NO voxels'}; {hidden} detections behind "
+          "something (left out)")
+    merged = geo.merge([d for d in detections if d["status"] == "ok"], radius=args.merge_m,
+                       min_views=args.min_views)
+    weak = [a for a in merged if geo.baseline(a["members"]) < args.min_baseline]
+    for asset in weak:
+        for det in asset["members"]:
+            det["status"] = "one place"
+    merged = [a for a in merged if a not in weak]
+    print(f"screen: {len(weak)} assets left out: seen from one place only (camera places less "
+          f"than {args.min_baseline:g} m apart)")
     for a in merged:
         a["at_wh"] = geo.map_to_warehouse(a["at"], dock)
     merged = geo.name_assets(merged, classes)
+    for asset in merged:
+        for det in asset["members"]:
+            det["asset"] = asset["id"]
+    write_views(detections, os.path.join(survey, "views.csv"))
     unmatched = geo.apply_faults(merged, settings["faults"])
     save_views(merged, pictures, os.path.join(survey, "assets"), np, cv2)
     out = asset_list(merged, f"{NS}/map", dock, classes)

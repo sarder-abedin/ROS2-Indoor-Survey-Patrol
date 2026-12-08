@@ -8,6 +8,9 @@
 * map_saver (Nav2) + its lifecycle manager          saves the map when asked
 * survey_camera (survey_patrol)                     a colour + depth picture each metre, with the
                                                     camera's pose: /drone/survey/...
+* survey_cloud (survey_patrol)                     the 3D lidar once a second, thinned, in the
+                                                    map, with its origin: /drone/survey/cloud
+                                                    (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
 * survey_mission (survey_patrol)                    the order: explore, save the map, back to the
                                                     dock, land. When it ends, this launch ends,
@@ -31,7 +34,7 @@ from launch_ros.actions import Node
 NS = "drone"
 # What rosbag2 records: everything survey_camera gives per picture, and the story
 RECORDED = ["survey/image", "survey/depth", "survey/camera_pose", "survey/camera_info",
-            "survey/depth_info", "survey/events"]
+            "survey/depth_info", "survey/events", "survey/cloud", "survey/cloud_origin"]
 
 
 def explore_params():
@@ -90,6 +93,8 @@ def _nodes(context):
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                                   "node_names": ["map_saver"]}]),
         Node(package="survey_patrol", executable="survey_camera", namespace=NS, output="screen",
+             parameters=[common]),
+        Node(package="survey_patrol", executable="survey_cloud", namespace=NS, output="screen",
              parameters=[common]),
         ExecuteProcess(cmd=bag_command(out_dir), name="survey_bag", output="screen"),
         mission,
