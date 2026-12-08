@@ -11,12 +11,14 @@ not say which position was right. Gazebo knows: this node compares.
                      config/bridge_rover.yaml)
        /tf           <id>/map -> <id>/base_link (AMCL + robot_localization)
        wheel/odometry nav_msgs/Odometry  the speed the wheels give (wheel_odometry)
+       scan/odometry  nav_msgs/Odometry  the speed the lidar gives (scan_odometry)
   out  the log       every report_s: the error; at once (at most every warn_every_s) when it is
                      more than warn_m: a WARNING line with both positions
        <csv>         when the parameter csv is set: time, true x y yaw, AMCL x y yaw, error,
-                     true speed (from Gazebo's poses), wheel speed. Run 20261207_151635: in the
-                     last turn to the dock the rover moved 1.39 m, the map position 0.36 m; the
-                     heading was right. The two speeds show if the wheels miss the motion.
+                     true speed (from Gazebo's poses), wheel speed, lidar speed. Run
+                     20261207_151635: in the last turn to the dock the rover moved 1.39 m, the
+                     map position 0.36 m; the heading was right. The speeds show which sensor
+                     misses the motion.
 
 Parameters: model (the rover's name in Gazebo, for the log), origin_x, origin_y, origin_yaw (where
 the map's origin is in Gazebo's world: the drone's dock, where slam_toolbox started), warn_m,
@@ -84,17 +86,20 @@ def main(args=None):
             self.said_no_truth = False
             self.messages = 0
             self.wheel_speed = math.nan
+            self.scan_speed = math.nan
             self.last_true = None          # (monotonic time, x, y) at the last check
             self.true_speed = math.nan
             self.out = open(csv, "a", buffering=1) if csv else None
             if self.out is not None and self.out.tell() == 0:
                 self.out.write("t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m,"
-                               "error_deg,true_speed,wheel_speed\n")
+                               "error_deg,true_speed,wheel_speed,scan_speed\n")
             self.buffer = Buffer()
             self.listener = TransformListener(self.buffer, self)
             self.create_subscription(PoseStamped, "truth/pose", self.on_truth,
                                      qos_profile_sensor_data)
             self.create_subscription(Odometry, "wheel/odometry", self.on_wheels,
+                                     qos_profile_sensor_data)
+            self.create_subscription(Odometry, "scan/odometry", self.on_scan,
                                      qos_profile_sensor_data)
             self.create_timer(0.5, self.check)
             self.get_logger().info(
@@ -111,6 +116,9 @@ def main(args=None):
 
         def on_wheels(self, msg):
             self.wheel_speed = msg.twist.twist.linear.x
+
+        def on_scan(self, msg):
+            self.scan_speed = math.hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)
 
         def check(self):
             now = time.monotonic()
@@ -139,7 +147,8 @@ def main(args=None):
                 self.out.write(f"{time.time():.2f},{self.truth[0]:.3f},{self.truth[1]:.3f},"
                                f"{self.truth[2]:.3f},{amcl[0]:.3f},{amcl[1]:.3f},"
                                f"{amcl[2]:.3f},{metres:.3f},{math.degrees(rad):.1f},"
-                               f"{self.true_speed:.3f},{self.wheel_speed:.3f}\n")
+                               f"{self.true_speed:.3f},{self.wheel_speed:.3f},"
+                               f"{self.scan_speed:.3f}\n")
             if metres > self.warn_m and now - self.last_warn >= self.warn_every_s:
                 self.last_warn = now
                 self.get_logger().warning(
@@ -147,7 +156,7 @@ def main(args=None):
                     f"position: true ({self.truth[0]:.2f}, {self.truth[1]:.2f}) "
                     f"{math.degrees(self.truth[2]):.0f} deg, AMCL ({amcl[0]:.2f}, {amcl[1]:.2f}) "
                     f"{math.degrees(amcl[2]):.0f} deg; speed true {self.true_speed:.2f} m/s, "
-                    f"wheels {self.wheel_speed:.2f} m/s")
+                    f"wheels {self.wheel_speed:.2f} m/s, lidar {self.scan_speed:.2f} m/s")
             if now - self.last_report >= self.report_s:
                 self.last_report = now
                 self.get_logger().info(

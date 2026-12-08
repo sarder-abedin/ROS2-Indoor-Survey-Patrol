@@ -177,6 +177,16 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-07: lidar odometry for the rover (your decision; the spec said wheels + IMU). The new
+  node scan_odometry matches each lidar scan with the one before (point-to-line ICP, every
+  third beam) and publishes the speed on `/rover/scan/odometry`; robot_localization fuses its
+  forward and sideways speed (odom1, variance 0.0025, the wheels 0.01). A match with fewer than
+  60 % of the points on a wall, or with walls that do not fix the motion (one corridor), is not
+  published: then the wheels count. truth_check also writes the lidar speed. Why: run
+  20261207_154321 and a test in it: Nav2's spin turned the rover 175 deg on the spot and moved
+  it 3.1 m in Gazebo, while the wheels turned at -7 rad/s (left) and 9 rad/s (right), a mean
+  of 0.07 m/s. In the run, at 15:45:05, the rover moved 2.2 m in a turn while the wheels gave
+  0.000 m/s; AMCL then stayed behind and lost the rover (7 to 9 m, 80 to 90 deg off).
 - 2026-12-07: AMCL's alpha4 (translation noise from rotation) 0.2 -> 0.8, and truth_check writes
   the true speed (from Gazebo's poses) and the wheel speed into `rover_truth.csv` and its
   warnings. Run 20261207_151635: in the last turn to the dock (heading 88 -> 16 deg) the rover
@@ -379,6 +389,7 @@ Newest first:
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
 | AMCL on the drone's 2 m map slice (step 6, run 20261207_142359) | The rover's map position jumped by 4 to 9 m in seconds, five times (slam_to_px4: "PX4's position is 9.02 m and 163 deg from the SLAM pose"); it flipped between (25.4, 10.5) and (30.1, 11.8) while the rover drove 0.5 m. Nav2 then said "Start occupied" (cost 253, once 254) at places the rover could not be; motor_1, panel_2 and the drive home failed. | Not proven. The robot_localization odometry uses only the wheels and the IMU, so the jumps come from AMCL: its particles were in two places at once. Possible causes: the map is a slice at 2 m and the rover's lidar is at 0.26 m (machines and pallets only in the lidar), and the rover pushed against Pump 2 (the wheels turn, the rover does not move). | truth_check measures AMCL's error against Gazebo in the next run; the fix follows from that. |
 | Gazebo's `/world/<w>/dynamic_pose/info` as the rover's true pose (step 6, runs 20261207_143733, _145040) | truth_check compared nothing: "1348 messages arrived; names in them: none" | That topic gives entity ids only, no names; the rover cannot be found in it. | The PosePublisher system in the rover's model.sdf: `/<name>/pose` carries the rover's pose alone. To prove on the next run. |
+| Wheels + IMU as the rover's odometry (step 6, runs 20261207_153237, _154321) | AMCL lost the rover by 7 to 9 m; 3 of 4 assets not checked | The rover turns by skidding: a turn on the spot of 175 deg moved it 3.1 m while the wheels' mean speed was 0.07 m/s. The IMU gives the heading right, but nothing measured the slide. | Lidar odometry (scan_odometry) fused with the wheels and the IMU. To prove on the next run. |
 | AMCL alpha4 0.2 (step 6, run 20261207_151635) | In the last turn to the dock the map position lost about 1 m; the rover stopped 1.3 m from the dock | The wheel odometry gave about a quarter of the motion in that turn (cause not proven); with little translation noise from rotation, no particle was where the rover was. | alpha4 0.8, and both speeds in the CSV. To prove on the next run. |
 | Bridge `/model/<name>/pose` for the PosePublisher (step 6, run 20261207_150548) | 0 messages | gz-sim's source code names that topic, but the user's Gazebo 10.5 publishes on `/<name>/pose` (`gz topic -i`). The cause of the difference is not known. | The bridge reads `/<name>/pose`, as seen in the real run. |
 | Turn round (180 deg) to free the rover (step 6, runs 20261207_143733, _145040) | Next to the panels: "Collision Ahead", the turn and the drive away stopped at once (status 6) | Nav2's spin checks the local costmap (the rover's lidar only); the nearest hits were 0.316 m away on the front left, inside the 0.3 m robot radius plus the turn. | Turn to the most open side the lidar sees; skip the collision check only when nothing is within 0.28 m of the centre. To prove on the next run. |
@@ -1183,6 +1194,15 @@ A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=
   of metres in this run. At the end the rover turned to the dock and its map position lost
   about 1 m: it stopped at map (0.67, 13.23), 1.3 m from the dock (0, 12), and Nav2 said
   "back on its dock".
+- 2026-12-07: ninth and tenth real runs (`./run SURVEY=0`, runs 20261207_153237 and _154321, with
+  PR #38). Results: 1 confirmed, 0 cleared, 3 not checked; then 1 confirmed, 1 cleared,
+  2 not checked; neither got home. truth_check: AMCL 7 to 9 m and 80 to 90 deg off. In run
+  154321 the error began at 15:45:05, before gauge_2: the rover turned 98 deg in 12 s and moved
+  2.2 m, the wheels gave 0.000 m/s, the map position moved 0.6 m. The wheel angles at the end:
+  left 1220 rad (84 m), right -527 rad (36 m forward): the wheels slip a lot. The rover stood
+  upright (Gazebo: roll and pitch near 0) and PX4 stayed in OFFBOARD. A test after the run
+  (Nav2's spin of 180 deg, collision checks off) moved the rover 3.1 m. Fixed in a follow-up:
+  lidar odometry.
 - Built (PR #27). Tested here: the viewing places, the OR-Tools order, the
 report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
 or PX4): all of the real run. Open points:
