@@ -17,7 +17,6 @@ second, a 10-minute survey is about 50 MB.
 
 import rclpy
 from geometry_msgs.msg import PoseStamped
-from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
@@ -68,23 +67,50 @@ class SurveyCloud(Node):
         self.create_subscription(PointCloud2, "slam/points", self.on_cloud,
                                  qos_profile_sensor_data)
         self.create_subscription(String, "pilot/state", self.on_pilot, LATCHED)
+        self.max_wait_s = float(p("max_wait_s", 0.5).value)
         self.flying = False
         self.last = None
-        self.sent = self.sent_30s = 0
+        self.pending = None             # (received at, cloud) waiting for its TF
+        self.sent = self.sent_30s = self.dropped = self.dropped_30s = 0
+        self.create_timer(0.02, self.keyframe)
         self.create_timer(30.0, self.report)
 
     def on_pilot(self, msg):
         self.flying = msg.data == "flying"
 
     def on_cloud(self, msg):
+        """Keep the newest cloud while flying, once each period_s; keyframe() sends it when the
+        TF at its stamp is there."""
         now = self.get_clock().now().nanoseconds * 1e-9
         if not self.flying or (self.last is not None and now - self.last < self.period_s):
             return
+        if self.pending is None:
+            self.pending = (now, msg)
+
+    def keyframe(self):
+        """Send the waiting cloud once the TF at its stamp has arrived. The cloud is stamped
+        "now" (drone_frames), so the TF at that time arrives some ms LATER: a lookup at once
+        fails ("extrapolation into the future"), and a lookup with a timeout in a callback waits
+        for nothing (this executor is the one that receives the TF). Run 20261208_100357
+        recorded no keyframe for that reason. A cloud without its TF after max_wait_s is
+        dropped and counted."""
+        if self.pending is None:
+            return
+        got, msg = self.pending
+        now = self.get_clock().now().nanoseconds * 1e-9
+        stamp = Time.from_msg(msg.header.stamp)
+        if not self.buffer.can_transform(self.map_frame, msg.header.frame_id, stamp):
+            if now - got > self.max_wait_s:
+                self.pending = None
+                self.dropped += 1
+                self.dropped_30s += 1
+            return
+        self.pending = None
         try:
-            tf = self.buffer.lookup_transform(self.map_frame, msg.header.frame_id,
-                                              Time.from_msg(msg.header.stamp),
-                                              timeout=Duration(seconds=0.1))
+            tf = self.buffer.lookup_transform(self.map_frame, msg.header.frame_id, stamp)
         except TransformException:
+            self.dropped += 1
+            self.dropped_30s += 1
             return
         np = self.np
         local = self.pc2.read_points_numpy(msg, field_names=("x", "y", "z"), skip_nans=True)
@@ -93,7 +119,7 @@ class SurveyCloud(Node):
         origin = (t.x, t.y, t.z)
         rot = np.array(rotation_matrix((r.x, r.y, r.z, r.w)))
         points = thin(local @ rot.T + np.array(origin), np, origin, self.voxel_m)
-        self.last = now
+        self.last = got
         out = self.pc2.create_cloud_xyz32(
             Header(stamp=msg.header.stamp, frame_id=self.map_frame), points.tolist())
         pose = PoseStamped()
@@ -106,9 +132,18 @@ class SurveyCloud(Node):
         self.sent_30s += 1
 
     def report(self):
-        if self.sent_30s:
-            self.get_logger().info(f"{self.sent_30s} lidar keyframes in 30 s, {self.sent} in all")
-        self.sent_30s = 0
+        """Every 30 s while flying: the keyframes sent, and the clouds dropped (never silent)."""
+        if self.sent_30s or self.dropped_30s:
+            text = (f"{self.sent_30s} lidar keyframes in 30 s, {self.sent} in all; "
+                    f"{self.dropped_30s} dropped (no {self.map_frame} TF at the cloud's stamp "
+                    f"within {self.max_wait_s:g} s), {self.dropped} in all")
+            if self.sent_30s:
+                self.get_logger().info(text)
+            else:
+                self.get_logger().warning(text)
+        elif self.flying:
+            self.get_logger().warning("flying, but no lidar cloud on slam/points in 30 s")
+        self.sent_30s = self.dropped_30s = 0
 
 
 def main(args=None):

@@ -449,6 +449,11 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   path and AMCL's pose. If the lidar's points do not lie on the map's walls, the map position is
   wrong. A goal inside the costmap's coloured zone cannot be reached. "2D Goal Pose" sends the
   rover to a click (with DISPATCH=0). A QoS warning at the start is harmless if the map shows.
+- **`./run view` (the drone's view) also shows the rover:** its frames (axes) and its lidar
+  (green), drawn on the drone's map. Both maps start at the drone's dock, so one fixed transform
+  (drone/map -> rover/map, rover_odometry.launch.py) joins them. If the green points do not lie
+  on the drone map's walls, the rover's map frame does not agree with the drone's. Tick "rover
+  map" to see the rover's SLAM map, then the shared map, over the drone's map.
 
 ### `ros2 node list`
 

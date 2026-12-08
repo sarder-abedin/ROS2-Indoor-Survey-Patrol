@@ -24,6 +24,11 @@ The chain, all in the namespace /rover, every frame starting with rover/:
                                            (EKF2_EV_CTRL 9); /rover/slam/px4_agrees
   static transforms                        rover/base_link -> rover/lidar_link, rover/camera_link
                                            (models/r1_rover_survey/model.sdf)
+  static transform drone/map -> rover/map  identity: both maps start at the drone's dock, so
+                                           they are one frame (docs/PLAN.md, section 3). Only
+                                           for one view of both robots (./run view); no node
+                                           of the rover reads it. If the rover is drawn off its
+                                           place on the drone's map, the frames do not agree.
   /rover/truth/pose (Gazebo) + the TF
     -> truth_check (survey_patrol)         diagnosis only: the map position's error against
                                            Gazebo's true pose, in the log and in truth_csv
@@ -65,6 +70,10 @@ def _nodes(context):
                   arguments=["--x", str(px), "--y", str(py), "--z", str(pz),
                              "--frame-id", f"{NS}/base_link", "--child-frame-id", f"{NS}/{link}"])
              for link, (px, py, pz) in SENSORS.items()]
+    # the drone's map frame is the rover's map frame: one view of both robots
+    nodes.append(Node(package="tf2_ros", executable="static_transform_publisher",
+                      name="shared_map_frame", namespace=NS, output="screen",
+                      arguments=["--frame-id", "drone/map", "--child-frame-id", f"{NS}/map"]))
     nodes += [
         Node(package="survey_patrol", executable="wheel_odometry", namespace=NS, output="screen"),
         Node(package="survey_patrol", executable="rover_scan", namespace=NS, output="screen"),

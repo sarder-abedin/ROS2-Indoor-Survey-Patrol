@@ -68,6 +68,20 @@ def test_localization_launch_fills_in_the_map_and_start():
     assert len(state) == 15 and (state[0], state[1], state[5]) == (0.0, 12.0, 0.5)
 
 
+def test_one_view_shows_both_robots():
+    # the rover's map frame is the drone's (docs/PLAN.md, section 3): a fixed identity transform
+    # joins the two TF trees, so ./run view draws the rover on the drone's map
+    text = open(os.path.join(BRINGUP, "launch", "rover_odometry.launch.py")).read()
+    assert '"--frame-id", "drone/map", "--child-frame-id", f"{NS}/map"' in text
+    view = yaml.safe_load(open(os.path.join(BRINGUP, "rviz", "survey.rviz")))
+    view = view["Visualization Manager"]
+    assert view["Global Options"]["Fixed Frame"] == "drone/map"
+    shown = {d["Name"]: d for d in view["Displays"]}
+    assert shown["frames"]["Frames"]["rover/base_link"]["Value"] is True
+    lidar = shown["rover 2D lidar (green)"]
+    assert lidar["Enabled"] and lidar["Topic"]["Value"] == "/rover/localization/scan"
+
+
 def test_rover_launches_have_no_bond_and_no_tf_remap():
     # rover_drive's lifecycle manager is in the Nav2 container (survey_patrol/nav2_container.py)
     container = open(os.path.join(BRINGUP, "..", "survey_patrol", "survey_patrol",

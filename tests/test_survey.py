@@ -187,3 +187,67 @@ def test_the_rovers_survey_ends_on_its_dock_without_landing():
     s.dock_reached(True)
     assert s.tick(3.0) == ["done"] and s.state == "done"
     assert "back on the dock" in " ".join(s.take_lines())
+
+
+def _survey_cloud_module():
+    """survey_cloud.py with stand-ins for ROS (only its own logic is tested)."""
+    import importlib
+    import sys
+    import types
+    from unittest import mock
+    node = types.ModuleType("rclpy.node")
+    node.Node = object
+    stand_ins = {m: mock.MagicMock() for m in (
+        "rclpy", "rclpy.qos", "rclpy.time", "geometry_msgs", "geometry_msgs.msg",
+        "sensor_msgs", "sensor_msgs.msg", "std_msgs", "std_msgs.msg", "tf2_ros")}
+    stand_ins["rclpy.node"] = node
+    with mock.patch.dict(sys.modules, stand_ins):
+        sys.modules.pop("survey_patrol.survey_cloud", None)
+        module = importlib.import_module("survey_patrol.survey_cloud")
+    sys.modules.pop("survey_patrol.survey_cloud", None)
+    return module
+
+
+def test_survey_cloud_waits_for_the_tf_at_the_clouds_stamp():
+    # run 20261208_100357: a lookup at the cloud's stamp ("now") at once always failed, and
+    # no keyframe was recorded. Now the cloud waits for its TF, and a drop is counted.
+    import types
+    from unittest import mock
+
+    import numpy
+    module = _survey_cloud_module()
+    clock = {"t": 100.0}
+    tf = types.SimpleNamespace(transform=types.SimpleNamespace(
+        translation=types.SimpleNamespace(x=1.0, y=2.0, z=0.5),
+        rotation=types.SimpleNamespace(x=0.0, y=0.0, z=0.0, w=1.0)))
+    ready = {"ok": False}
+    node = types.SimpleNamespace(
+        get_clock=lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(
+            nanoseconds=int(clock["t"] * 1e9))),
+        buffer=types.SimpleNamespace(can_transform=lambda *a: ready["ok"],
+                                     lookup_transform=lambda *a: tf),
+        np=numpy, pc2=mock.MagicMock(), map_frame="drone/map", period_s=1.0, voxel_m=0.1,
+        max_wait_s=0.5, flying=True, last=None, pending=None, sent=0, sent_30s=0, dropped=0,
+        dropped_30s=0, pub_cloud=mock.MagicMock(), pub_origin=mock.MagicMock())
+    node.pc2.read_points_numpy.return_value = numpy.array([[3.0, 0.0, 0.0], [0.1, 0.0, 0.0]])
+    cloud = types.SimpleNamespace(header=types.SimpleNamespace(stamp=None,
+                                                               frame_id="drone/lidar3d_link"))
+    Cloud = module.SurveyCloud
+    Cloud.on_cloud(node, cloud)
+    Cloud.keyframe(node)                        # the TF is not there yet: it waits
+    assert node.pending is not None and node.sent == 0 and node.dropped == 0
+    clock["t"] += 0.05
+    ready["ok"] = True
+    Cloud.keyframe(node)                        # now it is: sent, the body point dropped
+    assert node.pending is None and node.sent == 1
+    points = node.pc2.create_cloud_xyz32.call_args[0][1]
+    assert points == [[4.0, 2.0, 0.5]]
+    clock["t"] += 0.5                           # too soon for the next keyframe
+    Cloud.on_cloud(node, cloud)
+    assert node.pending is None
+    clock["t"] += 1.0                           # the next one gets no TF in 0.5 s: dropped
+    ready["ok"] = False
+    Cloud.on_cloud(node, cloud)
+    clock["t"] += 0.6
+    Cloud.keyframe(node)
+    assert node.pending is None and node.dropped == 1 and node.sent == 1

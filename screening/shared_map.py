@@ -139,8 +139,8 @@ def build(run, height_m, log=print):
         say(f"drone keyframes {len(corrections)}, matched to its final map {len(used)}; "
             f"pose corrections median {np.median(shifts):.2f} m, largest {max(shifts):.2f} m")
     else:
-        say("drone keyframes: none in the recording (a survey from before the shared map): "
-            "no voxels")
+        say("drone keyframes: none in the recording, so no voxels (look at the survey_cloud "
+            "lines in survey_drone.log; a survey from before the shared map has none)")
 
     voxels = S.Voxels(0.1)
     for (stamp, _, points), (_, motion, _, _, _) in zip(keyframes, corrections):

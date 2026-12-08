@@ -193,6 +193,20 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: `survey_cloud` waits for the TF at its cloud's stamp, and says in
+  `survey_drone.log` how many clouds it sent and dropped every 30 s. Run 20261208_100357
+  (`./run SURVEY=1`): both surveys ran at once and both robots went back to their docks (the
+  drone 87 % of the floor, the rover 85 %), but the recording had no drone keyframe, so the
+  shared map was the rover's SLAM map only. Cause: the cloud is stamped "now", so the TF at that
+  time comes some ms later; the lookup at once failed every time, and failed silently. Also seen
+  in that run (not fixed here, to measure first): the drone's SLAM pose was 0.92 m and 5 deg off
+  when it landed (`drone_truth.csv`); the rover's SLAM map is 0.37 m off as a whole (`./run
+  mapcheck`: its shape is good, 87 % within 0.10 m after the best fit); AMCL on it was 0.75 m off
+  (`odom_rover.log`), about 0.55 m more than the map there.
+- 2026-12-08: `./run view` (the drone's RViz) shows the rover too: its frames, its lidar (green)
+  and its map (tick "rover map"). It never did: the rover's frames (rover/map ...) had no link to
+  drone/map. A fixed identity transform drone/map -> rover/map now joins them; it is true because
+  both maps start at the drone's dock (PLAN.md, section 3). No rover node reads it.
 - 2026-12-08: the shared map (docs/PLAN.md, option B). New: `survey_cloud` node (drone
   keyframes), the drone's truth_check, `screening/shared.py` and `screening/shared_map.py` (ICP
   correction, voxels, rover layer), the rover's survey (`rover_slam`, `rover_survey`; Smac's
@@ -446,6 +460,7 @@ Newest first:
 | The Linux default UDP socket buffers (208 KiB) with Fast DDS on UDP only | Run 20261207_113327: the rover never armed (pilot: "MAVROS's service mavros/set_mode is not there", 2+ min); bt_navigator: follow_path not found in 60 s, two times; the drone's slam_toolbox "Node not found" | Images and point clouds go through the same UDP sockets; full buffers drop packets (`nstat` UdpRcvbufErrors 230 million). Lost discovery packets: processes miss each other for minutes. A longer wait (60 s) did not help. | 4 MiB send and receive buffers in the Fast DDS profile; doctor checks the Linux limits. To prove on the next run. |
 | bt_navigator's `wait_for_service_timeout` 10000 ms | Rover bringup aborted twice (runs 20261207_111409, _112914): "follow_path action server not available after waiting for 10.00s" | Discovery between the Nav2 servers is slow while all parts start at once; the controller had been active 12 s. | 60000 ms; nav2_watch stays as the second line. |
 | Viewing places with 0.45 m of free floor on the saved map, one retry to the same place (step 6, run 20261207_112007) | The rover stood 2.5 min next to Pump 2: "Failed to make progress" | The place was free on the drone's map, but in Nav2's inflated zone around the pump that the rover's lidar saw. The same place again can fail the same way. | 0.7 m of free floor; up to 3 places at least 1 m apart, tried in turn. |
+| `survey_cloud`'s TF lookup at the cloud's stamp, at once (run 20261208_100357) | No keyframe in the recording; the shared map had no drone voxels | The cloud is stamped "now"; the TF for that time arrives later. A timeout in the callback does not help: the same executor receives the TF. Nothing was logged. | The cloud waits up to 0.5 s for its TF (a timer); sent and dropped clouds are logged every 30 s. To prove on the next run. |
 | Tune AMCL and the odometry on the drone's 2 m slice (step 6, runs 20261207 to 20261208_091036) | Each run lost the rover or placed assets wrong in a new place | The map lacks what the rover's lidar sees, and SLAM's pose errors go into the asset places. Each fix moved the fault. | Stopped (your decision). docs/PLAN.md: the drone and the rover survey together; a shared map. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
