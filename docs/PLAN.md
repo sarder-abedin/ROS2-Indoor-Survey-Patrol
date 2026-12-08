@@ -99,6 +99,27 @@ drone's SLAM pose at the keyframes was up to 2.6 m and 13 deg off in the middle 
 while its final map is good. So the keyframe corrections are what places the pictures: they
 must bring the poses near the final map (goal: 95 % within 0.3 m of the truth).
 
+PRs #46 to #48 tried to find each keyframe's correction again: a scan match of its slice against
+the drone's final map. On run 110328 that took the error from 0.32 / 1.56 / 2.64 m (median, 95 %,
+largest) only to 0.25 / 1.02 / 2.64 m. This was the wrong method, and more tuning would not make
+it right. The cause: SLAM already knows each correction. slam_toolbox moved its own past poses at
+each loop closure (that is why its final map is good); the keyframes kept the pose of their
+moment, and the match tried to guess, alone and with a 1 m reach, what SLAM had found with all
+its scans. PR #49 reads SLAM's answer instead (slam_toolbox 2.10, Lyrical, publishes it):
+
+* `new_node_event`: each new SLAM node's scan stamp and pose when it was added. slam_toolbox sets
+  the TF map -> odom from that pose and keeps it until the next node.
+* `pose_graph`: after each loop closure, every node's corrected pose.
+* A keyframe or a picture was stamped through the TF of the last node before it, so it moves
+  exactly as that node moved (`node_corrections`, `correction_at`). No match, no limits, no guess.
+* For this the map is saved at the end: back on the dock, landed, the drone's SLAM takes no more
+  scans (`pause_new_measurements`), then 6 s for its last map update, then the map. The map, the
+  last pose graph and the keyframes are then one SLAM state. This also stops the pose running
+  away on the dock (run 110328: 51 deg, then 190 m, as the rover drove past).
+
+The check stays the same: `shared.txt` line 3 against Gazebo's truth, and the goal 95 % within
+0.3 m. A run from before PR #49 has no SLAM poses: `./run shared` on it moves no keyframe.
+
 The order from here, one pull request each, each tested in a real run:
 
 1. The rover's anchor and the zero-velocity update (section 3). Test: `rover_truth.csv`'s first
@@ -133,6 +154,12 @@ The code is built and its tests pass, but these points are proven only by a real
   started at the crept odometry pose, so this holds).
 - robot_localization's `set_pose` service resets the rover's pose to the dock, and the
   zero-velocity update stops the creep on the dock.
+- slam_toolbox 2.10's `new_node_event` and `pose_graph` are in the user's installed version and
+  are recorded (checked in the Lyrical release list and the source, not on the user's computer);
+  `pause_new_measurements` stops its scans; one node's correction moves the keyframes after it
+  to within the final map's error (only the arithmetic is tested; a run shows it).
+- A keyframe stamped in the short time between a scan and SLAM's processing of it was made with
+  the node before; it takes the newer node's motion. The two differ only at a loop closure.
 - Smac 2D takes a change of `GridBased.allow_unknown` while it runs.
 - `sensor_msgs_py` is installed with ROS.
 - The rover's explore time and the CPU load with both surveys at once.

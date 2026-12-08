@@ -193,6 +193,19 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: the keyframes and the pictures move as the drone's SLAM moved its own poses. The
+  recording now has slam_toolbox's `new_node_event` (each node's pose when added) and
+  `pose_graph` (all nodes as corrected, after each loop closure); `./run shared` gives each node
+  the motion from its first to its last pose, and a keyframe or a picture takes the motion of
+  the last node before it (`corrections.csv`: `t,tx,ty,th,node`). The scan match of each
+  keyframe against the final map (PRs #46 to #48) is removed. The drone's survey now ends: back
+  on the dock, land, SLAM takes no more scans (`pause_new_measurements`), 6 s, save the map. The
+  rover saves its map on its dock (it does not pause). Why: `./run shared` on run 20261208_110328
+  after PR #48: SLAM's error at the keyframes 0.32 / 1.56 / 2.64 m (median, 95 %, largest),
+  after the matches 0.25 / 1.02 / 2.64 m; 427 of 440 matches were used, but their corrections
+  (median 0.12 m) were much smaller than the errors. SLAM had found these corrections itself
+  (its final map is within 0.02 m median); the match tried to find them again, alone. To prove
+  on the next run (a run from before has no SLAM poses).
 - 2026-12-08: the keyframe corrections turn about the drone's position, their limits (2 m,
   15 deg) are on how far the drone's position moves, and each match also starts from the last
   used correction. Run 20261208_110328 with the corrected truth line: SLAM's error at the
@@ -509,16 +522,17 @@ Newest first:
 | Viewing places with 0.45 m of free floor on the saved map, one retry to the same place (step 6, run 20261207_112007) | The rover stood 2.5 min next to Pump 2: "Failed to make progress" | The place was free on the drone's map, but in Nav2's inflated zone around the pump that the rover's lidar saw. The same place again can fail the same way. | 0.7 m of free floor; up to 3 places at least 1 m apart, tried in turn. |
 | The rover's map started on its odometry pose only (`initial_state`), run 20261208_100357 | The rover's map frame 0.52 m off the drone's from the first second; AMCL after the survey 0.67 to 0.82 m off | The odometry crept 0.52 m while the rover waited on its dock: the EKF took the mean of the wheels (0 m/s) and the lidar odometry's noise (0.01 to 0.02 m/s). In SURVEY=0 runs AMCL took this out, so it was not seen. | A zero-velocity update while the wheels stand still, and the odometry set to the dock right before SLAM starts, then checked. To prove on the next run. |
 | `survey_cloud`'s TF lookup at the cloud's stamp, at once (run 20261208_100357) | No keyframe in the recording; the shared map had no drone voxels | The cloud is stamped "now"; the TF for that time arrives later. A timeout in the callback does not help: the same executor receives the TF. Nothing was logged. | The cloud waits up to 0.5 s for its TF (a timer); sent and dropped clouds are logged every 30 s. To prove on the next run. |
+| Find each drone keyframe's correction by a scan match of its slice against the drone's final map (PRs #46 to #48, run 20261208_110328) | 95 % of the keyframe errors from 1.56 m only to 1.02 m; largest 2.64 m unchanged | It repeated, alone and with a 1 m reach, what SLAM had already done with all its scans; each change (limits, the turn's centre, the start) only moved the limit. | SLAM's own corrections from its pose graph (PR #49). |
 | Tune AMCL and the odometry on the drone's 2 m slice (step 6, runs 20261207 to 20261208_091036) | Each run lost the rover or placed assets wrong in a new place | The map lacks what the rover's lidar sees, and SLAM's pose errors go into the asset places. Each fix moved the fault. | Stopped (your decision). docs/PLAN.md: the drone and the rover survey together; a shared map. |
 | Step 3 as merged in PR #11 (second real run) | The drone hit an obstacle and tipped over at 12:16:26. PX4: "Attitude failure (roll)", "Imbalanced propeller". Then odometry and SLAM ran away (hundreds of metres), explore_lite found no frontiers (26 %), the dock was "out of bounds", and the recording was never closed (no `metadata.yaml`). | The first cause of the hit is not proven (the logs before it were not kept in `./run logs 80`). Proven: PX4 and SLAM disagreed by 2.44 m and 129 deg, and the pilot went on flying Nav2's commands (only a warning). Nav2's commands are in the SLAM frame, so they were flown in a wrong direction. | The pilot holds when PX4 stops following SLAM, and lands after 10 s. Slower flight. Fewer goal changes. The survey ends even without "landed". |
 
 ### Next step
 
-1. `./run shared ~/survey_logs/20261208_110328` again: the truth line after the corrections
-   (goal: 95 % below 0.3 m), and `./run mapcheck` on the shared map.
-2. Then: the drone's SLAM stops taking scans once it has landed (it ran away on the dock while
-   the rover drove past), and PLAN.md order steps 2 and 3.
-2. Then PLAN.md order step 2 (each detection's error against the true asset), then step 3 (one
+1. Merge PR #49, `git pull`, then a new run: `./run SURVEY=1` (the old runs have no SLAM poses).
+2. `cat ~/survey_logs/latest/survey/shared/shared.txt`: line 1 has "pose graphs" above 0, and
+   line 3's "after" is 95 % below 0.3 m. `grep -E "survey:|slam_toolbox takes|pause"
+   ~/survey_logs/latest/survey_drone.log | tail -8`: the map is saved after the landing.
+3. Then PLAN.md order step 2 (each detection's error against the true asset), then step 3 (one
    localizer for the rover).
 
 ## Steps
@@ -857,8 +871,9 @@ survey_camera                each metre flown (or 30 degrees turned): one colour
                              one depth picture, the camera's pose in the map, the two cameras'
                              intrinsics: /drone/survey/...
 rosbag2 (ros2 bag record)    records /drone/survey/... into <run folder>/survey/bag (MCAP)
-survey_mission               the order: exploring -> save the map (Nav2 map_saver) -> fly to the
-                             dock (Nav2) -> land (the pilot) -> done. It tells the story:
+survey_mission               the order: exploring -> fly to the dock (Nav2) -> land (the
+                             pilot) -> SLAM takes no more scans -> save the map (Nav2
+                             map_saver) -> done (since PR #49). It tells the story:
                              /drone/survey/events -> the scenario tab ("survey: 40% of the floor
                              mapped", ...). When it is done the launch file stops, and rosbag2
                              closes the recording.
@@ -923,9 +938,10 @@ survey_mission               the order: exploring -> save the map (Nav2 map_save
    itself", then "survey: 10% of the floor mapped", "20% ...", as the drone flies by itself.
 6. In a second terminal: `./run view`. RViz shows the map growing, explore_lite's frontiers
    (the edges still to explore) and a yellow arrow where the last picture was taken.
-7. At the end the scenario tab says: "exploration done", "map saved: ...", "flying back to the
-   dock", "over the dock: landing", "landed on the dock: the survey is done (N pictures
-   recorded)". This can take 10 to 30 minutes.
+7. At the end the scenario tab says: "exploration done", "flying back to the dock", "over the
+   dock: landing", "landed on the dock", "the drone's SLAM takes no more scans", "map saved:
+   ...", "the survey is done (N pictures recorded)" (this order since PR #49). This can take 10
+   to 30 minutes.
 8. Then: `./run shell`, `ros2 bag info ~/survey_logs/latest/survey/bag`: about one picture per
    metre flown, on each of the `/drone/survey/...` topics.
 9. Send `./run logs 80` and a screenshot of RViz.

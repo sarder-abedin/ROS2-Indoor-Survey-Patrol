@@ -128,7 +128,12 @@ def test_shared_map_build(tmp_path, monkeypatch):
     frames = [(1.0, (5, 4, 1.8), _room_cloud(rng)),
               (2.0, (5, 4, 1.8), _room_cloud(rng, (0.4, 0))),
               (3.0, (5, 4, 2.1), high), (4.0, (5, 4, 2.1), high.copy())]
-    monkeypatch.setattr(SM, "read_keyframes", lambda bag: frames)
+    # slam_toolbox's nodes: node 2 (t 1.9) was at (5, 4) when added; a loop closure later moved
+    # it 0.4 m west (the last pose graph). Node 3 came after the closure: not in that graph.
+    nodes = {1: (0.9, (5.0, 4.0, 0.0)), 2: (1.9, (5.0, 4.0, 0.0)), 3: (2.9, (5.0, 4.0, 0.0))}
+    graph = {1: (5.0, 4.0, 0.0), 2: (4.6, 4.0, 0.0)}
+    monkeypatch.setattr(SM, "read_recording", lambda bag: {
+        "keyframes": frames, "nodes": nodes, "graph": graph, "graphs": 1})
     # Gazebo's truth: the second keyframe's points lie 0.4 m east of the walls, so the drone was
     # truly 0.4 m west of its pose (4.6, 4); the correction moves it there
     (tmp_path / "drone_truth.csv").write_text(
@@ -137,7 +142,8 @@ def test_shared_map_build(tmp_path, monkeypatch):
         "4.1,9,9,0,9,9,0,0\n")                    # the drone moved on: not the keyframe's error
     lines = SM.build(str(tmp_path), height_m=2.0, log=lambda *_: None)
     text = "\n".join(lines)
-    assert "matched to its final map 4" in text
+    assert "drone keyframes 4, SLAM nodes 3, pose graphs 1" in text
+    assert "largest 0.40 m, turn largest 0.0 deg" in text      # only the second keyframe moved
     spread = text.split("5 to 95 %: ")[1].split()
     low, high = float(spread[0]), float(spread[2])
     assert abs(low + 0.2) < 0.03 and abs(high - 0.1) < 0.03    # the 0.3 m drift is reported
@@ -154,33 +160,52 @@ def test_shared_map_build(tmp_path, monkeypatch):
     in_open = ((occ[:, 0] > 1.0) & (occ[:, 0] < 5.5) & (occ[:, 1] > 0.6) & (occ[:, 1] < 2.5))
     assert not in_open.any()                                    # the high keyframes' floor
     corr = (survey / "shared" / "corrections.csv").read_text().splitlines()
-    tx = float(corr[2].split(",")[1])                         # the second keyframe
-    assert abs(tx + 0.4) < 0.05
+    assert corr[0] == "t,tx,ty,th,node" and len(corr) == 4
+    assert abs(float(corr[2].split(",")[1]) + 0.4) < 1e-6      # node 2
+    assert float(corr[3].split(",")[1]) == 0.0                 # node 3: after the closure
     v = np.load(survey / "shared" / "voxels.npz")
     assert len(v["keys"]) > 100
 
 
-def test_keyframe_far_from_the_origin_with_a_wrong_heading_is_corrected():
-    # run 20261208_110328: SLAM was up to 13 deg off at x 30 to 40 m. A turn about the map's
-    # origin is metres of (tx, ty) there; the limit is on how far the drone's position moves.
-    from screening import shared_map as SM
+def test_match_far_from_the_origin_turns_about_the_centre():
+    # SLAM was up to 13 deg off at x 30 to 40 m. A turn about the map's origin is metres of
+    # (tx, ty) there; with the centre at the sensor the match still finds it.
     g, pts = room_grid()
     far = S.Grid(g.data.copy(), g.res, (29.0, -1.0))           # the same room at x 30..40
     rng = np.random.default_rng(3)
-    walls = pts[rng.choice(len(pts), 1500, replace=False)] + np.array([30.0, 0.0])
-    truth = np.column_stack([walls, np.full(len(walls), 1.8)])
+    truth = pts[rng.choice(len(pts), 1500, replace=False)] + np.array([30.0, 0.0])
     drone = (35.0, 4.0)
-    # the drone's pose was 8 deg and (0.3, 0.2) m off: its cloud lies turned about the drone
     th = math.radians(8)
     c, s = math.cos(th), math.sin(th)
-    rel = truth[:, :2] - drone
+    rel = truth - drone
     wrong = np.column_stack([drone[0] + c * rel[:, 0] - s * rel[:, 1] + 0.3,
-                             drone[1] + s * rel[:, 0] + c * rel[:, 1] + 0.2, truth[:, 2]])
-    seen_from = (drone[0] + 0.3, drone[1] + 0.2, 1.8)
-    rows = SM.correct_keyframes([(1.0, seen_from, wrong)], far, height_m=2.0)
-    _, motion, _, share, used = rows[0]
-    assert used and share > 0.8
-    assert math.hypot(motion[0], motion[1]) > 3.0              # (tx, ty) is metres ...
-    assert SM.moved_by(motion, seen_from) < 0.5                 # ... the drone moves 0.36 m
+                             drone[1] + s * rel[:, 0] + c * rel[:, 1] + 0.2])
+    motion, _, share = S.MapMatcher(far).match(wrong, centre=(drone[0] + 0.3, drone[1] + 0.2))
+    assert share > 0.8 and math.hypot(motion[0], motion[1]) > 3.0
     fixed = S.transform(wrong, motion)
-    assert np.median(np.hypot(*(fixed[:, :2] - truth[:, :2]).T)) < 0.05
+    assert np.median(np.hypot(*(fixed - truth).T)) < 0.05
+
+
+def test_keyframes_move_as_slam_moved_its_nodes():
+    # the keyframe's pose was made with the TF map -> odom of the last SLAM node before it; when
+    # a loop closure moves that node, the same motion moves the keyframe
+    from screening import assets as geo
+    from screening import shared_map as SM
+    online = (30.0, 5.0, math.radians(20))
+    final = (30.6, 4.2, math.radians(27))                       # 1.0 m and 7 deg later
+    rows = SM.node_corrections({7: (10.0, online), 8: (11.0, (31.0, 5.0, 0.0))},
+                               {7: final})
+    assert [r[2] for r in rows] == [7, 8]
+    m = rows[0][1]
+    moved = S.transform(np.array([online[:2]]), m)[0]
+    assert np.allclose(moved, final[:2]) and abs(m[2] - math.radians(7)) < 1e-9
+    assert rows[1][1] == (0.0, 0.0, 0.0)                       # after the last loop closure
+    # a keyframe 0.5 m ahead of node 7, between nodes 7 and 8: as the drone moved under the
+    # same map -> odom, its true pose is 0.5 m ahead of node 7's final pose
+    ahead = (online[0] + 0.5 * math.cos(online[2]), online[1] + 0.5 * math.sin(online[2]))
+    held = geo.correction_at(rows, 10.6)
+    assert held == m
+    want = (final[0] + 0.5 * math.cos(final[2]), final[1] + 0.5 * math.sin(final[2]))
+    assert np.allclose(S.transform(np.array([ahead]), held)[0], want)
+    assert geo.correction_at(rows, 9.0) == m                    # before the first node
+    assert geo.correction_at(rows, 11.0) == (0.0, 0.0, 0.0)

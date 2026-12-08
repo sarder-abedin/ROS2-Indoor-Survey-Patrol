@@ -7,14 +7,17 @@ scripts/rover.sh runs it (the map_rover part) when the drone's and the rover's s
 Reads, in <run>/survey/:
   map.yaml                the drone's SLAM map (the slice at the flying height), final
   bag                     the drone's 3D lidar keyframes (survey/cloud + survey/cloud_origin,
-                          survey_patrol's survey_cloud), stamped by the computer's clock
+                          survey_patrol's survey_cloud), stamped by the computer's clock, and
+                          slam_toolbox's own poses (slam_toolbox/new_node_event: each new scan's
+                          pose when it was added; slam_toolbox/pose_graph: all of them as
+                          corrected, after each loop closure)
   rover/map.yaml          the rover's SLAM map (the floor level, lidar at 0.26 m)
   rover/track.csv         where the rover drove
 Writes <run>/survey/shared/:
-  corrections.csv         per drone keyframe: the motion that puts its slice on the drone's final
-                          map (SLAM moved the past poses when it closed loops; the keyframe was
-                          stamped with the pose of that moment). The screening corrects the
-                          pictures' poses with it.
+  corrections.csv         per SLAM scan (node): the motion SLAM itself gave that pose since it was
+                          added (its loop closures). A keyframe or a picture was stamped with
+                          SLAM's pose of its moment, so it moves with the last node before it.
+                          The screening corrects the pictures' poses with it.
   voxels.npz              the occupied 0.1 m voxels (keys, voxel_m), from the corrected keyframes,
                           without the rover where it drove
   rover_map.yaml/.pgm     the rover's map: occupied where the rover's map or the drone's voxels at
@@ -36,47 +39,71 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from screening import assets as geo  # noqa: E402
 from screening import common  # noqa: E402
 from screening import shared as S  # noqa: E402
 
 NS = "drone"
 CLOUD, ORIGIN = f"/{NS}/survey/cloud", f"/{NS}/survey/cloud_origin"
+NODES, GRAPH = f"/{NS}/slam_toolbox/new_node_event", f"/{NS}/slam_toolbox/pose_graph"
 SLICE_BELOW_M, SLICE_ABOVE_M = 0.5, 0.3     # launch/drone_slam.launch.py: the map's slice
 # above the floor (shared.floor_height finds the floor's z in the map frame)
 LOW_BAND_M = (0.1, 0.7)                     # what the rover bumps into (body, mast, camera)
 FLOOR_BAND_M = (-0.08, 0.06)                # a lidar hit here is the floor: free below the drone
-GOOD_SHARE = 0.5                            # a keyframe match is used above this share ...
-MAX_SHIFT_M, MAX_TURN = 2.0, math.radians(15)   # ... and below these corrections
+GOOD_SHARE = 0.5                            # the rover map's match is used above this share
 ROVER_MAX_SHIFT_M, ROVER_MAX_TURN = 1.0, math.radians(5)
 FLOOR_MIN_POINTS = 50                       # a keyframe's floor: at least this many hits in it
 TRUTH_GAP_S = 0.6                           # drone_truth.csv has a row each 0.5 s
 
 
-def read_keyframes(bag):
-    """[(stamp_s, origin xyz, points N x 3)] of the drone's lidar keyframes in the bag."""
+def read_recording(bag):
+    """The drone's recording: {"keyframes": [(stamp_s, origin xyz, points N x 3)],
+    "nodes": {id: (stamp_s, (x, y, yaw))}, "graph": {id: (x, y, yaw)} or None, "graphs": n}.
+
+    nodes: each SLAM scan's pose when slam_toolbox added it (new_node_event), the pose the TF
+    map -> odom was set from. graph: the last pose_graph, every node as corrected by the loop
+    closures; None when slam_toolbox never published one (no loop closure, or a survey from
+    before these topics were recorded)."""
     import rosbag2_py
     from rclpy.serialization import deserialize_message
     from rosidl_runtime_py.utilities import get_message
 
+    out = {"keyframes": [], "nodes": {}, "graph": None, "graphs": 0}
     reader = rosbag2_py.SequentialReader()
     reader.open(rosbag2_py.StorageOptions(uri=bag, storage_id="mcap"),
                 rosbag2_py.ConverterOptions("", ""))
     types = {t.name: get_message(t.type) for t in reader.get_all_topics_and_types()
-             if t.name in (CLOUD, ORIGIN)}
-    if len(types) < 2:
-        return []
+             if t.name in (CLOUD, ORIGIN, NODES, GRAPH)}
+    if not types:
+        return out
     reader.set_filter(rosbag2_py.StorageFilter(topics=list(types)))
     clouds, origins = {}, {}
     while reader.has_next():
         topic, data, _ = reader.read_next()[:3]
         msg = deserialize_message(data, types[topic])
+        if topic == NODES:
+            out["nodes"][msg.new_node_id] = (msg.stamp.sec + msg.stamp.nanosec * 1e-9,
+                                             pose2d(msg.pose))
+            continue
+        if topic == GRAPH:
+            out["graph"] = {n.node_id: pose2d(n.pose) for n in msg.nodes}
+            out["graphs"] += 1
+            continue
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         if topic == CLOUD:
             clouds[stamp] = cloud_xyz(msg)
         else:
             p = msg.pose.position
             origins[stamp] = (p.x, p.y, p.z)
-    return [(t, origins[t], clouds[t]) for t in sorted(clouds) if t in origins]
+    out["keyframes"] = [(t, origins[t], clouds[t]) for t in sorted(clouds) if t in origins]
+    return out
+
+
+def pose2d(pose):
+    """(x, y, yaw) of a geometry_msgs/Pose."""
+    q = pose.orientation
+    return (pose.position.x, pose.position.y,
+            math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z)))
 
 
 def cloud_xyz(msg):
@@ -101,44 +128,31 @@ def moved_by(motion, origin):
     return float(np.linalg.norm(S.transform(here, motion)[0] - here[0]))
 
 
-def correct_keyframes(keyframes, drone_map, height_m):
-    """Each keyframe's correction against the drone's final map: [(stamp, motion, rms, share,
-    used)].
+def node_corrections(nodes, graph):
+    """[(stamp, (tx, ty, th), id)] by time: for each SLAM node, the motion that takes its pose
+    when it was added to its pose in the last pose graph (a turn about the map's origin, then a
+    shift: S.transform).
 
-    The match turns about the drone's position, and its limits (MAX_SHIFT_M, MAX_TURN) are on how
-    far the drone's position moves and turns: a motion is a turn about the map's origin, so
-    far from it a turn of a few degrees is metres of (tx, ty) (run 20261208_110328: corrections
-    at 2.00 m, the old limit on (tx, ty)). SLAM's error changes slowly, so each match starts
-    from the last used correction as well as from none; the better match is kept (SLAM was
-    1.1 to 1.6 m and up to 13 deg off in the middle of that flight: too far for a start at
-    none)."""
-    matcher = S.MapMatcher(drone_map)
-    lo, hi = height_m - SLICE_BELOW_M, height_m + SLICE_ABOVE_M
-    out = []
-    last = (0.0, 0.0, 0.0)
-    for stamp, origin, points in keyframes:
-        level = S.band(points, lo, hi)
-        centre = tuple(float(v) for v in origin[:2])
-        best = None
-        for guess in {(0.0, 0.0, 0.0), last}:
-            motion, rms, share = matcher.match(level, guess=guess, centre=centre)
-            if best is None or (share, -rms) > (best[2], -best[1]):
-                best = (motion, rms, share)
-        motion, rms, share = best
-        used = (share >= GOOD_SHARE and moved_by(motion, origin) <= MAX_SHIFT_M
-                and abs(motion[2]) <= MAX_TURN)
-        if used:
-            last = motion
-        out.append((stamp, motion if used else (0.0, 0.0, 0.0), rms, share, used))
-    return out
+    This is SLAM's own correction, not a new estimate. slam_toolbox set the TF map -> odom from
+    the node's pose when it added it, and kept that TF until the next node; a keyframe or a
+    picture between two nodes was stamped through that TF, so the last node before it moves it
+    by exactly this motion (the drone's odometry between two nodes, 0.5 m apart, is the same in
+    both). A node the last pose graph lacks was added after the last loop closure: its pose was
+    not changed (no motion)."""
+    rows = []
+    for node, (stamp, (x, y, yaw)) in nodes.items():
+        fx, fy, fyaw = (graph or {}).get(node, (x, y, yaw))
+        th = math.atan2(math.sin(fyaw - yaw), math.cos(fyaw - yaw))
+        c, s = math.cos(th), math.sin(th)
+        rows.append((stamp, (fx - (c * x - s * y), fy - (s * x + c * y), th), node))
+    return sorted(rows)
 
 
 def write_corrections(rows, path):
     with open(path, "w") as handle:
-        handle.write("t,tx,ty,th,rms,share,used\n")
-        for stamp, (tx, ty, th), rms, share, used in rows:
-            handle.write(f"{stamp:.3f},{tx:.4f},{ty:.4f},{th:.5f},{rms:.4f},{share:.3f},"
-                         f"{int(used)}\n")
+        handle.write("t,tx,ty,th,node\n")
+        for stamp, (tx, ty, th), node in rows:
+            handle.write(f"{stamp:.3f},{tx:.4f},{ty:.4f},{th:.5f},{node}\n")
 
 
 def build(run, height_m, log=print):
@@ -152,20 +166,28 @@ def build(run, height_m, log=print):
         log("shared: " + text)
 
     drone_map = S.read_map(os.path.join(survey, "map.yaml"))
-    keyframes = []
+    recording = {"keyframes": [], "nodes": {}, "graph": None, "graphs": 0}
     bag = os.path.join(survey, "bag")
     if os.path.isfile(os.path.join(bag, "metadata.yaml")):
-        keyframes = read_keyframes(bag)
-    corrections = correct_keyframes(keyframes, drone_map, height_m)
-    write_corrections(corrections, os.path.join(out_dir, "corrections.csv"))
-    used = [c for c in corrections if c[4]]
-    if corrections:
-        shifts = [moved_by(c[1], k[1]) for c, k in zip(corrections, keyframes) if c[4]] or [0.0]
-        say(f"drone keyframes {len(corrections)}, matched to its final map {len(used)}; "
-            f"pose corrections median {np.median(shifts):.2f} m, largest {max(shifts):.2f} m")
-    else:
+        recording = read_recording(bag)
+    keyframes = recording["keyframes"]
+    rows = node_corrections(recording["nodes"], recording["graph"])
+    write_corrections(rows, os.path.join(out_dir, "corrections.csv"))
+    motions = [geo.correction_at(rows, stamp) or (0.0, 0.0, 0.0) for stamp, _, _ in keyframes]
+    if not keyframes:
         say("drone keyframes: none in the recording, so no voxels (look at the survey_cloud "
             "lines in survey_drone.log; a survey from before the shared map has none)")
+    elif not rows:
+        say(f"drone keyframes {len(keyframes)}; no SLAM poses in the recording (slam_toolbox's "
+            "new_node_event: a survey from before they were recorded), so each keyframe stays at "
+            "SLAM's pose of its moment, without the later loop closures")
+    else:
+        shifts = [moved_by(m, k[1]) for m, k in zip(motions, keyframes)]
+        say(f"drone keyframes {len(keyframes)}, SLAM nodes {len(rows)}, pose graphs "
+            f"{recording['graphs']} (one after each loop closure): each keyframe moved as SLAM "
+            f"moved the node before it: median {np.median(shifts):.2f} m, 95 % "
+            f"{np.percentile(shifts, 95):.2f} m, largest {max(shifts):.2f} m, turn largest "
+            f"{max(abs(math.degrees(m[2])) for m in motions):.1f} deg")
 
     # each keyframe's own floor: PX4's height (the barometer, EKF2_HGT_REF 0) drifts during the
     # flight, and a keyframe stamped 0.2 m too high puts its floor into the rover's band (run
@@ -173,7 +195,7 @@ def build(run, height_m, log=print):
     # seen in the same keyframe do not depend on that height.
     voxels, level = S.Voxels(0.1), S.Voxels(0.1)
     floors = []
-    for (stamp, _, points), (_, motion, _, _, _) in zip(keyframes, corrections):
+    for (stamp, _, points), motion in zip(keyframes, motions):
         moved = S.transform(points, motion)
         voxels.add(moved)
         floor = S.floor_height(moved, min_count=FLOOR_MIN_POINTS)
@@ -190,7 +212,7 @@ def build(run, height_m, log=print):
         say(f"floor per keyframe: z {mid:+.2f} m in the map frame, 5 to 95 %: {lo:+.2f} to "
             f"{hi:+.2f} m (PX4's height drift); {len(keyframes) - len(floors)} keyframes with too "
             f"little floor left out of the rover's layer")
-    truth = keyframe_truth(os.path.join(run, "drone_truth.csv"), keyframes, corrections)
+    truth = keyframe_truth(os.path.join(run, "drone_truth.csv"), keyframes, motions)
     if truth:
         say(truth)
 
@@ -242,7 +264,7 @@ def build(run, height_m, log=print):
     return lines
 
 
-def keyframe_truth(path, keyframes, corrections):
+def keyframe_truth(path, keyframes, motions):
     """Simulation only: each keyframe's pose error against Gazebo's true pose, before and after its
     correction. truth_check's drone_truth.csv has, in one row, the true pose and the SLAM pose
     of the same moment (map frame; the computer's clock, as the keyframes): their difference is
@@ -262,7 +284,7 @@ def keyframe_truth(path, keyframes, corrections):
     rows.sort()
     times = np.array([r[0] for r in rows])
     before, after = [], []
-    for (stamp, origin, _), (_, motion, _, _, _) in zip(keyframes, corrections):
+    for (stamp, origin, _), motion in zip(keyframes, motions):
         i = int(np.clip(np.searchsorted(times, stamp), 1, len(times) - 1)) if len(times) > 1 else 0
         if i > 0 and abs(times[i - 1] - stamp) < abs(times[i] - stamp):
             i -= 1

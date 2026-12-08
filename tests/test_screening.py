@@ -367,15 +367,18 @@ def test_asset_list_writes_with_numpy_numbers():
 def test_pose_corrections_by_time_and_on_a_camera(tmp_path):
     # docs/PLAN.md phase 3: the picture's pose moved as the drone's keyframes were moved
     path = tmp_path / "corrections.csv"
-    path.write_text("t,tx,ty,th,rms,share,used\n"
-                    "10.0,0.0,0.0,0.0,0.02,0.9,1\n"
-                    "12.0,1.0,0.0,0.0,0.02,0.9,1\n"
-                    "13.0,5.0,5.0,0.0,0.30,0.2,0\n")
+    path.write_text("t,tx,ty,th,node\n"
+                    "12.0,1.0,0.0,0.0,4\n"
+                    "10.0,0.0,0.0,0.0,3\n")
     rows = geo.read_corrections(str(path))
-    assert len(rows) == 2                                     # the unused one is left out
-    assert abs(geo.correction_at(rows, 11.0)[0] - 0.5) < 1e-9
-    assert geo.correction_at(rows, 30.0) is None              # too far from any keyframe
+    assert [r[0] for r in rows] == [10.0, 12.0]
+    assert geo.correction_at(rows, 11.9) == (0.0, 0.0, 0.0)  # held from the node before
+    assert geo.correction_at(rows, 30.0) == (1.0, 0.0, 0.0)
     assert geo.correction_at([], 11.0) is None
+    old = tmp_path / "old.csv"                                 # a file from the keyframe matches
+    old.write_text("t,tx,ty,th,rms,share,used\n"
+                   "10.0,0.0,0.0,0.0,0.02,0.9,1\n13.0,5.0,5.0,0.0,0.30,0.2,0\n")
+    assert len(geo.read_corrections(str(old))) == 1           # the unused one is left out
     position, q = geo.corrected_pose((1.0, 0.0, 2.0), (0.0, 0.0, 0.0, 1.0),
                                      (0.5, 0.0, math.pi / 2))
     assert close(position, (0.5, 1.0, 2.0))

@@ -31,18 +31,24 @@ def test_survey_full_order():
     assert s.state == "exploring"
     s.explore_status(EXPLORATION_COMPLETE)
     actions, lines = run_survey(s)
-    assert actions == ["save_map"] and s.state == "saving_map"
+    # the map is saved at the end, with the whole flight, as slam_toolbox's last pose graph
+    assert actions == ["go_dock"] and s.state == "to_dock"
     assert any("no unmapped edge left" in line for line in lines)
-    s.map_saved(True, "/x/survey/map.yaml")
-    actions, lines = run_survey(s)
-    assert actions == ["go_dock"] and "map saved: /x/survey/map.yaml" in lines
+    s.map_saved(True, "/x/survey/map.yaml")                    # nobody asked yet: ignored
     s.dock_reached(True)
     assert run_survey(s)[0] == ["land"] and s.state == "landing"
     s.pilot("landing")
     assert run_survey(s)[0] == []
     s.pilot("landed")
-    actions, lines = run_survey(s)
+    actions, lines = run_survey(s, 10.0)
+    # landed: the drone's SLAM takes no more scans, then the map waits for SLAM's last update
+    assert actions == ["pause_slam"] and s.state == "settling"
+    assert run_survey(s, 15.9)[0] == []
+    assert run_survey(s, 16.0)[0] == ["save_map"] and s.state == "saving_map"
+    s.map_saved(True, "/x/survey/map.yaml")
+    actions, lines = run_survey(s, 17.0)
     assert actions == ["done"] and s.state == "done"
+    assert "map saved: /x/survey/map.yaml" in lines
     assert any("survey is done" in line for line in lines)
 
 
@@ -51,7 +57,7 @@ def test_survey_timeout_stops_exploring():
     s.start(0.0)
     assert run_survey(s, 59.0)[0] == []
     actions, lines = run_survey(s, 60.0)
-    assert actions == ["stop_explore", "save_map"]
+    assert actions == ["stop_explore", "go_dock"]
     assert any("time is up (1 min)" in line for line in lines)
     assert run_survey(s, 120.0)[0] == []              # once only
 
@@ -60,7 +66,6 @@ def test_survey_dock_retry_then_land_where_it_is():
     s = Survey(floor_m2=1000.0, dock_tries=2)
     s.start(0.0)
     s.explore_status(EXPLORATION_COMPLETE)
-    s.map_saved(True, "m.yaml")
     run_survey(s)
     s.dock_reached(False)
     assert run_survey(s)[0] == ["go_dock"]
@@ -87,7 +92,7 @@ def test_survey_ignores_late_and_repeated_events():
     assert s.state == "exploring" and run_survey(s)[0] == []
     s.explore_status(EXPLORATION_COMPLETE)
     s.explore_status(EXPLORATION_COMPLETE)            # explore_lite says it twice
-    assert run_survey(s)[0] == ["save_map"]
+    assert run_survey(s)[0] == ["go_dock"]
 
 
 def test_keyframes_by_distance_and_turn():
@@ -160,18 +165,21 @@ def test_drone_script_survey_dry_run(sandbox):
 
 
 def test_survey_ends_when_the_drone_never_reports_landed():
-    """A drone on its side does not disarm: the survey still ends (and the recording closes)."""
-    s = Survey(floor_m2=1000.0, landing_timeout_s=90.0)
+    """A drone on its side does not disarm: the survey still ends (map saved, recording closed)."""
+    s = Survey(floor_m2=1000.0, landing_timeout_s=90.0, settle_s=6.0)
     s.start(0.0)
     s.explore_status(EXPLORATION_COMPLETE)
-    s.map_saved(True, "m.yaml")
     s.dock_reached(False)
     s.dock_reached(False)
     assert s.state == "landing"
-    assert run_survey(s, 100.0)[0] == ["save_map", "go_dock", "go_dock", "land"]
+    assert run_survey(s, 100.0)[0] == ["go_dock", "go_dock", "land"]
     assert run_survey(s, 189.0)[0] == []
     actions, lines = run_survey(s, 190.0)
-    assert actions == ["done"] and any("did not report 'landed'" in line for line in lines)
+    assert actions == ["pause_slam"] and any("did not report 'landed'" in line for line in lines)
+    assert run_survey(s, 196.0)[0] == ["save_map"]
+    s.map_saved(False, "m.yaml")
+    actions, lines = run_survey(s, 197.0)
+    assert actions == ["done"] and "map NOT saved" in lines[0]
 
 
 def test_the_rovers_survey_ends_on_its_dock_without_landing():
@@ -180,13 +188,13 @@ def test_the_rovers_survey_ends_on_its_dock_without_landing():
     s.start(0.0)
     assert "drives there" in " ".join(s.take_lines())
     s.explore_status("exploration_complete")
-    assert s.tick(1.0) == ["save_map"]
-    s.map_saved(True, "/x/rover/map.yaml")
-    assert s.tick(2.0) == ["go_dock"]
+    assert s.tick(1.0) == ["go_dock"]
     assert "driving back" in " ".join(s.take_lines())
     s.dock_reached(True)
-    assert s.tick(3.0) == ["done"] and s.state == "done"
+    assert s.tick(2.0) == ["save_map"]                         # no pause: the rover maps on
     assert "back on the dock" in " ".join(s.take_lines())
+    s.map_saved(True, "/x/rover/map.yaml")
+    assert s.tick(3.0) == ["done"] and s.state == "done"
 
 
 def _survey_cloud_module():
