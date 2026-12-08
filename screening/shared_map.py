@@ -217,6 +217,7 @@ def build(run, height_m, log=print):
         say(truth)
 
     rover_map, rover_note = None, "no rover map (the rover's survey did not save one)"
+    off_note = None
     rover_yaml = os.path.join(survey, "rover", "map.yaml")
     track = read_track(os.path.join(survey, "rover", "track.csv"))
     centres = S.remove_near_track(level.centres(level.occupied()), track)
@@ -245,9 +246,29 @@ def build(run, height_m, log=print):
                           f"{math.degrees(motion[2]):+.1f} deg "
                           f"({'applied' if ok else 'NOT applied: a poor match'}); after: "
                           f"median {after[0]:.2f} m, {100 * after[1]:.0f}% within 0.10 m")
+            # check 1: the rover's map square by square against the drone's; the rover's data
+            # in a square that fails is left out (walls, free floor and track)
+            squares = S.check_squares(rover_map.centres(rover_map.data == S.OCCUPIED), low,
+                                      matcher)
+            off = sorted(k for k, v in squares.items() if v[0] == "off")
+            unchecked = sorted(k for k, v in squares.items() if v[0] == "not checked")
+            if off:
+                rover_map = S.without_squares(rover_map, off)
+                if len(track):
+                    track = track[~S.in_squares(track, off)]
+            judged = sum(1 for v in squares.values() if v[0] in ("ok", "off"))
+            off_note = (f"rover map checked against the drone's in {S.SQUARE_M:.0f} m squares "
+                        f"(map frame): {judged} judged, {len(off)} failed"
+                        + (f" and LEFT OUT (the rover's pose was wrong while it drew them): "
+                           f"{named_squares(off, squares)}" if off else "")
+                        + (f"; not checked (the drone saw nothing there): "
+                           f"{named_squares(unchecked, squares)}"
+                           if unchecked else ""))
         else:
             rover_note = "rover map used as it is (too few drone voxels to compare)"
     say(rover_note)
+    if off_note:
+        say(off_note)
 
     shape = S.union_grid([g for g in (drone_map, rover_map) if g is not None], drone_map.res)
     layer = S.rover_layer(shape, low, floor, rover_map, track)
@@ -304,6 +325,12 @@ def keyframe_truth(path, keyframes, motions):
             f"{np.percentile(b, 95):.2f} m, largest {b.max():.2f} m; after: median "
             f"{np.median(a):.2f} m, 95 % {np.percentile(a, 95):.2f} m, largest {a.max():.2f} m; "
             f"made worse by more than 0.2 m: {worse}")
+
+
+def named_squares(keys, squares):
+    return ", ".join(f"x {x:.0f}..{x + S.SQUARE_M:.0f} y {y:.0f}..{y + S.SQUARE_M:.0f} "
+                     f"({squares[(x, y)][1]} walls, {100 * squares[(x, y)][2]:.0f}% agree)"
+                     for x, y in keys)
 
 
 def moved_grid(grid, motion):
