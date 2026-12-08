@@ -292,7 +292,9 @@ def test_truth_check_logs_both_speeds_and_amcl_follows_turns():
     import yaml
     nav = yaml.safe_load(open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                                            "nav2_rover.yaml")))
-    assert nav["/**"]["amcl"]["ros__parameters"]["alpha4"] >= 0.8
+    amcl = nav["/**"]["amcl"]["ros__parameters"]
+    # run 20261208_085615: with alpha4 0.8 AMCL jumped next to Pump 2 (not in the 2 m map)
+    assert amcl["alpha4"] <= 0.3 and amcl["do_beamskip"] is True
 
 
 def _cast(pose, walls, n=1080, amin=-math.radians(135), fov=math.radians(270), lidar_x=0.1):
