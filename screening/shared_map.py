@@ -217,6 +217,7 @@ def build(run, height_m, log=print):
         say(truth)
 
     rover_map, rover_note = None, "no rover map (the rover's survey did not save one)"
+    off_note = None
     rover_yaml = os.path.join(survey, "rover", "map.yaml")
     track = read_track(os.path.join(survey, "rover", "track.csv"))
     centres = S.remove_near_track(level.centres(level.occupied()), track)
@@ -245,9 +246,19 @@ def build(run, height_m, log=print):
                           f"{math.degrees(motion[2]):+.1f} deg "
                           f"({'applied' if ok else 'NOT applied: a poor match'}); after: "
                           f"median {after[0]:.2f} m, {100 * after[1]:.0f}% within 0.10 m")
+            off = S.regions_off(S.transform(rover_occ, motion) if ok else rover_occ, matcher)
+            say_off = ("; ".join(f"x {x:.0f}..{x + 10:.0f} y {y:.0f}..{y + 10:.0f}: {n} cells, "
+                                 f"{100 * share:.0f}%" for x, y, n, share in off) or "none")
+            off_note = (f"rover map squares (10 m, map frame) where less than half of its "
+                        f"walls lie within 0.3 m of the drone's: {say_off}")
+            if off:
+                off_note += (" (the rover's SLAM pose was off there: its walls are drawn in the "
+                             "wrong place)")
         else:
             rover_note = "rover map used as it is (too few drone voxels to compare)"
     say(rover_note)
+    if off_note:
+        say(off_note)
 
     shape = S.union_grid([g for g in (drone_map, rover_map) if g is not None], drone_map.res)
     layer = S.rover_layer(shape, low, floor, rover_map, track)

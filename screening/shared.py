@@ -402,6 +402,30 @@ def agreement(points, matcher, within_m=0.1, near_m=0.5):
     return float(np.median(d[ok])), float((d[ok] <= within_m).mean())
 
 
+def regions_off(points, matcher, size_m=10.0, within_m=0.3, min_points=100, good_share=0.5):
+    """Where points (N x 2) do NOT lie on matcher's walls: [(x0, y0, n, share)] for each
+    size_m square with at least min_points points of which less than good_share have a wall
+    within within_m (a point with no wall within the matcher's reach counts as off).
+
+    One fit over the whole map hides a part that is metres off when that part is small (run
+    20261208_152130: the rover's SLAM jumped 2.2 m and drew 3 % of its walls again, 1 to 2 m
+    off; the whole map's median stayed 0.05 m). Square by square it shows."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 2)
+    if not len(pts):
+        return []
+    q, _, ok = matcher.pairs(pts)
+    near = ok & (np.hypot(*(pts - q).T) <= within_m)
+    keys = np.floor(pts / size_m).astype(np.int64)
+    out = []
+    for key in sorted({tuple(k) for k in keys}):
+        inside = (keys[:, 0] == key[0]) & (keys[:, 1] == key[1])
+        n = int(inside.sum())
+        share = float(near[inside].mean())
+        if n >= min_points and share < good_share:
+            out.append((key[0] * size_m, key[1] * size_m, n, share))
+    return out
+
+
 # ------------------------------------------------------------------ line of sight
 def hidden(camera, point, occupied_keys, voxel_m, margin_m=0.3, step_m=None):
     """True when an occupied voxel lies on the line from camera to point (x y z), more than

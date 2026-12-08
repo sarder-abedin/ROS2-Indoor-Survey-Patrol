@@ -209,3 +209,18 @@ def test_keyframes_move_as_slam_moved_its_nodes():
     assert np.allclose(S.transform(np.array([ahead]), held)[0], want)
     assert geo.correction_at(rows, 9.0) == m                    # before the first node
     assert geo.correction_at(rows, 11.0) == (0.0, 0.0, 0.0)
+
+
+def test_a_part_of_the_rover_map_drawn_off_is_found():
+    # run 20261208_152130: the rover's SLAM jumped 2.2 m; 3 % of its walls were drawn again,
+    # 1 to 2 m off, and the whole map's median stayed 0.05 m. Square by square it shows.
+    g, pts = room_grid()
+    matcher = S.MapMatcher(g)
+    ghost = pts[np.isclose(pts[:, 1], 8.0)] + np.array([0.0, 1.5])   # the north wall again
+    both = np.vstack([pts, ghost])
+    assert S.agreement(both, matcher)[0] < 0.05                # the whole map looks good
+    off = S.regions_off(both, matcher, size_m=3.0, min_points=20)
+    want = [(0.0, 9.0), (3.0, 9.0), (6.0, 9.0), (9.0, 9.0)]
+    assert sorted((x, y) for x, y, _, _ in off) == want
+    assert all(share == 0.0 for _, _, _, share in off)
+    assert S.regions_off(pts, matcher, size_m=3.0, min_points=20) == []
