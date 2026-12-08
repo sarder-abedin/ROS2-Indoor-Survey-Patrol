@@ -13,6 +13,12 @@
 #   odom1               the lidar odometry (survey_patrol's scan_odometry: scan matching): forward
 #                       and sideways speed, slip or not. Its variance (0.0025) is 4 times smaller
 #                       than the wheels' (0.01): where both disagree, the lidar wins.
+#   odom0_twist_rejection_threshold
+#                       2: a wheel speed more than 2 standard deviations from the filter's speed
+#                       is dropped. Run 20261208_091036: the wheels said 0.00 m/s while the rover
+#                       slid at 0.25 m/s (the lidar: 0.22 m/s), and AMCL fell 1.1 m behind. The
+#                       wheel odometry also sends at most 30 Hz (the lidar's rate), so the wheels
+#                       do not outvote the lidar by their number of messages.
 #   imu0                PX4's IMU through MAVROS (/rover/mavros/imu/data, frame rover/base_link,
 #                       launch/vehicle_link.launch.py): the turn rate only. PX4's heading is not
 #                       used: it follows the AMCL pose we send it, so fusing it would feed AMCL
@@ -48,6 +54,7 @@
     odom0_queue_size: 5
     odom0_differential: false
     odom0_relative: false
+    odom0_twist_rejection_threshold: 2.0
     odom1: /rover/scan/odometry
     odom1_config: [false, false, false,
                    false, false, false,

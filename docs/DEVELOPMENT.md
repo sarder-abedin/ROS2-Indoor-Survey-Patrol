@@ -177,6 +177,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: the EKF drops a wheel speed more than 2 standard deviations from its own speed
+  (odom0_twist_rejection_threshold 2), and the wheel odometry sends at most 30 Hz (the lidar's
+  rate). Run 20261208_091036 (with alpha4 0.2 and beam skipping): on the way to gauge_4, at map
+  (24.6, -3.2), the wheels said 0.00 m/s while the rover truly moved 0.25 m/s (the lidar:
+  0.22 m/s). AMCL fell behind along the rover's path, to 1.15 m (y right, x behind), and stayed
+  0.6 to 1.1 m off for 30 s. No AMCL jumps of the earlier kind were seen in that part. Not
+  proven: the joint_states rate (if it is above 30 Hz, the wheels had more votes than the lidar).
 - 2026-12-08: AMCL: alpha4 back to 0.2, and beam skipping on (do_beamskip). Run
   20261208_085615 (with the lidar odometry): no scan match was rejected and the lidar speed
   followed the true speed, but AMCL lost the rover (16.7 m and 85 deg off at the end). The
@@ -405,6 +412,7 @@ Newest first:
 | NavFn as the drone's planner (third step-3 run) | Toward explore_lite's goals it failed again and again: "Path extraction exhausted", "Failed to create a plan from potential when a legal potential was found". The drone stood near (5, 0.2) for 3 minutes; the recoveries spun it. | NavFn follows the gradient of its potential; it fails where the potential gives no way down (goals in unknown space). Seen in every step-3 run. | Smac 2D (A* on the cells). Not proven yet. |
 | AMCL on the drone's 2 m map slice (step 6, run 20261207_142359) | The rover's map position jumped by 4 to 9 m in seconds, five times (slam_to_px4: "PX4's position is 9.02 m and 163 deg from the SLAM pose"); it flipped between (25.4, 10.5) and (30.1, 11.8) while the rover drove 0.5 m. Nav2 then said "Start occupied" (cost 253, once 254) at places the rover could not be; motor_1, panel_2 and the drive home failed. | Not proven. The robot_localization odometry uses only the wheels and the IMU, so the jumps come from AMCL: its particles were in two places at once. Possible causes: the map is a slice at 2 m and the rover's lidar is at 0.26 m (machines and pallets only in the lidar), and the rover pushed against Pump 2 (the wheels turn, the rover does not move). | truth_check measures AMCL's error against Gazebo in the next run; the fix follows from that. |
 | Gazebo's `/world/<w>/dynamic_pose/info` as the rover's true pose (step 6, runs 20261207_143733, _145040) | truth_check compared nothing: "1348 messages arrived; names in them: none" | That topic gives entity ids only, no names; the rover cannot be found in it. | The PosePublisher system in the rover's model.sdf: `/<name>/pose` carries the rover's pose alone. To prove on the next run. |
+| Wheel and lidar speeds fused with fixed variances only (step 6, run 20261208_091036) | AMCL up to 1.15 m behind the rover near gauge_4 | The wheels said 0.00 m/s while the rover moved 0.25 m/s; the EKF took a mean of the wheels and the lidar (0.22 m/s), so the odometry fell short. | The EKF drops wheel speeds far from its own (2 sigma); the wheels send at most 30 Hz. To prove on the next run. |
 | AMCL with alpha4 0.8 next to objects missing from the map (step 6, runs 20261207_153237, _154321, 20261208_085615) | AMCL jumped 0.4 to 0.8 m and 8 to 9 deg in one update next to Pump 2, and lost the rover | The map is the drone's slice at 1.5 to 2.3 m; the pumps (1.0 m), the conveyor, its motor, the pallets and the desk are not in it, but the rover's lidar (0.26 m) sees them. The wide particle spread in turns let AMCL take a wrong match. | alpha4 0.2, beam skipping on. If the jumps go on: a rover map with the low objects (a slice of the drone's 3D lidar near the floor). |
 | Wheels + IMU as the rover's odometry (step 6, runs 20261207_153237, _154321) | AMCL lost the rover by 7 to 9 m; 3 of 4 assets not checked | The rover turns by skidding: a turn on the spot of 175 deg moved it 3.1 m while the wheels' mean speed was 0.07 m/s. The IMU gives the heading right, but nothing measured the slide. | Lidar odometry (scan_odometry) fused with the wheels and the IMU. To prove on the next run. |
 | AMCL alpha4 0.2 (step 6, run 20261207_151635) | In the last turn to the dock the map position lost about 1 m; the rover stopped 1.3 m from the dock | The wheel odometry gave about a quarter of the motion in that turn (cause not proven); with little translation noise from rotation, no particle was where the rover was. | alpha4 0.8, and both speeds in the CSV. To prove on the next run. |
@@ -1225,6 +1233,14 @@ A quicker test of the dispatch alone, on the newest saved survey: `./run SURVEY=
   "scan match rejected": 0. The lidar speed followed the true speed (e.g. 0.20 against
   0.18 m/s; the wheels 0.00 against 0.12 m/s). AMCL jumped next to Pump 2 (see What changed)
   and ended 16.7 m and 85 deg off. Nav2's spin of -1.92 rad again did not finish in 20 s.
+- 2026-12-08: twelfth real run (`./run SURVEY=1`, run 20261208_091036, with PR #42): the survey
+  mapped 89 % of the floor (203 pictures) and landed about 0.2 m off the dock centre. The
+  screening found all 4 suspects, but precision 0.62 (15 of 24 real; recall 0.83): duplicates
+  of the wall gauges and the valves, 0.5 to 1.5 m south of the true ones (behind the wall at
+  y 6, same x), and 3 assets on the south end of rack RE (map y 3.05). Order gauge_4 -> pump_3
+  -> motor_1 -> panel_2 -> dock, 107 m. AMCL 0.03 to 0.30 m off on the way out, then up to
+  1.15 m behind near gauge_4: the wheels said 0.00 m/s while the rover moved (see What changed).
+  The end of the run was not sent yet.
 - Built (PR #27). Tested here: the viewing places, the OR-Tools order, the
 report page, the settings and the wiring (148 unit tests, lint). Not tested here (no ROS, Gazebo
 or PX4): all of the real run. Open points:

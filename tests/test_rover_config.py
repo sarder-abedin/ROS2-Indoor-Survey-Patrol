@@ -122,3 +122,14 @@ def test_run_view_rover_picks_the_rover_view():
     bad = subprocess.run([os.path.join(REPO, "run"), "view", "nope"], env=env,
                          capture_output=True, text=True)
     assert bad.returncode == 2
+
+
+def test_wheels_do_not_outvote_the_lidar():
+    # run 20261208_091036: wheels 0.00 m/s, lidar 0.22 m/s, true 0.25 m/s; AMCL 1.1 m behind
+    p = load("ekf_rover.yaml")["/**"]["ros__parameters"]
+    assert p["odom1"] == "/rover/scan/odometry"
+    assert 0 < p["odom0_twist_rejection_threshold"] <= 3.0
+    assert "odom1_twist_rejection_threshold" not in p     # the lidar is never dropped
+    with open(os.path.join(REPO, "src/survey_patrol/survey_patrol/wheel_odometry.py")) as f:
+        text = f.read()
+    assert "MAX_RATE_HZ = 30.0" in text and "min_period_ns" in text
