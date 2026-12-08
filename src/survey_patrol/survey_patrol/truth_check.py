@@ -20,7 +20,11 @@ not say which position was right. Gazebo knows: this node compares.
                      map position 0.36 m; the heading was right. The speeds show which sensor
                      misses the motion.
 
-Parameters: model (the rover's name in Gazebo, for the log), origin_x, origin_y, origin_yaw (where
+The drone has one too (docs/PLAN.md phase 0, source SLAM): its CSV has the same columns (amcl_*
+is then the SLAM pose; the speeds of the wheels and the lidar stay nan).
+
+Parameters: model (the robot's name in Gazebo, for the log), source (AMCL or SLAM, for the
+log), origin_x, origin_y, origin_yaw (where
 the map's origin is in Gazebo's world: the drone's dock, where slam_toolbox started), warn_m,
 report_s, warn_every_s, csv. The arithmetic (to_map, error, yaw_of) has no ROS in it:
 tests/test_dispatch.py.
@@ -71,6 +75,8 @@ def main(args=None):
             super().__init__("truth_check")
             p = self.declare_parameter
             self.model = str(p("model", "r1_rover_survey_2").value)
+            # what the map position comes from, for the log: AMCL (rover) or SLAM (drone)
+            self.source = str(p("source", "AMCL").value)
             self.origin = (float(p("origin_x", 0.0).value), float(p("origin_y", 0.0).value),
                            float(p("origin_yaw", 0.0).value))
             self.warn_m = float(p("warn_m", 0.5).value)
@@ -104,7 +110,7 @@ def main(args=None):
             self.create_timer(0.5, self.check)
             self.get_logger().info(
                 f"comparing {self.map_frame} -> {self.base_frame} with Gazebo's pose of "
-                f"{self.model} (diagnosis only; map origin in the world: "
+                f"{self.model} ({self.source}; diagnosis only; map origin in the world: "
                 f"{self.origin[0]:.2f}, {self.origin[1]:.2f}, "
                 f"{math.degrees(self.origin[2]):.0f} deg)")
 
@@ -127,7 +133,7 @@ def main(args=None):
                     self.said_no_truth = True
                     self.get_logger().warning(
                         f"no pose of {self.model} from Gazebo on truth/pose in 30 s (the "
-                        f"bridge_rover part, Gazebo's PosePublisher): no comparison "
+                        f"bridge part, Gazebo's PosePublisher): no comparison "
                         f"({self.messages} messages arrived)")
                 return
             try:
@@ -152,15 +158,16 @@ def main(args=None):
             if metres > self.warn_m and now - self.last_warn >= self.warn_every_s:
                 self.last_warn = now
                 self.get_logger().warning(
-                    f"AMCL is {metres:.2f} m and {math.degrees(rad):.0f} deg from the true "
-                    f"position: true ({self.truth[0]:.2f}, {self.truth[1]:.2f}) "
-                    f"{math.degrees(self.truth[2]):.0f} deg, AMCL ({amcl[0]:.2f}, {amcl[1]:.2f}) "
+                    f"{self.source} is {metres:.2f} m and {math.degrees(rad):.0f} deg from the "
+                    f"true position: true ({self.truth[0]:.2f}, {self.truth[1]:.2f}) "
+                    f"{math.degrees(self.truth[2]):.0f} deg, {self.source} "
+                    f"({amcl[0]:.2f}, {amcl[1]:.2f}) "
                     f"{math.degrees(amcl[2]):.0f} deg; speed true {self.true_speed:.2f} m/s, "
                     f"wheels {self.wheel_speed:.2f} m/s, lidar {self.scan_speed:.2f} m/s")
             if now - self.last_report >= self.report_s:
                 self.last_report = now
                 self.get_logger().info(
-                    f"AMCL error {metres:.2f} m, {math.degrees(rad):.0f} deg (worst "
+                    f"{self.source} error {metres:.2f} m, {math.degrees(rad):.0f} deg (worst "
                     f"{self.worst:.2f} m); true ({self.truth[0]:.2f}, {self.truth[1]:.2f})")
 
     rclpy.init(args=args)

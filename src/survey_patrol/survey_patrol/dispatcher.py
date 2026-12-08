@@ -305,7 +305,7 @@ class Dispatcher(Node):
         say(f"dispatch: {len(todo)} suspicious asset(s) to visit: {names}")
 
         if not self.wait(lambda: self.grid is not None, 120.0):
-            say("dispatch FAILED: no saved map on /rover/map after 120 s (the loc_rover part)")
+            say("dispatch FAILED: no saved map on /rover/map after 120 s (the map_rover part)")
             return self.write(report, 1)
         say("dispatch: waiting until the rover is ready on the saved map ...")
         if not self.wait(lambda: self.pilot == "ready", self.ready_timeout_s):

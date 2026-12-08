@@ -235,6 +235,10 @@ def main(args=None):
             self.create_subscription(
                 String, "/drone/survey/events", self.on_survey,
                 QoSProfile(depth=50, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL))
+            # the rover's survey of the floor (docs/PLAN.md option B)
+            self.create_subscription(
+                String, "/rover/survey/events", lambda m: self.say("rover survey: " + m.data),
+                QoSProfile(depth=50, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL))
             self.create_timer(0.5, self.tick)
             print("checking that every part is up ...", flush=True)
 

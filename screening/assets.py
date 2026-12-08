@@ -98,6 +98,71 @@ def map_to_warehouse(point, dock):
     return out + tuple(point[2:])
 
 
+def quat_mul(a, b):
+    """The quaternion a * b (x, y, z, w): b first, then a."""
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz)
+
+
+def read_corrections(path):
+    """shared/corrections.csv (screening/shared_map.py): [(t, (tx, ty, th))] of the keyframes
+    whose match was used, by time. [] when the file is not there."""
+    try:
+        with open(path) as handle:
+            lines = handle.read().splitlines()[1:]
+    except OSError:
+        return []
+    rows = []
+    for line in lines:
+        t, tx, ty, th, _, _, used = line.split(",")
+        if used.strip() == "1":
+            rows.append((float(t), (float(tx), float(ty), float(th))))
+    return sorted(rows)
+
+
+def correction_at(rows, t, max_gap_s=5.0):
+    """The pose correction at time t: linear between the two keyframes around t, the nearer one
+    alone past the ends, None when no keyframe is within max_gap_s."""
+    if not rows:
+        return None
+    times = [r[0] for r in rows]
+    import bisect
+    i = bisect.bisect_left(times, t)
+    if i < len(rows) and i > 0:
+        (t0, a), (t1, b) = rows[i - 1], rows[i]
+        if t1 - t0 <= 2 * max_gap_s and min(t - t0, t1 - t) <= max_gap_s:
+            f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+            dth = math.atan2(math.sin(b[2] - a[2]), math.cos(b[2] - a[2]))
+            return (a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), a[2] + f * dth)
+    j = min(range(len(rows)), key=lambda k: abs(times[k] - t))
+    return rows[j][1] if abs(times[j] - t) <= max_gap_s else None
+
+
+def corrected_pose(position, orientation, motion):
+    """A camera pose (position x y z, quaternion) moved by a 2D motion (tx, ty, th) of the map:
+    turned by th about the map's z axis through its origin, then moved by (tx, ty)."""
+    tx, ty, th = motion
+    c, s = math.cos(th), math.sin(th)
+    x, y, z = position
+    q = quat_mul((0.0, 0.0, math.sin(th / 2), math.cos(th / 2)), orientation)
+    return (c * x - s * y + tx, s * x + c * y + ty, z), q
+
+
+def baseline(members):
+    """The largest distance between two camera places of an asset's views (m): one place seen
+    twice is weak evidence; two places 1 m apart see the asset from two directions."""
+    cams = [m["camera"] for m in members if "camera" in m]
+    best = 0.0
+    for i in range(len(cams)):
+        for j in range(i + 1, len(cams)):
+            best = max(best, math.dist(cams[i][:2], cams[j][:2]))
+    return best
+
+
 def merge(detections, radius=0.7, min_views=2):
     """One asset per object seen in several pictures.
 

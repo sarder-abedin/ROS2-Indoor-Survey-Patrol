@@ -65,6 +65,7 @@ Settings are in `scenario.yaml`. Logs are in `~/survey_logs/` (`latest` is the l
 ## More
 
 - `docs/DEVELOPMENT.md`: the steps of the project, their status, and how each one works.
+- `docs/PLAN.md`: the plan for the shared map (the drone and the rover survey together).
 - `docs/DEPENDENCIES.md`: what is installed, from where, and why.
 - `docs/DEBUGGING.md`: the debug commands, what each tells, and when to run it.
 - `docs/TRAINING.md`: how to make the pictures, train the detector and screen a survey; PyTorch

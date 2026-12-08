@@ -1,72 +1,155 @@
 #!/usr/bin/env bash
-# The rover's parts of the rover tab (./run), step 5:
-#   rover.sh loc     its position on the saved map (launch/rover_localization.launch.py): wheel
-#                    odometry + IMU (robot_localization), map_server + AMCL, the pose to PX4
-#   rover.sh drive   Nav2 and the pilot (launch/rover_drive.launch.py), started only once the
-#                    rover's odometry exists: Nav2's costmaps need its transforms (lesson 6)
-# The map: with SURVEY=1 this run's survey map ($SURVEY_LOG_DIR/survey/map.yaml): both parts
-# wait until the survey has saved it and closed its recording. With SURVEY=0 scenario.yaml
-# rover_map (ROVER_MAP): latest = the newest survey's map.yaml. The start: the rover's dock in
-# that map's frame (scripts/settings.py rover_start). DRY_RUN=1 prints it.
+# The rover's parts of the rover tab (./run); docs/PLAN.md says why (option B):
+#   rover.sh odom     its odometry, the whole run (launch/rover_odometry.launch.py): wheel and
+#                     lidar odometry + IMU (robot_localization), starting at its dock in the
+#                     drone's map frame; the pose to PX4; truth_check
+#   rover.sh map      its map frame (rover/map -> rover/odom). With SURVEY=1: its own SLAM map
+#                     during the survey (launch/rover_slam.launch.py); when both surveys are over,
+#                     it builds the shared map (python -m screening.shared_map) and switches to
+#                     AMCL on its rover layer (launch/rover_localization.launch.py). With
+#                     SURVEY=0: AMCL on the saved map (scenario.yaml rover_map) at once.
+#   rover.sh survey   SURVEY=1 only: the rover explores the floor (launch/rover_survey.launch.py),
+#                     started once its pilot is ready, then drives back to its dock
+#   rover.sh drive    Nav2 and the pilot (launch/rover_drive.launch.py), started only once the
+#                     rover's odometry exists: Nav2's costmaps need its transforms (lesson 6)
+# The start: the rover's dock in the drone's map frame (scripts/settings.py rover_start).
+# DRY_RUN=1 prints the commands.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WHAT="${1:?usage: rover.sh loc|drive}"
+WHAT="${1:?usage: rover.sh odom|map|survey|drive}"
 cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
-RUN_SURVEY="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}/survey"
-if [ "${SURVEY:-0}" = 1 ] && [ -z "${DRY_RUN:-}" ]; then
-    echo "Waiting for this run's survey map ($RUN_SURVEY/map.yaml; the drone tab) ..."
-    SECONDS=0
-    limit=$(( (${SURVEY_TIMEOUT_MIN%.*} + 30) * 60 ))
-    until [ -f "$RUN_SURVEY/map.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ]; do
-        if [ "$SECONDS" -ge "$limit" ]; then
-            echo "No finished survey after $limit s: the rover's parts stop here. Look at the" \
-                 "survey_drone lines." >&2
-            exit 1
-        fi
-        sleep 5
-    done
-    echo "The survey is finished: the rover drives on its map."
-fi
+LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}"
+RUN_SURVEY="$LOG/survey"
+OUT="$RUN_SURVEY/rover"
+LIMIT=$(( (${SURVEY_TIMEOUT_MIN:-30} + 30) * 60 ))
+read -r x y yaw < <(cfg rover_start)
+
+amcl_cmd() {  # sets cmd: AMCL on map yaml $1, starting at $2 $3 $4
+    cmd=(ros2 launch survey_patrol_bringup rover_localization.launch.py "map:=$1"
+         "x:=$2" "y:=$3" "yaw:=$4")
+}
+
 case "$WHAT" in
-    loc)
+    odom)
+        cmd=(ros2 launch survey_patrol_bringup rover_odometry.launch.py "x:=$x" "y:=$y"
+             "yaw:=$yaw" "truth_model:=$(cfg vehicle rover gz_model)"
+             "truth_origin:=$(cfg vehicle drone pose)" "truth_csv:=$LOG/rover_truth.csv") ;;
+    map)
         if [ "${SURVEY:-0}" = 1 ]; then
-            map="$RUN_SURVEY/map.yaml"
+            cmd=(ros2 launch survey_patrol_bringup rover_slam.launch.py)
         elif ! map="$(ROVER_MAP="${ROVER_MAP:-latest}" cfg rover_map)"; then
             echo "The rover has no map to drive on, so its parts stop here. (Run a survey first:" \
                  "./run with survey: true.)" >&2
             exit 1
-        fi
-        read -r x y yaw < <(cfg rover_start)
-        echo "The rover's map: $map; its start in it: x $x m, y $y m, heading $yaw rad"
-        # truth_check (diagnosis only): Gazebo's name of the rover, and where the map's origin
-        # (the drone's dock) is in Gazebo's world
-        cmd=(ros2 launch survey_patrol_bringup rover_localization.launch.py "map:=$map"
-             "x:=$x" "y:=$y" "yaw:=$yaw"
-             "truth_model:=$(cfg vehicle rover gz_model)"
-             "truth_origin:=$(cfg vehicle drone pose)"
-             "truth_csv:=${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}/rover_truth.csv") ;;
+        else
+            amcl_cmd "$map" "$x" "$y" "$yaw"
+        fi ;;
+    survey)
+        cmd=(ros2 launch survey_patrol_bringup rover_survey.launch.py "out_dir:=$OUT"
+             "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}" "x:=$x" "y:=$y" "yaw:=$yaw") ;;
     drive)
         cmd=(ros2 launch survey_patrol_bringup rover_drive.launch.py) ;;
-    *) echo "usage: rover.sh loc|drive" >&2; exit 2 ;;
+    *) echo "usage: rover.sh odom|map|survey|drive" >&2; exit 2 ;;
 esac
 if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD RUN: ${cmd[*]}"
+    if [ "$WHAT" = map ] && [ "${SURVEY:-0}" = 1 ]; then
+        amcl_cmd "$RUN_SURVEY/shared/rover_map.yaml" "<end x>" "<end y>" "<end yaw>"
+        echo "THEN: python -m screening.shared_map $LOG; ${cmd[*]}"
+    fi
     exit 0
 fi
 # shellcheck source=env.sh
 source "$REPO/scripts/env.sh"
-if [ "$WHAT" = drive ]; then
-    echo "Waiting for the rover's odometry (/rover/odometry/filtered, the loc_rover part) ..."
+
+wait_odometry() {
+    echo "Waiting for the rover's odometry (/rover/odometry/filtered, the odom_rover part) ..."
     SECONDS=0
     until timeout 10 ros2 topic echo --once /rover/odometry/filtered \
             --field header.stamp >/dev/null 2>&1; do
         if [ "$SECONDS" -ge "${ODOM_WAIT_S:-300}" ]; then
-            echo "No odometry after ${ODOM_WAIT_S:-300} s: Nav2 is not started. Look at the" \
-                 "loc_rover lines (robot_localization reads /rover/wheel/odometry and" \
-                 "/rover/mavros/imu/data)." >&2
+            echo "No odometry after ${ODOM_WAIT_S:-300} s. Look at the odom_rover lines" \
+                 "(robot_localization reads /rover/wheel/odometry and /rover/mavros/imu/data)." >&2
             exit 1
         fi
     done
-    echo "The odometry is there: starting Nav2 and the pilot."
-fi
+}
+
+case "$WHAT" in
+    drive)
+        wait_odometry
+        # Nav2's global costmap needs rover/map (slam_toolbox in the survey, map_server after):
+        # without it, it gives up and the lifecycle manager aborts Nav2 (as for the drone)
+        echo "Waiting for the rover's map (/rover/map, the map_rover part) ..."
+        until timeout 10 ros2 topic echo --once /rover/map --field info.resolution \
+                --qos-durability transient_local --qos-reliability reliable >/dev/null 2>&1; do
+            if [ "$SECONDS" -ge "${ODOM_WAIT_S:-300}" ]; then
+                echo "No map after ${ODOM_WAIT_S:-300} s: Nav2 is not started. Look at the" \
+                     "map_rover lines." >&2
+                exit 1
+            fi
+        done
+        echo "The odometry and the map are there: starting Nav2 and the pilot." ;;
+    survey)
+        echo "Waiting until the rover's pilot is ready (/rover/pilot/state, the drive_rover part) ..."
+        SECONDS=0
+        until timeout 10 ros2 topic echo --once /rover/pilot/state --field data \
+                --qos-durability transient_local --qos-reliability reliable 2>/dev/null \
+                | grep -Eqx 'ready|driving'; do
+            if [ "$SECONDS" -ge "${FLY_WAIT_S:-900}" ]; then
+                echo "The rover was not ready within ${FLY_WAIT_S:-900} s: its survey is not" \
+                     "started. Look at the drive_rover lines (the pilot says why)." >&2
+                exit 1
+            fi
+            sleep 2
+        done
+        mkdir -p "$OUT"
+        echo "The rover is ready: starting its survey (map, track: $OUT)." ;;
+    map)
+        if [ "${SURVEY:-0}" = 1 ]; then
+            wait_odometry
+            mkdir -p "$OUT"
+            echo "The rover's SLAM map during the survey (rover_slam.launch.py) ..."
+            "${cmd[@]}" &
+            slam=$!
+            trap 'kill -INT "$slam" 2>/dev/null' EXIT
+            echo "Waiting for both surveys to end (the drone: its map and recording; the rover:" \
+                 "the survey_rover part) ..."
+            SECONDS=0
+            until [ -f "$RUN_SURVEY/map.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ] \
+                    && { [ -f "$OUT/end_pose.yaml" ] \
+                         || grep -q '### STOPPED' "$LOG/survey_rover.log" 2>/dev/null; }; do
+                if [ "$SECONDS" -ge "$LIMIT" ]; then
+                    echo "The surveys did not end within $LIMIT s: the rover keeps its SLAM map" \
+                         "(no shared map). Look at the survey_drone and survey_rover lines." >&2
+                    wait "$slam"
+                    exit 1
+                fi
+                sleep 5
+            done
+            echo "Both surveys are over: building the shared map (all of it:" \
+                 "$LOG/shared_map.log) ..."
+            map="$RUN_SURVEY/shared/rover_map.yaml"
+            if ! (cd "$REPO" && python -m screening.shared_map "$LOG") >"$LOG/shared_map.log" 2>&1
+            then
+                tail -n 8 "$LOG/shared_map.log"
+                echo "The shared map FAILED (above): AMCL uses the drone's map instead." >&2
+                map="$RUN_SURVEY/map.yaml"
+            fi
+            grep -E '^shared:' "$LOG/shared_map.log" || true
+            if [ -f "$OUT/end_pose.yaml" ]; then
+                read -r x y yaw < <(python3 -c 'import sys, yaml
+p = yaml.safe_load(open(sys.argv[1]))
+print(p["x"], p["y"], p["yaw"])' "$OUT/end_pose.yaml")
+            fi
+            echo "Switching from SLAM to AMCL on $map at x $x m, y $y m, heading $yaw rad."
+            kill -INT "$slam" 2>/dev/null || true
+            wait "$slam" 2>/dev/null || true
+            trap - EXIT
+            amcl_cmd "$map" "$x" "$y" "$yaw"
+        else
+            echo "The rover's map: ${cmd[3]#map:=}; its start in it: x $x m, y $y m, heading" \
+                 "$yaw rad"
+        fi ;;
+esac
 exec "${cmd[@]}"

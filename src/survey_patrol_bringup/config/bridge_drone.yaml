@@ -33,3 +33,13 @@
   qos_profile: SENSOR_DATA
   frame_id: "drone/camera_link"
   lazy: true
+
+# for truth_check only (diagnosis, docs/PLAN.md phase 0: is the drone's SLAM pose right where the
+# screening put duplicates?). The same PosePublisher topic as the rover's (bridge_rover.yaml).
+- ros_topic_name: "drone/truth/pose"
+  gz_topic_name: "/{model}/pose"
+  ros_type_name: "geometry_msgs/msg/PoseStamped"
+  gz_type_name: "gz.msgs.Pose"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  lazy: true

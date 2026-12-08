@@ -12,8 +12,8 @@ Rules for all commands:
 - Run them as your own user. **Do not use sudo**: the logs are yours, and sudo runs another
   user's environment (no ROS, other paths).
 - A log file is not a command. To read part of it, use `grep` or `tail`, e.g.
-  `grep truth_check ~/survey_logs/latest/loc_rover.log | tail -30`, not
-  `~/survey_logs/latest/loc_rover.log | tail -30`.
+  `grep truth_check ~/survey_logs/latest/odom_rover.log | tail -30`, not
+  `~/survey_logs/latest/odom_rover.log | tail -30`.
 - Copy a command exactly. A character added at the end (e.g. a full stop after a file name)
   gives "No such file or directory".
 - `ros2 ...` commands need ROS 2 and the workspace: run them in `./run shell`. `gz ...` commands
@@ -36,6 +36,7 @@ Rules for all commands:
 9. [The drone and the survey](#9-the-drone-and-the-survey)
 10. [ROS 2 discovery and the network](#10-ros-2-discovery-and-the-network)
 11. [The map](#11-the-map)
+12. [The shared map (docs/PLAN.md)](#12-the-shared-map-docsplanmd)
 
 ## 1. First steps
 
@@ -60,7 +61,7 @@ Rules for all commands:
 - **Output:** for each part of the run, a header and its last 80 lines:
   ```
   ==== ./run logs: /home/<you>/survey_logs/20261207_154321 (the run is open) ====
-  ---------------- loc_rover: running ----------------
+  ---------------- odom_rover: running ----------------
   ...
   ---------------- mission: ### STOPPED (exit 0) ###
   ```
@@ -104,7 +105,11 @@ One file for each part:
 | `slam_drone.log` | the drone's SLAM, EKF, slam_to_px4 | "Node not found", SLAM against PX4's position |
 | `flight_drone.log` | the drone's Nav2 and pilot | take-off, landing, holds |
 | `survey_drone.log` | explore_lite, the survey, the recording (SURVEY=1 only) | frontiers, "survey done", the saved map |
-| `loc_rover.log` | the rover's map_server, AMCL, EKF, wheel_odometry, scan_odometry, slam_to_px4, truth_check | the rover's position and odometry (sections 4, 5) |
+| `slam_drone.log` (truth_check) | the drone's true-pose check | `grep truth_check`: how far the SLAM pose is from Gazebo's (section 12) |
+| `odom_rover.log` | the rover's EKF, wheel_odometry, scan_odometry, slam_to_px4, truth_check | the rover's odometry and its position error (sections 4, 5) |
+| `map_rover.log` | the rover's map frame: slam_toolbox during the survey, then the shared map's build and map_server + AMCL | "Switching from SLAM to AMCL", the `shared:` lines (section 12) |
+| `survey_rover.log` | the rover's survey of the floor: explore_lite, survey_mission (SURVEY=1 only) | frontiers, "back on the dock", the rover's saved map |
+| `shared_map.log` | `python -m screening.shared_map` | shared-map errors (section 12) |
 | `drive_rover.log` | the rover's Nav2 (one component container) and rover_pilot | goals, behaviors (spin, drive_on_heading), the pilot's mode |
 | `readiness.log` | the readiness check | which part is not ready yet |
 | `mission.log` | screening, the dispatch, the report | the same lines as the scenario tab (section 3) |
@@ -212,7 +217,7 @@ What the error means:
 | over 1 m | AMCL is losing the rover: "Start occupied" and empty plans follow |
 | several metres, heading 30 deg or more off | AMCL has lost the rover; it does not come back by itself |
 
-### `grep truth_check ~/survey_logs/latest/loc_rover.log | tail -5`
+### `grep truth_check ~/survey_logs/latest/odom_rover.log | tail -5`
 
 - **When:** about 1 minute into a run, to see that truth_check works.
 - **Output:**
@@ -223,7 +228,7 @@ What the error means:
   "no pose of r1_rover_survey_2 from Gazebo on truth/pose in 30 s ... (0 messages arrived)":
   no comparison; check the topic (section 8).
 
-### `grep truth_check ~/survey_logs/latest/loc_rover.log | grep -v INFO | tail -20`
+### `grep truth_check ~/survey_logs/latest/odom_rover.log | grep -v INFO | tail -20`
 
 - **When:** after every run. (`tail -15` or `-30` gives fewer or more lines.)
 - **Output:**
@@ -333,11 +338,11 @@ loses the rover.
   or more than twice the true speed. It should be near 0. Many: the scan matching is wrong;
   look at "scan match rejected" below.
 
-### `grep -c "scan match rejected" ~/survey_logs/latest/loc_rover.log`
+### `grep -c "scan match rejected" ~/survey_logs/latest/odom_rover.log`
 
 - **When:** after a run.
 - **Output:** a number. (The log lines themselves:
-  `grep "scan match rejected" ~/survey_logs/latest/loc_rover.log | tail -3`.)
+  `grep "scan match rejected" ~/survey_logs/latest/odom_rover.log | tail -3`.)
 - **How to read it:** each warning means one scan found no good match (fewer than 60 % of the
   points on a wall, or walls that do not fix the motion, e.g. a corridor); the wheels then count
   alone for that scan. The node logs the 1st, 10th, 100th and each 1000th time, so the count is
@@ -366,7 +371,7 @@ loses the rover.
 - **Output** (format): `average rate: <Hz>` (and more lines).
 - **How to read it:** must be the same rate as the lidar (`ros2 topic hz
   /rover/localization/scan`). Lower: some scans are rejected or the node is too slow. Nothing:
-  the node does not run; see `loc_rover.log`.
+  the node does not run; see `odom_rover.log`.
 
 ### `ros2 topic echo --once /rover/odometry/filtered`
 
@@ -421,7 +426,7 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **How to read it:** `true`: PX4 uses the map position (SLAM or AMCL) we send it; the pilot can
   switch to OFFBOARD. `false` for long: PX4 does not take it; see the slam_to_px4 lines below.
 
-### `grep slam_to_px4 ~/survey_logs/latest/loc_rover.log | tail -20` (drone: `slam_drone.log`)
+### `grep slam_to_px4 ~/survey_logs/latest/odom_rover.log | tail -20` (drone: `slam_drone.log`)
 
 - **When:** the map position jumped, or px4_agrees stays false.
 - **Output:** `PX4's position is 9.02 m and 163 deg from the SLAM pose`
@@ -599,3 +604,70 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **When:** the report is missing or old.
 - **How to read it:** it writes the HTML report of the last (or a given) run again and prints its
   path; open it in a web browser.
+
+## 12. The shared map (docs/PLAN.md)
+
+With `./run` (SURVEY=1) the drone and the rover survey at the same time. Then the `map_rover`
+part builds the shared map in `~/survey_logs/latest/survey/shared/` and switches the rover from
+its SLAM map to AMCL on it.
+
+### `cat ~/survey_logs/latest/survey/shared/shared.txt`
+
+- **When:** after both surveys; the scenario tab shows the same lines.
+- **Output** (format):
+  ```
+  shared: drone keyframes <N>, matched to its final map <M>; pose corrections median <m> m, largest <m> m
+  shared: the floor is at z <z> m in the map frame (the drone's start height)
+  shared: rover map against the drone's voxels at 0.1 to 0.7 m: median <m> m, <p>% within 0.10 m; best fit (<dx>, <dy>) m <deg> deg (applied); after: median <m> m, <p>% within 0.10 m
+  shared: rover's map: <A> m2 free, <B> m2 occupied (<V> drone voxels at the rover's height, rover track <T> poses): <path>
+  ```
+- **How to read it:**
+  - Line 1: M close to N is good. A large "pose corrections" value shows how far SLAM's pose was
+    off when a picture was taken (it is corrected before the screening uses it).
+  - Line 3 is Phase 2's test: the rover's map and the drone's voxels must agree. "after:" with a
+    median of 0.05 m or less and 80 % or more within 0.10 m is good. "NOT applied: a poor match"
+    means the two maps do not fit: send this file and `map_rover.log`.
+  - Line 4: the rover's map. A small free area means the rover drove little and the drone saw
+    little floor.
+
+### `./run mapcheck ~/survey_logs/latest/survey/shared/rover_map.yaml`
+
+- **When:** after a survey: Phase 1's test.
+- **Output:** as in section 11, plus one line:
+  `true solids at 0.1 to 0.7 m with no wall cell within 0.15 m: <ids, or none>`
+- **How to read it:** the ids are the objects the rover can bump into that are NOT in its map.
+  `none` passes. The rover's map is compared with the true solids at 0.1 to 0.7 m (pumps, the
+  conveyor, the motor, pallets, the desk), not with the drone's slice.
+
+### `head -3 ~/survey_logs/latest/survey/shared/corrections.csv`
+
+- **Output:** `t,tx,ty,th,rms,share,used` and one line per drone keyframe (once a second).
+- **How to read it:** tx, ty (m) and th (rad) move that keyframe onto the drone's final map.
+  `used` 0: the match was poor (share below 0.5) or too large (more than 2 m or 15 deg); that
+  keyframe is not corrected.
+
+### `grep truth_check ~/survey_logs/latest/slam_drone.log | grep -v INFO | tail -15`
+
+- **When:** to see if the drone's SLAM pose was wrong (Phase 0).
+- **Output:** `SLAM is <m> m and <deg> deg from the true position: true (<x>, <y>) ..., SLAM (<x>,
+  <y>) ...` when the error is above 0.3 m. The CSV is `~/survey_logs/latest/drone_truth.csv`
+  (the rover's columns; `amcl_*` is the SLAM pose there).
+- **How to read it:** no lines: the drone's pose was within 0.3 m the whole flight. Many lines in
+  one part of the flight: the pictures taken then were placed off by that much.
+
+### `awk -F, '$15!="ok"' ~/survey_logs/latest/survey/views.csv | cut -d, -f1,9,12,13,15,16 | head -20`
+
+- **When:** after the screening: which detections were left out, and why (Phase 3).
+- **Output:** `picture,class,x,y,status,asset` lines, e.g. `57,gauge,8.900,-4.700,hidden,`.
+- **How to read it:** status `hidden`: an occupied voxel lies between the camera and the point
+  (behind a wall). `one place`: the asset was seen only from camera places less than 1 m apart.
+  Both are left out of the asset list. Columns 3 to 8 of `views.csv` hold the camera's place and
+  the pose correction of each view.
+
+### `grep -E "Switching|shared|FAILED" ~/survey_logs/latest/map_rover.log`
+
+- **When:** the rover does not start to patrol after the surveys.
+- **How to read it:** "Switching from SLAM to AMCL on <map> at x .. y .. heading ..": the rover
+  now localizes on the shared map, from where its survey ended. "The shared map FAILED": AMCL uses
+  the drone's map instead; `shared_map.log` says why.
+

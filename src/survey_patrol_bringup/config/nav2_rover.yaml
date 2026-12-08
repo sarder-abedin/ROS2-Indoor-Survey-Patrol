@@ -1,5 +1,7 @@
 # Nav2's settings for the rover: its position on the saved map (map_server, AMCL:
-# launch/rover_localization.launch.py) and its driving (launch/rover_drive.launch.py).
+# launch/rover_localization.launch.py) and its driving (launch/rover_drive.launch.py). The
+# saved map is the shared map's rover layer (survey/shared/rover_map.yaml, docs/PLAN.md); during
+# the survey the map is the rover's own SLAM map (launch/rover_slam.launch.py).
 #
 # The navigation servers are config/nav2_drone.yaml's (Nav2 1.5.3's sample, checked there) with
 # these changes:
@@ -14,7 +16,9 @@
 #                     rover's 2D lidar (/rover/localization/scan, survey_patrol's rover_scan);
 #                     robot_radius 0.3 (the r1_rover is about 0.45 m x 0.33 m);
 #                     inflation_radius 0.55
-#   planner           allow_unknown false: the rover drives only where the drone saw free floor
+#   planner           allow_unknown false: the rover drives only where free floor was seen.
+#                     During its survey (docs/PLAN.md option B) survey_mission sets it true:
+#                     explore_lite's goals lie on the edge of unknown space
 # The localization, from Nav2 1.5.3's sample nav2_params.yaml (amcl, map_server), with:
 #   frames, topics    rover/*, /rover/localization/scan (rover_scan), /rover/map
 #   set_initial_pose  true, at the rover's dock in the saved map's frame (the launch file sets

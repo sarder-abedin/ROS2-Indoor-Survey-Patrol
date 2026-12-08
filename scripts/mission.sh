@@ -19,7 +19,7 @@ if [ "${SURVEY:-0}" = 1 ]; then
 else
     map="$(ROVER_MAP="${ROVER_MAP:-latest}" cfg rover_map)" || {
         say "mission: no saved map, so no dispatch (run a survey first: ./run)"; exit 1; }
-    survey="$(dirname "$map")"
+    survey="$(cfg survey_folder "$map")"
 fi
 read -r x y yaw < <(cfg rover_start)
 dispatch=(ros2 run survey_patrol dispatcher --ros-args -r __ns:=/rover
@@ -43,6 +43,19 @@ if [ "${SURVEY:-0}" = 1 ]; then
         fi
         sleep 5
     done
+    # the shared map (docs/PLAN.md): the map_rover part builds it once both surveys are over;
+    # the screening checks the detections against its voxels, the dispatch drives on it
+    say "mission: waiting for the shared map (the map_rover part) ..."
+    until [ -f "$survey/shared/shared.txt" ] || grep -qE 'shared map FAILED|STOPPED' \
+            "$LOG/map_rover.log" 2>/dev/null; do
+        if [ "$SECONDS" -ge "$limit" ]; then
+            say "mission: no shared map after $limit s: stopped (look at the map_rover lines)"
+            exit 1
+        fi
+        sleep 5
+    done
+    [ -f "$survey/shared/shared.txt" ] && grep -E '^shared:' "$survey/shared/shared.txt" \
+        | while read -r line; do say "$line"; done
 fi
 # shellcheck source=env.sh
 source "$REPO/scripts/env.sh"

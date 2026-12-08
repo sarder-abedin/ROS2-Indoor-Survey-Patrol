@@ -245,7 +245,7 @@ def test_truth_check_compares_in_the_map_frame():
 
 def test_truth_check_is_started_and_bridged():
     text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
-                             "rover_localization.launch.py")).read()
+                             "rover_odometry.launch.py")).read()
     assert 'executable="truth_check"' in text
     bridge = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                                "bridge_rover.yaml")).read()
@@ -348,7 +348,7 @@ def test_scan_odometry_finds_the_motion_between_two_scans():
 def test_scan_odometry_is_started_and_fused():
     import yaml
     launch = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
-                               "rover_localization.launch.py")).read()
+                               "rover_odometry.launch.py")).read()
     assert 'executable="scan_odometry"' in launch
     ekf = yaml.safe_load(open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                                            "ekf_rover.yaml")))["/**"]["ros__parameters"]

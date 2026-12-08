@@ -362,3 +362,27 @@ def test_asset_list_writes_with_numpy_numbers():
     out = screen.asset_list(found, "drone/map", (3.0, 10.0, 0.0), ["pump"])
     text = yaml.safe_dump(out, sort_keys=False, default_flow_style=None)
     assert yaml.safe_load(text)["assets"][0]["at_map"] == [27.94, 1.5, 0.4]
+
+
+def test_pose_corrections_by_time_and_on_a_camera(tmp_path):
+    # docs/PLAN.md phase 3: the picture's pose moved as the drone's keyframes were moved
+    path = tmp_path / "corrections.csv"
+    path.write_text("t,tx,ty,th,rms,share,used\n"
+                    "10.0,0.0,0.0,0.0,0.02,0.9,1\n"
+                    "12.0,1.0,0.0,0.0,0.02,0.9,1\n"
+                    "13.0,5.0,5.0,0.0,0.30,0.2,0\n")
+    rows = geo.read_corrections(str(path))
+    assert len(rows) == 2                                     # the unused one is left out
+    assert abs(geo.correction_at(rows, 11.0)[0] - 0.5) < 1e-9
+    assert geo.correction_at(rows, 30.0) is None              # too far from any keyframe
+    assert geo.correction_at([], 11.0) is None
+    position, q = geo.corrected_pose((1.0, 0.0, 2.0), (0.0, 0.0, 0.0, 1.0),
+                                     (0.5, 0.0, math.pi / 2))
+    assert close(position, (0.5, 1.0, 2.0))
+    assert close(q, (0.0, 0.0, math.sin(math.pi / 4), math.cos(math.pi / 4)))
+
+
+def test_an_asset_seen_from_one_place_only_is_weak():
+    one = [{"camera": (1.0, 1.0, 2.0)}, {"camera": (1.2, 1.0, 2.0)}]
+    two = one + [{"camera": (2.5, 1.0, 2.0)}]
+    assert geo.baseline(one) < 1.0 <= geo.baseline(two)
