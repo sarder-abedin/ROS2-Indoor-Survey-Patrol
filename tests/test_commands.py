@@ -55,6 +55,10 @@ def test_rover_sh_dry_run(sandbox):
     assert done.returncode == 0, done.stderr
     assert "rover_slam.launch.py" in done.stdout
     assert "screening.shared_map" in done.stdout and "shared/rover_map.yaml" in done.stdout
+    # the anchor: the odometry is set to the dock before SLAM starts
+    assert "start_pose" in done.stdout and "y 12.000" in done.stdout
+    text = open(os.path.join(REPO, "scripts", "rover.sh")).read()
+    assert text.index('"${anchor[@]}" ||') < text.index('"${cmd[@]}" &')
 
 
 def test_run_refuses_a_typo_and_starts_nothing(sandbox):

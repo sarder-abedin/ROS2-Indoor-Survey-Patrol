@@ -176,3 +176,21 @@ def test_rover_slam_is_in_the_drones_frame():
     assert p["mode"] == "mapping"
     text = open(os.path.join(BRINGUP, "launch", "rover_odometry.launch.py")).read()
     assert '"initial_state": initial_state(x, y, yaw)' in text
+
+
+def test_the_ekf_holds_the_pose_while_the_wheels_stand_still():
+    # run 20261208_100357: the pose crept 0.52 m on the dock (the lidar odometry's noise)
+    p = load("ekf_rover.yaml")["/**"]["ros__parameters"]
+    assert p["odom2"] == "/rover/wheel/still"
+    c = p["odom2_config"]
+    assert c[6] and c[7] and c[11] and not any(c[0:6])
+    assert "odom2_twist_rejection_threshold" not in p           # it must not be dropped
+    text = open(os.path.join(REPO, "src/survey_patrol/survey_patrol/wheel_odometry.py")).read()
+    assert '"wheel/still"' in text
+
+
+def test_start_pose_error():
+    from survey_patrol.start_pose import pose_error
+    metres, degrees = pose_error((0.313, 11.583, 0.0), (0.0, 12.0, 0.0))
+    assert abs(metres - 0.521) < 0.001 and degrees == 0.0
+    assert abs(pose_error((0, 0, math.pi - 0.01), (0, 0, -math.pi + 0.01))[1] - 1.146) < 0.01

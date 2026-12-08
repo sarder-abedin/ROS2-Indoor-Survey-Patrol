@@ -161,3 +161,14 @@ def test_bad_commands_are_ignored(bad):
     d.command(3.0, bad, 0.0)
     d.tick(3.0)
     assert d.state == "ready"
+
+
+def test_wheels_still_only_when_each_wheel_stands_still():
+    from survey_patrol.drive import wheels_still
+    assert wheels_still(wheels(0.0, 0.0))
+    assert wheels_still(wheels(0.001, -0.002))          # 3 mm/s or less: noise
+    assert not wheels_still(wheels(0.3, 0.3))
+    # a turn on the spot: the mean speed is 0, but every wheel turns
+    assert wheel_twist(wheels(-0.5, 0.5))[0] == 0.0 and not wheels_still(wheels(-0.5, 0.5))
+    assert not wheels_still({"motor_0": 0.0})                       # a wheel missing
+    assert not wheels_still({**wheels(0.0, 0.0), "motor_3": float("nan")})

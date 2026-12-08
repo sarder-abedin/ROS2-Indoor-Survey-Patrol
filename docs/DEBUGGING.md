@@ -669,6 +669,16 @@ its SLAM map to AMCL on it.
   Both are left out of the asset list. Columns 3 to 8 of `views.csv` hold the camera's place and
   the pose correction of each view.
 
+### `grep start_pose ~/survey_logs/latest/map_rover.log`
+
+- **When:** to see if the rover's map starts on its dock (the anchor, docs/PLAN.md section 3).
+- **Output:** "the odometry starts at the dock (0.00, 12.00) m, 0 deg", then "the rover's map
+  starts 0.004 m and 0.1 deg from the dock ...".
+- **How to read it:** the second line above 0.05 m is a WARN: the rover's map is not in the
+  drone's frame, and every rover position is off by about that much. "try N: ... is not there"
+  or "is not at the dock": robot_localization's set_pose did not work; send `odom_rover.log`.
+  The first rows of `rover_truth.csv` give the true error at the start.
+
 ### `grep -E "Switching|shared|FAILED" ~/survey_logs/latest/map_rover.log`
 
 - **When:** the rover does not start to patrol after the surveys.

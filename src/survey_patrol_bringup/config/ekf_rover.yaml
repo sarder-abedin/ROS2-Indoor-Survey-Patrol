@@ -19,6 +19,12 @@
 #                       slid at 0.25 m/s (the lidar: 0.22 m/s), and AMCL fell 1.1 m behind. The
 #                       wheel odometry also sends at most 30 Hz (the lidar's rate), so the wheels
 #                       do not outvote the lidar by their number of messages.
+#   odom2               the wheels standing still (wheel_odometry's wheel/still, only while all
+#                       four wheels stand still): forward and sideways speed 0 and turn rate 0
+#                       with a variance of 1e-6, a zero-velocity update. Without it the pose
+#                       crept 0.52 m while the rover stood on its dock (run 20261208_100357:
+#                       the lidar odometry's noise, 0.01 to 0.02 m/s), and the rover's SLAM map
+#                       started 0.52 m off. No rejection threshold: it must win.
 #   imu0                PX4's IMU through MAVROS (/rover/mavros/imu/data, frame rover/base_link,
 #                       launch/vehicle_link.launch.py): the turn rate only. PX4's heading is not
 #                       used: it follows the AMCL pose we send it, so fusing it would feed AMCL
@@ -64,6 +70,15 @@
     odom1_queue_size: 5
     odom1_differential: false
     odom1_relative: false
+    odom2: /rover/wheel/still
+    odom2_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom2_queue_size: 5
+    odom2_differential: false
+    odom2_relative: false
     imu0: /rover/mavros/imu/data
     imu0_config: [false, false, false,
                   false, false, false,
