@@ -622,18 +622,29 @@ its SLAM map to AMCL on it.
 - **Output** (format):
   ```
   shared: drone keyframes <N>, matched to its final map <M>; pose corrections median <m> m, largest <m> m
-  shared: the floor is at z <z> m in the map frame (the drone's start height)
+  shared: floor per keyframe: z <z> m in the map frame, 5 to 95 %: <a> to <b> m (PX4's height drift); <n> keyframes with too little floor left out of the rover's layer
+  shared: keyframe poses against Gazebo's truth (simulation only, <n> keyframes): before the correction median <m> m, 95 % <m> m; after: median <m> m, 95 % <m> m; made worse by more than 0.2 m: <k>
   shared: rover map against the drone's voxels at 0.1 to 0.7 m: median <m> m, <p>% within 0.10 m; best fit (<dx>, <dy>) m <deg> deg (applied); after: median <m> m, <p>% within 0.10 m
   shared: rover's map: <A> m2 free, <B> m2 occupied (<V> drone voxels at the rover's height, rover track <T> poses): <path>
   ```
 - **How to read it:**
   - Line 1: M close to N is good. A large "pose corrections" value shows how far SLAM's pose was
     off when a picture was taken (it is corrected before the screening uses it).
-  - Line 3 is Phase 2's test: the rover's map and the drone's voxels must agree. "after:" with a
+  - Line 2: how far PX4's height drifted between keyframes. The rover's band (0.1 to 0.7 m) is
+    measured from each keyframe's own floor, so the drift does not put floor into it.
+  - Line 3 (simulation only): if "after" is not smaller than "before", or "made worse" is more
+    than a few, the corrections do harm: send this file.
+  - Line 4 is Phase 2's test: the rover's map and the drone's voxels must agree. "after:" with a
     median of 0.05 m or less and 80 % or more within 0.10 m is good. "NOT applied: a poor match"
     means the two maps do not fit: send this file and `map_rover.log`.
-  - Line 4: the rover's map. A small free area means the rover drove little and the drone saw
+  - Line 5: the rover's map. A small free area means the rover drove little and the drone saw
     little floor.
+
+### `./run shared [RUN]`
+
+- **When:** to build a finished run's shared map again (after a change to
+  `screening/shared_map.py`), without a new simulation. It writes the run's `survey/shared/`
+  again and prints the `shared:` lines.
 
 ### `./run mapcheck ~/survey_logs/latest/survey/shared/rover_map.yaml`
 

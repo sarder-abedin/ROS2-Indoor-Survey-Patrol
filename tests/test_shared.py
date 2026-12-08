@@ -122,22 +122,36 @@ def test_shared_map_build(tmp_path, monkeypatch):
     (survey / "rover" / "track.csv").write_text("t,x,y,yaw\n1,2.0,6.0,0\n2,3.0,6.0,0\n")
     (survey / "bag").mkdir()
     (survey / "bag" / "metadata.yaml").write_text("x: 1\n")
-    # keyframes: one right, one whose pose was 0.4 m off when it was taken
+    # keyframes: one right, one whose pose was 0.4 m off when it was taken, and two whose height
+    # was 0.3 m too high (PX4's barometer drift): their floor must not become an obstacle
+    high = _room_cloud(rng) + np.array([0.0, 0.0, 0.3])
     frames = [(1.0, (5, 4, 1.8), _room_cloud(rng)),
-              (2.0, (5, 4, 1.8), _room_cloud(rng, (0.4, 0)))]
+              (2.0, (5, 4, 1.8), _room_cloud(rng, (0.4, 0))),
+              (3.0, (5, 4, 2.1), high), (4.0, (5, 4, 2.1), high.copy())]
     monkeypatch.setattr(SM, "read_keyframes", lambda bag: frames)
+    # Gazebo's truth: the second keyframe's points lie 0.4 m east of the walls, so the drone was
+    # truly 0.4 m west of its pose (4.6, 4); the correction moves it there
+    (tmp_path / "drone_truth.csv").write_text(
+        "t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m\n"
+        "1.0,5,4,0,5,4,0,0\n2.0,4.6,4,0,5,4,0,0.4\n3.0,5,4,0,5,4,0,0\n4.0,5,4,0,5,4,0,0\n")
     lines = SM.build(str(tmp_path), height_m=2.0, log=lambda *_: None)
     text = "\n".join(lines)
-    assert "matched to its final map 2" in text
-    floor = float(text.split("floor is at z ")[1].split()[0])
-    assert abs(floor + 0.2) < 0.03
+    assert "matched to its final map 4" in text
+    spread = text.split("5 to 95 %: ")[1].split()
+    low, high = float(spread[0]), float(spread[2])
+    assert abs(low + 0.2) < 0.03 and abs(high - 0.1) < 0.03    # the 0.3 m drift is reported
+    truth = text.split("before the correction median ")[1]
+    assert "made worse by more than 0.2 m: 0" in truth
     assert "(applied)" in text
     out = S.read_map(str(survey / "shared" / "rover_map.yaml"))
     near_pump = np.array([[x, 3.5] for x in np.arange(5.9, 6.15, 0.05)])
     assert (out.lookup(near_pump) == S.OCCUPIED).any()                 # the pump
     assert out.lookup(np.array([[3.0, 2.0]]))[0] == S.FREE             # floor the drone saw
+    occ = out.centres(out.data == S.OCCUPIED)
+    in_open = ((occ[:, 0] > 1.0) & (occ[:, 0] < 5.5) & (occ[:, 1] > 0.6) & (occ[:, 1] < 2.5))
+    assert not in_open.any()                                    # the high keyframes' floor
     corr = (survey / "shared" / "corrections.csv").read_text().splitlines()
-    tx = float(corr[2].split(",")[1])
+    tx = float(corr[2].split(",")[1])                         # the second keyframe
     assert abs(tx + 0.4) < 0.05
     v = np.load(survey / "shared" / "voxels.npz")
     assert len(v["keys"]) > 100

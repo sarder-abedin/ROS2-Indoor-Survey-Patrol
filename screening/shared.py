@@ -313,16 +313,19 @@ class Voxels:
         return (np.asarray(keys, dtype=float) + 0.5) * self.voxel_m
 
 
-def floor_height(points, step_m=0.02, search=(-1.0, 1.0)):
+def floor_height(points, step_m=0.02, search=(-1.0, 1.0), min_count=1):
     """The floor's z in the map frame: the most common z of the points between search[0] and
     search[1]. The map's z is the height above the drone's body at its start (PX4's local
-    frame), not above the floor. None when no point is there."""
+    frame), not above the floor. None when no point is there, or fewer than min_count in the
+    most common step."""
     z = np.asarray(points, dtype=float).reshape(-1, 3)[:, 2]
     z = z[(z >= search[0]) & (z <= search[1])]
     if len(z) == 0:
         return None
     counts, edges = np.histogram(z, bins=np.arange(search[0], search[1] + step_m, step_m))
     i = int(np.argmax(counts))
+    if counts[i] < min_count:
+        return None
     return float((edges[i] + edges[i + 1]) / 2)
 
 
