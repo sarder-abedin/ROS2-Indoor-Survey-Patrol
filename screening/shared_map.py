@@ -95,17 +95,40 @@ def read_track(path):
     return np.array([[float(r["x"]), float(r["y"])] for r in rows]).reshape(-1, 2)
 
 
+def moved_by(motion, origin):
+    """How far motion moves the point origin (x, y): the keyframe's own correction, m."""
+    here = np.asarray(origin[:2], dtype=float).reshape(1, 2)
+    return float(np.linalg.norm(S.transform(here, motion)[0] - here[0]))
+
+
 def correct_keyframes(keyframes, drone_map, height_m):
     """Each keyframe's correction against the drone's final map: [(stamp, motion, rms, share,
-    used)]."""
+    used)].
+
+    The match turns about the drone's position, and its limits (MAX_SHIFT_M, MAX_TURN) are on how
+    far the drone's position moves and turns: a motion is a turn about the map's origin, so
+    far from it a turn of a few degrees is metres of (tx, ty) (run 20261208_110328: corrections
+    at 2.00 m, the old limit on (tx, ty)). SLAM's error changes slowly, so each match starts
+    from the last used correction as well as from none; the better match is kept (SLAM was
+    1.1 to 1.6 m and up to 13 deg off in the middle of that flight: too far for a start at
+    none)."""
     matcher = S.MapMatcher(drone_map)
     lo, hi = height_m - SLICE_BELOW_M, height_m + SLICE_ABOVE_M
     out = []
-    for stamp, _, points in keyframes:
+    last = (0.0, 0.0, 0.0)
+    for stamp, origin, points in keyframes:
         level = S.band(points, lo, hi)
-        motion, rms, share = matcher.match(level)
-        used = (share >= GOOD_SHARE and math.hypot(motion[0], motion[1]) <= MAX_SHIFT_M
+        centre = tuple(float(v) for v in origin[:2])
+        best = None
+        for guess in {(0.0, 0.0, 0.0), last}:
+            motion, rms, share = matcher.match(level, guess=guess, centre=centre)
+            if best is None or (share, -rms) > (best[2], -best[1]):
+                best = (motion, rms, share)
+        motion, rms, share = best
+        used = (share >= GOOD_SHARE and moved_by(motion, origin) <= MAX_SHIFT_M
                 and abs(motion[2]) <= MAX_TURN)
+        if used:
+            last = motion
         out.append((stamp, motion if used else (0.0, 0.0, 0.0), rms, share, used))
     return out
 
@@ -137,7 +160,7 @@ def build(run, height_m, log=print):
     write_corrections(corrections, os.path.join(out_dir, "corrections.csv"))
     used = [c for c in corrections if c[4]]
     if corrections:
-        shifts = [math.hypot(c[1][0], c[1][1]) for c in used] or [0.0]
+        shifts = [moved_by(c[1], k[1]) for c, k in zip(corrections, keyframes) if c[4]] or [0.0]
         say(f"drone keyframes {len(corrections)}, matched to its final map {len(used)}; "
             f"pose corrections median {np.median(shifts):.2f} m, largest {max(shifts):.2f} m")
     else:

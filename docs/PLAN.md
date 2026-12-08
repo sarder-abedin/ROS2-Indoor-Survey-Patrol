@@ -92,6 +92,13 @@ survey without it, on `map.yaml`).
   started its map on that pose. AMCL after the survey added 0.2 to 0.3 m.
 * No drone keyframe was recorded (a TF lookup fault in `survey_cloud`, fixed in PR #44).
 
+Run 20261208_110328 (with the anchor) and `./run shared` on it showed: the anchor works (the
+rover's map starts 0.011 m from its dock); each keyframe's own floor removes PX4's height drift
+(0.42 m) from the rover's layer (`mapcheck` on the shared map: median 0.06 m, was 0.86 m); the
+drone's SLAM pose at the keyframes was up to 2.6 m and 13 deg off in the middle of the flight,
+while its final map is good. So the keyframe corrections are what places the pictures: they
+must bring the poses near the final map (goal: 95 % within 0.3 m of the truth).
+
 The order from here, one pull request each, each tested in a real run:
 
 1. The rover's anchor and the zero-velocity update (section 3). Test: `rover_truth.csv`'s first

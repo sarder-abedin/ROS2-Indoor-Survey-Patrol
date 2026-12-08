@@ -183,8 +183,13 @@ class MapMatcher:
         return q, n, ok
 
     def match(self, points, guess=(0.0, 0.0, 0.0), iterations=30, max_d=(1.0, 0.3), keep=0.8,
-              point_weight=0.1):
+              point_weight=0.1, centre=(0.0, 0.0)):
         """The motion (tx, ty, th) that puts points (N x 2) on the walls, from guess.
+
+        Each step turns about `centre` (give the sensor's position): a turn about the map's
+        origin, 40 m away, would move the points metres for a small turn, and the steps would
+        mix turn and shift. The motion returned is, as always, a turn about the map's origin
+        then a shift (transform()).
 
         Returns (motion, rms m, share of points within 0.15 m of a wall after it). The
         distance to pair up shrinks from max_d[0] to max_d[1]; the worst (1 - keep) of the pairs
@@ -206,8 +211,8 @@ class MapMatcher:
             cut = np.quantile(d[idx], keep)
             idx = idx[d[idx] <= cut]
             p, qq, nn = moved[idx], q[idx], n[idx]
-            # rows: n . (dt + dth * J p) = n . (q - p);  J p = (-p_y, p_x)
-            jp = np.stack([-p[:, 1], p[:, 0]], axis=1)
+            # rows: n . (dt + dth * J (p - c)) = n . (q - p);  J r = (-r_y, r_x)
+            jp = np.stack([-(p[:, 1] - centre[1]), p[:, 0] - centre[0]], axis=1)
             a_line = np.stack([nn[:, 0], nn[:, 1], (nn * jp).sum(axis=1)], axis=1)
             b_line = (nn * (qq - p)).sum(axis=1)
             w = math.sqrt(point_weight)
@@ -216,7 +221,11 @@ class MapMatcher:
             a = np.vstack([a_line, a_px, a_py])
             b = np.concatenate([b_line, w * (qq[:, 0] - p[:, 0]), w * (qq[:, 1] - p[:, 1])])
             step, *_ = np.linalg.lstsq(a, b, rcond=None)
-            motion = compose((float(step[0]), float(step[1]), float(step[2])), motion)
+            # the step turned about the centre: as a turn about the origin, then a shift
+            c, s = math.cos(step[2]), math.sin(step[2])
+            step = (float(step[0] + centre[0] - (c * centre[0] - s * centre[1])),
+                    float(step[1] + centre[1] - (s * centre[0] + c * centre[1])), float(step[2]))
+            motion = compose(step, motion)
             if math.hypot(step[0], step[1]) < 1e-4 and abs(step[2]) < 1e-5:
                 break
         moved = transform(pts, motion)
