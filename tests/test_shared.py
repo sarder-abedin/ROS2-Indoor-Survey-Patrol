@@ -158,3 +158,29 @@ def test_shared_map_build(tmp_path, monkeypatch):
     assert abs(tx + 0.4) < 0.05
     v = np.load(survey / "shared" / "voxels.npz")
     assert len(v["keys"]) > 100
+
+
+def test_keyframe_far_from_the_origin_with_a_wrong_heading_is_corrected():
+    # run 20261208_110328: SLAM was up to 13 deg off at x 30 to 40 m. A turn about the map's
+    # origin is metres of (tx, ty) there; the limit is on how far the drone's position moves.
+    from screening import shared_map as SM
+    g, pts = room_grid()
+    far = S.Grid(g.data.copy(), g.res, (29.0, -1.0))           # the same room at x 30..40
+    rng = np.random.default_rng(3)
+    walls = pts[rng.choice(len(pts), 1500, replace=False)] + np.array([30.0, 0.0])
+    truth = np.column_stack([walls, np.full(len(walls), 1.8)])
+    drone = (35.0, 4.0)
+    # the drone's pose was 8 deg and (0.3, 0.2) m off: its cloud lies turned about the drone
+    th = math.radians(8)
+    c, s = math.cos(th), math.sin(th)
+    rel = truth[:, :2] - drone
+    wrong = np.column_stack([drone[0] + c * rel[:, 0] - s * rel[:, 1] + 0.3,
+                             drone[1] + s * rel[:, 0] + c * rel[:, 1] + 0.2, truth[:, 2]])
+    seen_from = (drone[0] + 0.3, drone[1] + 0.2, 1.8)
+    rows = SM.correct_keyframes([(1.0, seen_from, wrong)], far, height_m=2.0)
+    _, motion, _, share, used = rows[0]
+    assert used and share > 0.8
+    assert math.hypot(motion[0], motion[1]) > 3.0              # (tx, ty) is metres ...
+    assert SM.moved_by(motion, seen_from) < 0.5                 # ... the drone moves 0.36 m
+    fixed = S.transform(wrong, motion)
+    assert np.median(np.hypot(*(fixed[:, :2] - truth[:, :2]).T)) < 0.05

@@ -193,6 +193,19 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: the keyframe corrections turn about the drone's position, their limits (2 m,
+  15 deg) are on how far the drone's position moves, and each match also starts from the last
+  used correction. Run 20261208_110328 with the corrected truth line: SLAM's error at the
+  keyframes median 0.32 m, 95 % 1.56 m, largest 2.64 m; after the corrections median 0.29 m,
+  95 % 1.28 m (8 made worse). `drone_truth.csv`: the first 3.5 min of the flight within 0.36 m;
+  then 0.5 to 1.6 m and up to 13 deg off; after the landing a steady 0.78 m while the heading
+  drifted to 51 deg; 1 h later the drone's SLAM ran away (12 m, then 190 m) while it stood on
+  its dock. The drone's final map is good (`./run mapcheck`: median 0.02 m, 62 % within 0.10 m;
+  up to 0.29 m locally), so the poses at picture time were wrong, not the map. Why the
+  corrections did little: a motion turns about the map's origin, so 30 to 40 m from it a turn
+  of a few degrees is metres of (tx, ty), and the 2 m limit on (tx, ty) dropped those matches
+  (the largest used correction was exactly 2.00 m); and a match from no correction does not
+  reach an error of 1.6 m (the pairs are at most 1 m apart).
 - 2026-12-08: the shared map's truth check measures SLAM's error from the same row of
   `drone_truth.csv` (true pose minus SLAM pose, same moment). `./run shared` on run
   20261208_110328 with each keyframe's own floor: the floors spread from -0.11 to +0.31 m
@@ -501,9 +514,10 @@ Newest first:
 
 ### Next step
 
-1. `./run shared ~/survey_logs/20261208_110328` again (the corrected truth line), `./run mapcheck`
-   on the drone's own `survey/map.yaml`, and the drone's SLAM error over the flight
-   (`drone_truth.csv`): is the 0.2 m local offset in the shared map the drone's map?
+1. `./run shared ~/survey_logs/20261208_110328` again: the truth line after the corrections
+   (goal: 95 % below 0.3 m), and `./run mapcheck` on the shared map.
+2. Then: the drone's SLAM stops taking scans once it has landed (it ran away on the dock while
+   the rover drove past), and PLAN.md order steps 2 and 3.
 2. Then PLAN.md order step 2 (each detection's error against the true asset), then step 3 (one
    localizer for the rover).
 
