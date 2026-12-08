@@ -50,6 +50,22 @@ def wheel_twist(velocities, radius=WHEEL_RADIUS_M, track=WHEEL_TRACK_M,
     return (vl + vr) / 2.0, (vr - vl) / track
 
 
+# a wheel turning slower than this stands still: 0.05 rad/s is 3.4 mm/s at the tyre
+STILL_RAD_S = 0.05
+
+
+def wheels_still(velocities, joints=LEFT_JOINTS + RIGHT_JOINTS, still_rad_s=STILL_RAD_S):
+    """True when all four wheels stand still ({joint name: rad/s}); False when one turns or is
+    missing. A skid-steered rover cannot move with all four wheels still. In a turn on the spot
+    the wheels turn in opposite directions (their mean is about 0, but each one turns), so a
+    mean speed of 0 is not "still"."""
+    try:
+        rates = [velocities[j] for j in joints]
+    except KeyError:
+        return False
+    return all(math.isfinite(r) and abs(r) < still_rad_s for r in rates)
+
+
 def rover_vector(speed, heading):
     """The local-frame (east, north) velocity PX4 drives as `speed` toward `heading`."""
     return speed * math.cos(heading), speed * math.sin(heading)

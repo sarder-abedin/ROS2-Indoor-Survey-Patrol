@@ -55,6 +55,7 @@ if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD RUN: ${cmd[*]}"
     if [ "$WHAT" = map ] && [ "${SURVEY:-0}" = 1 ]; then
         amcl_cmd "$RUN_SURVEY/shared/rover_map.yaml" "<end x>" "<end y>" "<end yaw>"
+        echo "BEFORE: ros2 run survey_patrol start_pose (the odometry to the dock x $x y $y yaw $yaw)"
         echo "THEN: python -m screening.shared_map $LOG; ${cmd[*]}"
     fi
     exit 0
@@ -109,10 +110,18 @@ case "$WHAT" in
         if [ "${SURVEY:-0}" = 1 ]; then
             wait_odometry
             mkdir -p "$OUT"
+            # the anchor (docs/PLAN.md, section 3): SLAM's map starts where the odometry is, so
+            # the odometry is set to the dock first (it may have crept since the start)
+            anchor=(ros2 run survey_patrol start_pose --ros-args -r __ns:=/rover
+                    -p "x:=$x" -p "y:=$y" -p "yaw:=$yaw")
+            echo "Setting the rover's odometry to its dock (x $x m, y $y m, heading $yaw rad) ..."
+            "${anchor[@]}" || echo "The odometry was NOT set to the dock: the rover's map may" \
+                                   "start off the drone's frame (see the start_pose lines)." >&2
             echo "The rover's SLAM map during the survey (rover_slam.launch.py) ..."
             "${cmd[@]}" &
             slam=$!
             trap 'kill -INT "$slam" 2>/dev/null' EXIT
+            "${anchor[@]}" -p mode:=check &     # says how far SLAM's first pose is from the dock
             echo "Waiting for both surveys to end (the drone: its map and recording; the rover:" \
                  "the survey_rover part) ..."
             SECONDS=0

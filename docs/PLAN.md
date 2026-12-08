@@ -36,6 +36,12 @@ cut from the drone's 3D lidar at the flying height (1.5 to 2.3 m).
 * The rover's odometry starts at the rover's dock in that frame (robot_localization
   `initial_state`, from `settings.py rover_start`). slam_toolbox starts its map at the odometry's
   pose, so the rover's SLAM map is in the drone's frame from the start, without a later jump.
+* The anchor (run 20261208_100357 showed it is needed): the odometry creeps while the rover
+  waits on its dock, so `initial_state` alone is not enough. Right before its SLAM starts, the
+  `map_rover` part sets the odometry to the dock again (`start_pose`, robot_localization's
+  `set_pose`), and then checks SLAM's first pose against the dock (`start_pose mode:=check`, a
+  warning above 0.05 m). While all four wheels stand still, the EKF holds the pose (a
+  zero-velocity update, `wheel/still`).
 * After the survey, the shared-map program measures how well the two maps agree (scan matching
   on the walls both robots see) and corrects the rover map by that amount if the match is good.
 
@@ -73,6 +79,29 @@ survey without it, on `map.yaml`).
 | 3. Geometric screening | Occlusion check against the voxels; 2 camera places at least 1 m apart. | No asset behind a wall; no duplicate. Precision and recall measured as they are. |
 | 4. Dispatch on the shared map | AMCL and Nav2 on `rover_map.yaml`; the viewing places on it. | `./run` does the whole scenario unattended: every reachable suspect visited, the rover back on its dock, AMCL error below 0.3 m. |
 
+### What run 20261208_100357 showed (the first SURVEY=1 run), and the order from there
+
+* Both surveys ran at once and both robots went back to their docks (87 % and 85 % of the floor).
+* The drone's SLAM pose was within 0.04 to 0.38 m of the truth for the whole flight (mostly
+  0.1 m). It jumped to 0.92 m only at the landing (the lidar slice then is at the floor). So the
+  drone's pose does not explain the asset errors of 1 to 3 m: the projection does (the depth at
+  the box, or the box itself).
+* The rover's map frame was 0.52 m off from the first second: the rover stood still on its dock,
+  its pose read (0.313, 11.583) instead of (0, 12), and crept on at about 7 mm/s. The wheels said
+  0 m/s, the lidar odometry 0.01 to 0.02 m/s (its noise), and the EKF took the mean. SLAM then
+  started its map on that pose. AMCL after the survey added 0.2 to 0.3 m.
+* No drone keyframe was recorded (a TF lookup fault in `survey_cloud`, fixed in PR #44).
+
+The order from here, one pull request each, each tested in a real run:
+
+1. The rover's anchor and the zero-velocity update (section 3). Test: `rover_truth.csv`'s first
+   rows within 0.05 m; the error during the survey stays small; `./run mapcheck` on the rover's
+   map shows no global shift.
+2. The error of each detection against the true asset in `views.csv` (`./run screen` on a
+   survey): is a wrong place from the depth, from the box, or a wrong class?
+3. One localizer for the rover for the whole run: its SLAM during the dispatch too, with the
+   drone's data as a costmap layer in Nav2 (no AMCL, no switch).
+
 All phases are built together (they need each other's data), but each has its own test and its
 own lines in the run log of [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -93,8 +122,10 @@ own lines in the run log of [DEVELOPMENT.md](DEVELOPMENT.md).
 
 The code is built and its tests pass, but these points are proven only by a real run:
 
-- slam_toolbox puts the rover's first node at its odometry pose, so the rover's map is in the
-  drone's frame (the EKF starts at the dock with `initial_state`).
+- slam_toolbox puts the rover's first node at its odometry pose (run 20261208_100357: the map
+  started at the crept odometry pose, so this holds).
+- robot_localization's `set_pose` service resets the rover's pose to the dock, and the
+  zero-velocity update stops the creep on the dock.
 - Smac 2D takes a change of `GridBased.allow_unknown` while it runs.
 - `sensor_msgs_py` is installed with ROS.
 - The rover's explore time and the CPU load with both surveys at once.

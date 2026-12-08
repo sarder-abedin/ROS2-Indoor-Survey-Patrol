@@ -5,6 +5,13 @@
   out  wheel/odometry     nav_msgs/Odometry  twist only (forward speed and turn rate, in
                           <id>/base_link); no pose. robot_localization fuses the forward speed,
                           and the turn rate from the IMU (config/ekf_rover.yaml)
+       wheel/still        nav_msgs/Odometry  only while all four wheels stand still: speed 0
+                          and turn rate 0, with a small variance (a zero-velocity update). The
+                          EKF then holds the pose. Run 20261208_100357: the rover stood on its
+                          dock, the wheels said 0 m/s, the lidar odometry 0.01 to 0.02 m/s (its
+                          noise); the EKF took the mean and the pose crept 0.52 m before the
+                          rover's SLAM started, so its whole map lay 0.52 m off. It is a topic
+                          of its own: the wheels' 2-sigma rejection (odom0) would drop it.
 
 The wheel turn rates are what a real rover's wheel encoders give: no position of the simulator is
 read. The arithmetic is drive.wheel_twist (tested without ROS).
@@ -16,7 +23,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 
-from survey_patrol.drive import wheel_twist
+from survey_patrol.drive import wheel_twist, wheels_still
 
 # the speed's spread for robot_localization: wheels slip a little on concrete
 # at most the lidar odometry's rate (the 2D lidar, 30 Hz): with more messages, the wheels
@@ -24,6 +31,7 @@ from survey_patrol.drive import wheel_twist
 MAX_RATE_HZ = 30.0
 SPEED_VARIANCE = 0.01      # (m/s)^2
 TURN_VARIANCE = 0.1        # (rad/s)^2: skid steering, not trusted (the IMU gives the turn rate)
+STILL_VARIANCE = 1e-6      # (m/s)^2 and (rad/s)^2: four still wheels: the rover does not move
 
 
 class WheelOdometry(Node):
@@ -36,12 +44,14 @@ class WheelOdometry(Node):
         self.min_period_ns = int(1e9 / rate) if rate > 0 else 0
         self.last_ns = None
         self.pub = self.create_publisher(Odometry, "wheel/odometry", 10)
+        self.pub_still = self.create_publisher(Odometry, "wheel/still", 10)
         self.create_subscription(JointState, "joint_states", self.on_joints,
                                  qos_profile_sensor_data)
         self.warned = False
 
     def on_joints(self, msg):
-        twist = wheel_twist(dict(zip(msg.name, msg.velocity)))
+        rates = dict(zip(msg.name, msg.velocity))
+        twist = wheel_twist(rates)
         if twist is None:
             if not self.warned:
                 self.warned = True
@@ -64,6 +74,15 @@ class WheelOdometry(Node):
             cov[i] = 1e3               # not measured
         out.twist.covariance = cov
         self.pub.publish(out)
+        if wheels_still(rates):
+            still = Odometry()
+            still.header, still.child_frame_id = out.header, out.child_frame_id
+            cov = [0.0] * 36
+            cov[0] = cov[7] = cov[35] = STILL_VARIANCE
+            for i in (14, 21, 28):
+                cov[i] = 1e3
+            still.twist.covariance = cov
+            self.pub_still.publish(still)
 
 
 def main(args=None):

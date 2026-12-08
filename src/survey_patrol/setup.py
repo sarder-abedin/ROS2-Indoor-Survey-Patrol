@@ -32,6 +32,7 @@ setup(
             "dispatcher = survey_patrol.dispatcher:main",
             "nav2_watch = survey_patrol.nav2_watch:main",
             "truth_check = survey_patrol.truth_check:main",
+            "start_pose = survey_patrol.start_pose:main",
         ],
     },
 )
