@@ -193,6 +193,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: `./run view` (the drone's RViz) shows the rover too: its frames, its lidar (green)
+  and its map (tick "rover map"). It never did: the rover's frames (rover/map ...) had no link to
+  drone/map. A fixed identity transform drone/map -> rover/map now joins them; it is true because
+  both maps start at the drone's dock (PLAN.md, section 3). No rover node reads it.
 - 2026-12-08: the shared map (docs/PLAN.md, option B). New: `survey_cloud` node (drone
   keyframes), the drone's truth_check, `screening/shared.py` and `screening/shared_map.py` (ICP
   correction, voxels, rover layer), the rover's survey (`rover_slam`, `rover_survey`; Smac's
