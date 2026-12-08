@@ -1,7 +1,9 @@
 # Debugging
 
-The commands to find out what went wrong in a run, what each one tells, and when to run it.
-Every command here was used on real runs (step 1 to step 6). The faults they found are in
+The commands to find out what went wrong in a run. For each command: when to run it, what its
+output looks like, and how to read it. Every command here was used on real runs (step 1 to
+step 6). Example outputs come from those runs, sometimes shortened or rounded; where no run
+gave one, the example shows only the format, with <placeholders>. The faults they found are in
 [DEVELOPMENT.md](DEVELOPMENT.md) ("What failed and why"). Screening and training have their own
 table: [TRAINING.md](TRAINING.md#debugging).
 
@@ -12,10 +14,14 @@ Rules for all commands:
 - A log file is not a command. To read part of it, use `grep` or `tail`, e.g.
   `grep truth_check ~/survey_logs/latest/loc_rover.log | tail -30`, not
   `~/survey_logs/latest/loc_rover.log | tail -30`.
+- Copy a command exactly. A character added at the end (e.g. a full stop after a file name)
+  gives "No such file or directory".
 - `ros2 ...` commands need ROS 2 and the workspace: run them in `./run shell`. `gz ...` commands
   work in any terminal of the PC that runs the simulation.
 - "While the run is open" means the simulation still runs (before `./run stop`). The log commands
   also work after `./run stop`: `~/survey_logs/latest` is the last run.
+- Times: the logs give seconds since 1970 (e.g. `1796654705`); the scenario tab gives the clock
+  (15:45:05). In these runs 1796652603 was 15:10:03: add or subtract the difference.
 
 ## Contents
 
@@ -33,13 +39,57 @@ Rules for all commands:
 
 ## 1. First steps
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `./run doctor` | Checks the install (ROS, Gazebo, PX4, the venv, the UDP buffer limits, the YAML settings) and says what to fix. | After `./run setup`, after `git pull` with new packages, and first when a run does not start. |
-| `./run logs 80` | The last 80 lines of every part of the run, in one piece, with each part's state (running, or `### STOPPED (exit N)`). | First, when a run stops or a part fails. Paste it into the chat. A larger number gives more lines. |
-| `./run stop` | Stops every part and checks that nothing is left. | Before every new run, and before `git pull`. |
-| `ps -eo pid,args \| grep -E '__ns:=/(drone\|rover)'` | ROS nodes still alive. Only the grep line itself must show. | After `./run stop`, when a new run behaves oddly (old nodes still answer). |
-| `./run ci` | The local tests (unit tests, lint, settings). | After a change to the code, before a real run. It refuses to run while a simulation is open. |
+### `./run doctor`
+
+- **When:** after `./run setup`; after `git pull` when new packages came; first when a run does
+  not start.
+- **Output** (format): one line for each check, then a summary:
+  ```
+    ok       Gazebo Jetty <version> (<where>)
+    PROBLEM  UDP buffer limit net.core.rmem_max is 212992, under 4 MiB: ROS 2 loses packets
+             fix: sudo sysctl -w net.core.rmem_max=4194304 (and add it to /etc/sysctl.d/ to keep it)
+  1 problem(s). Run the fix commands above (or ./run setup, which does them all), then ./run doctor again.
+  ```
+- **How to read it:** `ok` is fine. `PROBLEM` must be fixed: run the `fix:` command under it.
+  `WARN` works but is worth fixing (`do:`). "All green: ./run is ready." means nothing is
+  missing.
+
+### `./run logs 80`
+
+- **When:** first, when a run stops or a part fails. Paste the output into the chat.
+- **Output:** for each part of the run, a header and its last 80 lines:
+  ```
+  ==== ./run logs: /home/<you>/survey_logs/20261207_154321 (the run is open) ====
+  ---------------- loc_rover: running ----------------
+  ...
+  ---------------- mission: ### STOPPED (exit 0) ###
+  ```
+- **How to read it:** each header gives the part's state. `running`: still going.
+  `### STOPPED (exit 0)`: ended normally. `### STOPPED (exit N)` with N not 0: that part
+  failed; its last lines give the reason. `(ended with the run)`: the run is closed. A larger
+  number (`./run logs 200`) gives more lines.
+
+### `./run stop`
+
+- **When:** before every new run, and before `git pull`.
+- **Output:** `Everything is stopped.`
+- **How to read it:** that line means nothing is left. "Something is still running:" lists
+  processes it could not stop; stop them with `kill -9 <pid>` and run `./run stop` again.
+
+### `ps -eo pid,args | grep -E '__ns:=/(drone|rover)'`
+
+- **When:** after `./run stop`, when a new run behaves oddly.
+- **Output:** good: only the `grep` line itself.
+- **How to read it:** any other line is a ROS node of an earlier run that is still alive. It
+  still answers on the network and can confuse the new run (for example a node that shows twice
+  in `ros2 node list`). Stop it with `kill <pid>`.
+
+### `./run ci`
+
+- **When:** after a change to the code, before a real run.
+- **Output:** each job and its result; the test count (e.g. `165 passed`).
+- **How to read it:** every job must pass. A failed job prints the failing test and why. It
+  refuses to run while a simulation is open: `./run stop` first.
 
 ## 2. The logs
 
@@ -51,7 +101,7 @@ One file for each part:
 | `sim.log` | Gazebo and the two PX4s | Gazebo start errors, PX4 messages ("Attitude failure", failsafes) |
 | `bridge_drone.log`, `bridge_rover.log` | ros_gz_bridge | "Creating GZ->ROS Bridge" lines: which Gazebo topic goes to which ROS topic |
 | `link_drone.log`, `link_rover.log` | MAVROS | the link to PX4 |
-| `slam_drone.log` | the drone's SLAM, EKF, slam_to_px4 | "Node not found", SLAM against PX4 position |
+| `slam_drone.log` | the drone's SLAM, EKF, slam_to_px4 | "Node not found", SLAM against PX4's position |
 | `flight_drone.log` | the drone's Nav2 and pilot | take-off, landing, holds |
 | `survey_drone.log` | explore_lite, the survey, the recording (SURVEY=1 only) | frontiers, "survey done", the saved map |
 | `loc_rover.log` | the rover's map_server, AMCL, EKF, wheel_odometry, scan_odometry, slam_to_px4, truth_check | the rover's position and odometry (sections 4, 5) |
@@ -62,12 +112,61 @@ One file for each part:
 | `build.log` | colcon | build errors (`./run` builds first) |
 | `gazebo_window.log` | Gazebo's window | window and rendering errors |
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `grep "rover:" ~/survey_logs/latest/mission.log \| head -25` | The rover's dispatch from the start: each asset, close-up, failure and retry. | When the scenario tab has scrolled past the start. |
-| `grep -h "Collision\|spin\|Spin" ~/survey_logs/latest/*.log \| tail -20` | Nav2's behaviors: which spin or drive ran, and why it stopped ("Collision Ahead", "Exceeded time allowance"). | When the scenario tab says "the turn did not finish" or "the drive away did not finish". |
-| `grep -h "mode\|OFFBOARD\|failsafe\|Failsafe" ~/survey_logs/latest/drive_rover.log \| tail -20` | The rover pilot's states: waiting for the map position, OFFBOARD and armed, "Nav2 asked to drive backwards". | When the rover does not move, or moves when it should stand. |
-| `grep -h "truth" ~/survey_logs/latest/*.log \| head -20` | The truth bridge line and truth_check's first lines. | When truth_check says "no pose ... from Gazebo". |
+In each log a line starts with the node's name and level, e.g.
+`[truth_check-10] [WARN] [1796654319.878378799] [rover.truth_check]: ...`: `INFO` is normal,
+`WARN` and `ERROR` are the lines to read.
+
+### `grep "rover:" ~/survey_logs/latest/mission.log | head -25`
+
+- **When:** when the scenario tab has scrolled past the start of the dispatch.
+- **Output:**
+  ```
+  15:43:56 rover: driving to gauge_2 (gauge)
+  15:45:30 rover: Nav2 says the rover stands in an obstacle at (24.09, -3.78) (Start occupied, cost 253 there): ...
+  15:45:50 rover: at gauge_2, close-up taken: confirmed (suspected: needle in the red)
+  ```
+- **How to read it:** the rover's story from the start: each asset, close-up, failure and
+  retry. Find the first line that is not "driving", "at ...", or "stopped": the fault starts
+  there. Section 3 says what each line means.
+
+### `grep -h "Collision\|spin\|Spin" ~/survey_logs/latest/*.log | tail -20`
+
+- **When:** the scenario tab says "the turn did not finish" or "the drive away did not finish".
+- **Output:**
+  ```
+  [rover.behavior_server]: Turning -1.92 for spin behavior.
+  [rover.behavior_server]: Exceeded time allowance before reaching the Spin goal - Exiting Spin
+  ```
+- **How to read it:** `Turning X`: the turn asked, in rad. `spin completed successfully`: fine.
+  `Collision Ahead`: Nav2's local costmap (the rover's own lidar) has an obstacle in the turn;
+  something is truly near the rover. `Exceeded time allowance`: the turn did not finish in time;
+  the rover turned too slowly or not at all. Lines with `drone.behavior_server` are the drone's;
+  ignore them for the rover.
+
+### `grep -h "mode\|OFFBOARD\|failsafe\|Failsafe" ~/survey_logs/latest/drive_rover.log | tail -20`
+
+- **When:** the rover does not move, or moves when it should stand.
+- **Output:**
+  ```
+  [rover.rover_pilot]: PX4 uses the map position (AMCL): switching PX4 to OFFBOARD and arming
+  [rover.rover_pilot]: ready: armed in OFFBOARD, waiting for goals (Nav2)
+  [rover.rover_pilot]: Nav2 asked to drive backwards: the rover only turns (PX4's OFFBOARD velocity drives forward only)
+  ```
+- **How to read it:** "ready: armed in OFFBOARD" must come once, at the start. If the last line
+  is "waiting until PX4 uses the map position", PX4 never accepted the map position (section 6).
+  A failsafe line means PX4 left OFFBOARD: the rover then does not follow Nav2.
+
+### `grep -h "truth" ~/survey_logs/latest/*.log | head -20`
+
+- **When:** truth_check says "no pose ... from Gazebo".
+- **Output:**
+  ```
+  [rover_sensor_bridge]: Creating GZ->ROS Bridge: [/r1_rover_survey_2/pose (gz.msgs.Pose) -> rover/truth/pose (geometry_msgs/msg/PoseStamped)] (Lazy 1)
+  [rover.truth_check]: comparing rover/map -> rover/base_link with Gazebo's pose of r1_rover_survey_2 (...)
+  ```
+- **How to read it:** the bridge line names the Gazebo topic it reads. That topic must exist
+  and have a publisher (section 8, `gz topic -i`). If the bridge line is missing, the bridge part
+  did not start: see `bridge_rover.log`.
 
 ## 3. The scenario tab's rover lines
 
@@ -76,42 +175,140 @@ What the dispatch's lines mean, and what to run next.
 | Line | Meaning | Next |
 |---|---|---|
 | `Start occupied` (error 205), "Nav2 says the rover stands in an obstacle at (x, y)" | Nav2's global costmap has an obstacle (cost 253 or more) where Nav2 thinks the rover is. Either the rover truly touches something, or its map position is wrong. The dispatcher clears the costmaps, then turns to the most open side and drives up to 0.5 m. | Compare with Gazebo: section 4. If "nearest hit" in the line is more than 1 m, nothing is near the rover: the map position is wrong. |
+| `cost there now 255` (after "cleared 2 of 2 costmaps") | 255 = unknown: the clear worked, the cell is not yet seen again. 253 again: the obstacle came back at once. | - |
+| `turning N deg to the most open side (X m free; nearest hit Y m)` | The rover turns toward the side with the most free room (3.0 m = the most it measures). | Y under 0.3 m: something touches the rover. |
 | `no valid path found`, `Resulting plan has 0 poses in it` | The planner found no path from the rover's map position to the viewing place. | Section 4 (a wrong position gives this), then the place itself (too close to a machine). |
 | `Failed to make progress`, `Controller patience exceeded` | The rover drove but did not get nearer to the goal (blocked, or the goal is in an obstacle the lidar sees). | `./run view rover`: look at the costmap around the goal. |
-| `the turn did not finish (status 6)` | Nav2's spin was aborted (status 6 = ABORTED). | Section 2: the spin lines tell "Collision Ahead" or "Exceeded time allowance". |
+| `the turn did not finish (status 6)`, `the drive away did not finish` | Nav2's behavior was aborted (status 6 = ABORTED). | Section 2: the spin lines say "Collision Ahead" or "Exceeded time allowance". |
 | `not back on its dock` | The drive home failed; the line gives Nav2's reason. | As above, by the reason. |
 | `could not reach <asset>: no close-up` | All 3 viewing places of the asset failed. The report shows it as "not checked". | The lines before it give the reasons. |
+| `dispatch done: 1 confirmed, 2 cleared, 1 not checked, in 7 min` | The result. The goal: every suspect checked, the rover back on its dock. | `./run logs 80` if assets were not checked. |
 
 ## 4. The rover's position: truth_check
 
 truth_check compares the rover's map position (AMCL + robot_localization) with Gazebo's true pose
-of the rover, in the map's frame. Diagnosis only: nothing drives on it. It writes
-`~/survey_logs/latest/rover_truth.csv` with these columns:
+of the rover, in the map's frame (its origin is the drone's dock D1; the rover's dock D4 is map
+(0, 12)). Diagnosis only: nothing drives on it. It writes `~/survey_logs/latest/rover_truth.csv`,
+two rows each second:
 
 | Column | Meaning |
 |---|---|
-| 1 `t` | time (s, PC clock) |
+| 1 `t` | time (s since 1970, PC clock) |
 | 2-4 `true_x, true_y, true_yaw` | Gazebo's pose (m, m, rad) |
-| 5-7 `amcl_x, amcl_y, amcl_yaw` | the map position |
-| 8 `error_m`, 9 `error_deg` | the distance and heading difference |
+| 5-7 `amcl_x, amcl_y, amcl_yaw` | the map position (m, m, rad) |
+| 8 `error_m`, 9 `error_deg` | the distance and heading difference between them |
 | 10 `true_speed` | from Gazebo's poses, m/s |
 | 11 `wheel_speed` | from the wheels (wheel_odometry), m/s |
 | 12 `scan_speed` | from the lidar (scan_odometry), m/s |
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `grep truth_check ~/survey_logs/latest/loc_rover.log \| tail -5` | Every 10 s: "AMCL error X m, Y deg (worst Z m)". | About 1 minute into a run: truth_check works. |
-| `grep truth_check ~/survey_logs/latest/loc_rover.log \| grep -v INFO \| tail -20` | The WARNING lines: the error was above 0.5 m, with both positions and the three speeds. | After a run, always. |
-| `wc -l ~/survey_logs/latest/rover_truth.csv` | How many comparisons (2 each second). Only 1 line (the header): no comparison was made. | After a run. |
-| `head -4 ~/survey_logs/latest/rover_truth.csv` | The start: on the dock both positions must be the same. If not, truth_check's map origin is wrong. | Once, when the errors look like a fixed offset. |
-| `tail -3 ~/survey_logs/latest/rover_truth.csv` | Where the rover stopped, truly and in the map. The dock D4 is map (0, 12). | After a run, to see if the rover is on its dock. |
-| `sort -t, -k8 -g ~/survey_logs/latest/rover_truth.csv \| tail -5` | The 5 largest errors. | After a run. |
-| `awk -F, 'NR>1{dx+=$5-$2; dy+=$6-$3; n++} END{printf "mean dx %.2f dy %.2f over %d\n", dx/n, dy/n, n}' ~/survey_logs/latest/rover_truth.csv` | The mean offset of the map position. A steady offset of some 0.1 m is the map; a large one is AMCL. | When the errors look alike everywhere. |
-| `awk -F, 'NR==1{next} {r[NR]=$0} $8>1 && !f{f=NR} END{for(i=f-12;i<=f+12;i++) if(i in r) print r[i]}' ~/survey_logs/latest/rover_truth.csv` | 6 s before and after the error first went above 1 m: what the rover did when AMCL lost it. | When the error grew to metres. |
-| `awk -F, '$1>=T1 && $1<=T2' ~/survey_logs/latest/rover_truth.csv` | All rows between two times (put the times from a log line in for T1, T2). | To look at one event closely. |
+`nan` in a speed column: no message of that kind came yet. Older runs have fewer columns.
 
-If truth_check says "no pose of ... from Gazebo on truth/pose in 30 s", check the topic in
-section 8.
+What the error means:
+
+| Error (column 8) | Meaning |
+|---|---|
+| under 0.3 m | good |
+| 0.3 to 0.8 m | usable; Nav2 still reaches most goals |
+| over 1 m | AMCL is losing the rover: "Start occupied" and empty plans follow |
+| several metres, heading 30 deg or more off | AMCL has lost the rover; it does not come back by itself |
+
+### `grep truth_check ~/survey_logs/latest/loc_rover.log | tail -5`
+
+- **When:** about 1 minute into a run, to see that truth_check works.
+- **Output:**
+  ```
+  [rover.truth_check]: AMCL error 0.32 m, 2 deg (worst 1.23 m); true (29.20, 6.86)
+  ```
+- **How to read it:** every 10 s: the error now, the worst so far, and the true position.
+  "no pose of r1_rover_survey_2 from Gazebo on truth/pose in 30 s ... (0 messages arrived)":
+  no comparison; check the topic (section 8).
+
+### `grep truth_check ~/survey_logs/latest/loc_rover.log | grep -v INFO | tail -20`
+
+- **When:** after every run. (`tail -15` or `-30` gives fewer or more lines.)
+- **Output:**
+  ```
+  [WARN] [1796654333.878360246] [rover.truth_check]: AMCL is 7.80 m and 87 deg from the true position: true (29.90, 14.96) -126 deg, AMCL (23.35, 10.74) -39 deg; speed true 0.47 m/s, wheels 0.03 m/s
+  ```
+  (From run 20261207_153237. Since the lidar odometry, each line ends with
+  ", lidar <speed> m/s" too.)
+- **How to read it:** only the moments when the error was over 0.5 m (at most one line each 2 s).
+  No lines at all: the error stayed under 0.5 m, which is good.
+  - The two positions show which way AMCL is off.
+  - The heading difference: a few deg is normal; tens of deg means AMCL has lost the rover.
+  - The three speeds: "true" is the truth. If "wheels" is much lower than "true", the wheels
+    slipped. If "lidar" is much lower too, the lidar odometry missed it as well (section 5).
+  - The same positions in many lines while "speed true" is 0.00: the rover stands still; the
+    error does not change any more.
+
+### `wc -l ~/survey_logs/latest/rover_truth.csv`
+
+- **When:** after a run.
+- **Output:** `865 /home/<you>/survey_logs/latest/rover_truth.csv`
+- **How to read it:** the number of lines; about 2 for each second the rover was localised.
+  `1`: only the header, no comparison was made (truth_check got no pose).
+
+### `head -4 ~/survey_logs/latest/rover_truth.csv`
+
+- **When:** once, when the errors look like a fixed offset.
+- **Output:**
+  ```
+  t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m,error_deg
+  1796653017.27,-0.000,12.000,0.000,-0.000,12.000,0.000,0.000,0.0
+  ```
+- **How to read it:** at the start the rover stands on its dock D4, map (0, 12): both positions
+  must be (0, 12) and the error 0. If the true position is not (0, 12), truth_check's map origin
+  (the drone's dock in `scenario.yaml`) is wrong, and all its errors are off by the same amount.
+
+### `tail -3 ~/survey_logs/latest/rover_truth.csv`
+
+- **When:** after a run, to see where the rover stopped.
+- **Output:**
+  ```
+  1796654430.38,30.094,15.326,-1.542,24.408,9.898,-0.574,7.861,55.5,0.004,-0.000
+  ```
+- **How to read it:** the last rows: where the rover truly stopped (columns 2, 3) and where Nav2
+  thought it was (columns 5, 6). On its dock both are near (0, 12). Here the rover stood at
+  (30.09, 15.33), but Nav2 thought (24.41, 9.90): 7.9 m off, and it never got home.
+
+### `sort -t, -k8 -g ~/survey_logs/latest/rover_truth.csv | tail -5`
+
+- **When:** after a run. (`tail -3` gives fewer lines.)
+- **Output:**
+  ```
+  1796653431.27,0.667,13.227,0.273,0.092,12.075,0.238,1.288,2.0
+  ```
+- **How to read it:** the rows with the largest errors, the largest last. The last row's column 8
+  is the worst error of the run (here 1.29 m). Its time (column 1) says when: look at the
+  scenario tab or the logs near that time.
+
+### `awk -F, 'NR>1{dx+=$5-$2; dy+=$6-$3; n++} END{printf "mean dx %.2f dy %.2f over %d\n", dx/n, dy/n, n}' ~/survey_logs/latest/rover_truth.csv`
+
+- **When:** when the errors look alike everywhere.
+- **Output:** `mean dx 0.14 dy -0.30 over 1017`
+- **How to read it:** the mean of (map position - true position) over the run. A few tenths of a
+  metre: the saved map is slightly shifted or bent against the world (the drone's SLAM); Nav2
+  plans on the same map, so it does little harm. Metres: AMCL was lost for a long time.
+
+### `awk -F, 'NR==1{next} {r[NR]=$0} $8>1 && !f{f=NR} END{for(i=f-12;i<=f+12;i++) if(i in r) print r[i]}' ~/survey_logs/latest/rover_truth.csv`
+
+- **When:** the error grew to metres: to see how it started.
+- **Output:** the 25 rows around the moment the error first went over 1 m (6 s before and after).
+- **How to read it:** follow the rows down.
+  - Column 4 (true heading) changes a lot and columns 2-3 (true position) move: the rover turned
+    while it drove.
+  - Columns 5-6 (map position) move much less than columns 2-3: the odometry missed the motion.
+  - Column 11 (wheels) near 0 while column 10 (true) is 0.2 m/s or more: wheel slip.
+  - Column 7 (map heading) close to column 4: the IMU's heading is fine; only the distance is
+    lost.
+
+### `awk -F, '$1>=T1 && $1<=T2' ~/survey_logs/latest/rover_truth.csv`
+
+- **When:** to look at one event closely. Put the times from a log line in for T1 and T2, e.g.
+  `$1>=1796653418 && $1<=1796653440`.
+- **How to read it:** as the command above. Run 20261207_151635 at the dock: the rover truly moved
+  1.39 m in a turn, the map position 0.36 m; the rover stopped 1.3 m from the dock while Nav2
+  said "back on its dock".
 
 ## 5. The rover's odometry
 
@@ -119,16 +316,67 @@ The EKF (robot_localization) fuses the wheels' speed, the lidar's speed (scan ma
 IMU's turn rate. AMCL corrects it with the lidar on the map. If the odometry misses motion, AMCL
 loses the rover.
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `awk -F, 'NR>1 && $10>0.15 && $11<$10/2' ~/survey_logs/latest/rover_truth.csv \| wc -l` | How many times the wheels gave less than half of the true speed (slip). | After a run, when the map position was lost. |
-| `awk -F, 'NR>1 && $10>0.15 && ($12<$10/2 \|\| $12>$10*2)' ~/survey_logs/latest/rover_truth.csv \| wc -l` | The same for the lidar odometry. Should be near 0. | After a run. |
-| `grep -c "scan match rejected" ~/survey_logs/latest/loc_rover.log` | How often scan matching found no good match (then the wheels count alone). A few are normal. | After a run. |
-| `ros2 topic echo --once /rover/joint_states` | The four wheel joints: position (rad since the start) and velocity (rad/s). Left wheels motor_0, motor_1 (+ = forward); right motor_2, motor_3 (- = forward). Wheel radius 0.0686 m. | While the run is open, when the wheel speed looks wrong. Very different left and right totals mean much slip. |
-| `ros2 topic hz /rover/scan/odometry` | The lidar odometry's rate: the same as the lidar's (`ros2 topic hz /rover/localization/scan`). | While the run is open, when the lidar speed column is `nan`. |
-| `ros2 topic echo --once /rover/odometry/filtered` | The EKF's output, which Nav2 reads. | While the run is open. |
+### `awk -F, 'NR>1 && $10>0.15 && $11<$10/2' ~/survey_logs/latest/rover_truth.csv | wc -l`
 
-A test of the odometry (it moves the rover: run it only when the dispatch has ended):
+- **When:** after a run, when the map position was lost.
+- **Output:** a number, e.g. `114`.
+- **How to read it:** how many rows (half seconds) the wheels gave less than half of the true
+  speed while the rover truly moved faster than 0.15 m/s. The rover turns by skidding, so some
+  are normal in turns. Many (tens or more) means the wheels alone cannot be trusted; the lidar
+  odometry must carry it.
+
+### `awk -F, 'NR>1 && $10>0.15 && ($12<$10/2 || $12>$10*2)' ~/survey_logs/latest/rover_truth.csv | wc -l`
+
+- **When:** after a run.
+- **Output:** a number.
+- **How to read it:** the same for the lidar odometry: how many rows its speed was less than half
+  or more than twice the true speed. It should be near 0. Many: the scan matching is wrong;
+  look at "scan match rejected" below.
+
+### `grep -c "scan match rejected" ~/survey_logs/latest/loc_rover.log`
+
+- **When:** after a run.
+- **Output:** a number. (The log lines themselves:
+  `grep "scan match rejected" ~/survey_logs/latest/loc_rover.log | tail -3`.)
+- **How to read it:** each warning means one scan found no good match (fewer than 60 % of the
+  points on a wall, or walls that do not fix the motion, e.g. a corridor); the wheels then count
+  alone for that scan. The node logs the 1st, 10th, 100th and each 1000th time, so the count is
+  of log lines, not of scans; the last line says "N so far". 0 to 2 lines: fine. 3 or 4 lines
+  (100 or more rejected scans): look at where the rover was then.
+
+### `ros2 topic echo --once /rover/joint_states`
+
+- **When:** while the run is open, when the wheel speed looks wrong.
+- **Output:**
+  ```
+  name: [motor_0, motor_1, motor_2, motor_3]
+  position: [1220.46, 1220.46, -526.54, -526.54]          (rounded)
+  velocity: [-1.6e-08, -1.7e-08, 1.5e-08, 1.3e-08]
+  ```
+- **How to read it:** the four wheels. motor_0, motor_1 are the left wheels (+ = forward);
+  motor_2, motor_3 the right wheels (- = forward). Wheel radius 0.0686 m.
+  - `velocity` near 0: the wheels stand.
+  - `position` is the angle since the start (rad). Times 0.0686 gives the distance each side
+    rolled. Here the left rolled 84 m and the right 36 m: on a normal run both are close, so a
+    large difference means much slip.
+
+### `ros2 topic hz /rover/scan/odometry`
+
+- **When:** while the run is open, when the lidar speed column is `nan`.
+- **Output** (format): `average rate: <Hz>` (and more lines).
+- **How to read it:** must be the same rate as the lidar (`ros2 topic hz
+  /rover/localization/scan`). Lower: some scans are rejected or the node is too slow. Nothing:
+  the node does not run; see `loc_rover.log`.
+
+### `ros2 topic echo --once /rover/odometry/filtered`
+
+- **When:** while the run is open.
+- **How to read it:** the EKF's output that Nav2 reads. `twist.linear.x` is the forward speed;
+  compare it with the true speed (truth_check).
+
+### The spin test
+
+It moves the rover: run it only when the dispatch has ended.
 
 1. `timeout 5 gz topic -e -t /r1_rover_survey_2/pose -n 1 | grep -A4 "position\|orientation"`
 2. In `./run shell`:
@@ -139,62 +387,215 @@ A test of the odometry (it moves the rover: run it only when the dispatch has en
    ```
 3. Step 1 again.
 
-A turn on the spot should not move the rover. Run 20261207_154321: it moved 3.1 m while the
-wheels gave 0.07 m/s; this proved the slip and led to the lidar odometry.
+How to read it: step 2 prints the wheel speeds during the turn and "Goal finished with status:
+SUCCEEDED". A "BrokenPipeError" after the wheel speeds is harmless (`head` stopped reading). A
+turn on the spot should not move the rover: compare the position of step 1 and step 3. More than
+about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m while the wheels gave
+0.07 m/s; this led to the lidar odometry.
 
 ## 6. PX4 and MAVROS
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `ros2 topic echo --once /rover/mavros/state` (or `/drone/...`) | MAVROS's link to PX4: `connected`, `armed`, `mode` (OFFBOARD, AUTO.LAND, ...). | When a robot does not move, or moves when it should stand. |
-| `ros2 topic echo --once /rover/pilot/state` (or `/drone/...`) | The pilot's state: waiting, flying or driving, landed ... | Same. |
-| `ros2 topic echo --once /rover/slam/px4_agrees` (or `/drone/...`) | True when PX4 uses the map (SLAM or AMCL) position we send it. The pilots wait for this before OFFBOARD. | When a pilot says "waiting until PX4 uses the map position". |
-| `grep slam_to_px4 ~/survey_logs/latest/loc_rover.log \| tail -20` | "PX4's position is X m and Y deg from the SLAM pose": PX4 and the map position disagree. Large values show jumps of the map position. | When the map position jumped. |
-| `ros2 service call /drone/land std_srvs/srv/Trigger` | Lands the drone (PX4's AUTO.LAND). | When the drone must come down now. |
-| `ros2 service call /drone/takeoff std_srvs/srv/Trigger` | Takes off again. | After a manual landing. |
+### `ros2 topic echo --once /rover/mavros/state` (or `/drone/mavros/state`)
+
+- **When:** a robot does not move, or moves when it should stand.
+- **Output:**
+  ```
+  connected: true
+  armed: true
+  mode: OFFBOARD
+  ```
+- **How to read it:** `connected: false`: MAVROS has no link to PX4 (see `link_rover.log`). For
+  the rover during the dispatch: `armed: true` and `mode: OFFBOARD`. Another mode (HOLD,
+  AUTO.RTL ...): PX4 left OFFBOARD (a failsafe) and does not follow Nav2.
+
+### `ros2 topic echo --once /rover/pilot/state` (or `/drone/pilot/state`)
+
+- **When:** as above.
+- **How to read it:** the pilot's own state (waiting, flying or driving, landed ...). If it waits,
+  its log line says for what.
+
+### `ros2 topic echo --once /rover/slam/px4_agrees` (or `/drone/...`)
+
+- **When:** a pilot says "waiting until PX4 uses the map position".
+- **Output:** `data: true` or `data: false`.
+- **How to read it:** `true`: PX4 uses the map position (SLAM or AMCL) we send it; the pilot can
+  switch to OFFBOARD. `false` for long: PX4 does not take it; see the slam_to_px4 lines below.
+
+### `grep slam_to_px4 ~/survey_logs/latest/loc_rover.log | tail -20` (drone: `slam_drone.log`)
+
+- **When:** the map position jumped, or px4_agrees stays false.
+- **Output:** `PX4's position is 9.02 m and 163 deg from the SLAM pose`
+- **How to read it:** PX4's position and the map position disagree by that much. A few cm and
+  deg: fine. Metres: the map position jumped (AMCL lost the rover), and PX4 follows it some
+  seconds later.
+
+### `ros2 service call /drone/land std_srvs/srv/Trigger` and `/drone/takeoff`
+
+- **When:** the drone must come down now; take off again after a manual landing.
+- **How to read it:** the reply has `success: true` and a message. `success: false`: the message
+  says why (e.g. not flying).
 
 ## 7. Nav2
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `./run view rover` | RViz on the rover: the saved map, the lidar, the costmaps, the plan. "2D Goal Pose" sends the rover to a click. | To see where Nav2 thinks the rover is, and what blocks it. |
-| `./run view` | RViz on the drone. | During the survey. |
-| `ros2 node list` | The ROS nodes. A node that shows twice (for example `/rover/lifecycle_manager_navigation`) is an old process still alive. | When Nav2 does not become active. Then `./run stop` and the `ps` check in section 1. |
-| `ros2 action list` | Nav2's action servers (navigate_to_pose, spin, drive_on_heading ...). | When the dispatch says a server is not there. |
+### `./run view rover` (the drone: `./run view`)
+
+- **When:** to see where Nav2 thinks the rover is, and what blocks it.
+- **How to read it:** RViz shows the saved map, the rover costmap, the lidar scan, the planned
+  path and AMCL's pose. If the lidar's points do not lie on the map's walls, the map position is
+  wrong. A goal inside the costmap's coloured zone cannot be reached. "2D Goal Pose" sends the
+  rover to a click (with DISPATCH=0). A QoS warning at the start is harmless if the map shows.
+
+### `ros2 node list`
+
+- **When:** Nav2 does not become active.
+- **How to read it:** the ROS nodes. A node that shows twice (e.g.
+  `/rover/lifecycle_manager_navigation`) is an old process still alive: `./run stop`, then the
+  `ps` check in section 1.
+
+### `ros2 action list`
+
+- **When:** the dispatch says a server is not there.
+- **How to read it:** Nav2's action servers. `/rover/navigate_to_pose`, `/rover/spin` and
+  `/rover/drive_on_heading` must be there. Missing: Nav2's bringup did not finish
+  (`drive_rover.log`).
 
 ## 8. Gazebo
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `gz topic -l \| grep -i pose` | Gazebo's pose topics. The rover's true pose is on `/r1_rover_survey_2/pose` (its PosePublisher). | When truth_check gets no pose. |
-| `gz topic -i -t /r1_rover_survey_2/pose` | Who publishes and who subscribes. "No publishers" means a wrong topic name. | Same. |
-| `timeout 5 gz topic -e -t /r1_rover_survey_2/pose -n 1` | The rover's true pose now. For an upright rover, orientation x and y are near 0 and position z is about 0.05. | To see where the rover truly is, or if it tipped over. Run it twice, 10 s apart, to see if it moves. |
-| `timeout 10 gz topic -e -t /world/warehouse/pose/info -n 1 \| head -5` | Any message from Gazebo: the simulation runs. | When a `gz topic -e` prints nothing. Nothing here: the simulation is stopped or paused. |
-| `gz model -m <name> -p` | A model's pose (e.g. a dock or the drone). | To check a position by hand. |
+### `gz topic -l | grep -i pose`
+
+- **When:** truth_check gets no pose.
+- **Output:**
+  ```
+  /r1_rover_survey_2/pose
+  /world/warehouse/dynamic_pose/info
+  /world/warehouse/pose/info
+  ```
+- **How to read it:** the rover's true pose is on `/r1_rover_survey_2/pose` (its PosePublisher).
+  Missing: the plugin did not load (the rover's `model.sdf`). A topic in the list may also be
+  there only because something subscribes to it: check with `gz topic -i`.
+
+### `gz topic -i -t /r1_rover_survey_2/pose`
+
+- **When:** as above.
+- **Output:**
+  ```
+  Publishers [Address, Message Type]:
+    tcp://127.0.0.1:42649, gz.msgs.Pose
+  ```
+- **How to read it:** a publisher must be listed. "No publishers on topic": nothing sends on this
+  name (run 20261207_150548: the bridge read `/model/r1_rover_survey_2/pose`, which had only
+  subscribers).
+
+### `timeout 5 gz topic -e -t /r1_rover_survey_2/pose -n 1 | grep -A4 "position\|orientation"`
+
+- **When:** to see where the rover truly is, or if it tipped over.
+- **Output:**
+  ```
+  position { x: 39.12  y: 21.32  z: 0.047 }
+  orientation { x: -0.0002  y: -0.00003  z: 0.154  w: 0.988 }
+  ```
+- **How to read it:** Gazebo's world frame: map = world - (3, 10), so this is map (36.12, 11.32).
+  Upright: orientation x and y near 0, position z about 0.05. The heading in degrees is
+  2 * atan2(z, w) (here 17.8 deg). Run it twice, 10 s apart: a change of more than a few cm
+  means the rover moves. No output in 5 s: no message came (see the next command).
+
+### `timeout 10 gz topic -e -t /world/warehouse/pose/info -n 1 | head -5`
+
+- **When:** a `gz topic -e` prints nothing.
+- **Output:** `header { stamp { sec: 506 ...`
+- **How to read it:** any output: the simulation runs (sec is the simulation time). Nothing: the
+  simulation is stopped or paused.
+
+### `gz model -m <name> -p`
+
+- **When:** to check a model's pose by hand (a dock, the drone).
+- **How to read it:** the model's position and orientation in the world (map = world - (3, 10)).
 
 ## 9. The drone and the survey
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `ros2 topic hz /drone/points` | The 3D lidar (about 10 Hz). | Sensors check, step 1. |
-| `ros2 topic hz /drone/camera/image_raw`, `/drone/camera/depth` | The cameras. | Same. |
-| `ros2 topic hz /drone/scan` | The lidar slice the map is made of (10 Hz). | When the map does not grow. |
-| `ros2 topic echo /drone/survey/events` | The survey's story. | During the survey. |
-| `ros2 topic echo --once /drone/explore/status` | explore_lite: exploring or complete. | When the survey seems to stop. |
-| `ros2 topic hz /drone/survey/camera_pose` | Survey pictures (one each metre flown). | When the survey has few pictures. |
-| `ros2 topic pub --once /drone/explore/resume std_msgs/msg/Bool '{data: false}'` | Stops exploring. | To end the survey early. |
-| `ros2 bag info ~/survey_logs/latest/survey/bag` | The recording: topics, number of pictures. No `metadata.yaml` means the recording was not closed (`ros2 bag reindex` rebuilds it). | After the survey. |
+### `ros2 topic hz /drone/points`, `/drone/camera/image_raw`, `/drone/camera/depth`, `/drone/scan`
+
+- **When:** the sensors check (step 1), or the map does not grow.
+- **Output** (format): `average rate: <Hz>` (and more lines).
+- **How to read it:** the lidar and its slice about 10 Hz; the cameras about their set rate.
+  Nothing: the bridge part does not run (`bridge_drone.log`), or Gazebo is paused.
+
+### `ros2 topic echo /drone/survey/events`
+
+- **When:** during the survey.
+- **How to read it:** the survey's story, line by line (take-off, exploring, the map saved, the
+  survey done). It stops at the step that is stuck.
+
+### `ros2 topic echo --once /drone/explore/status`
+
+- **When:** the survey seems to stop.
+- **How to read it:** explore_lite exploring, or complete (no frontiers left). Complete too early
+  with a small map: the drone did not see the rest (look at the map in `./run view`).
+
+### `ros2 topic hz /drone/survey/camera_pose`
+
+- **When:** the survey has few pictures.
+- **How to read it:** one picture for each metre flown; nothing while the drone flies: the survey
+  camera does not take pictures (`survey_drone.log`).
+
+### `ros2 topic pub --once /drone/explore/resume std_msgs/msg/Bool '{data: false}'`
+
+- **When:** to end the survey early.
+- **How to read it:** "publishing #1": sent. The survey then saves the map and lands.
+
+### `ros2 bag info ~/survey_logs/latest/survey/bag`
+
+- **When:** after the survey.
+- **How to read it:** the recording: its topics and message counts (the pictures). An error about
+  a missing `metadata.yaml`: the recording was not closed; `ros2 bag reindex` rebuilds it.
 
 ## 10. ROS 2 discovery and the network
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `nstat -az UdpRcvbufErrors` | UDP packets lost in full socket buffers. Millions mean ROS processes lose each other ("Node not found", "action server not available"). | When parts do not find each other. `./run doctor` checks the buffer limits. |
-| `ros2 service list` | The services the processes see. | When a part waits for a service. |
+### `nstat -az UdpRcvbufErrors`
+
+- **When:** parts do not find each other ("Node not found", "action server not available").
+- **Output** (format): `UdpRcvbufErrors   <count>   <rate>`. Run 20261207_113327: about
+  230 million.
+- **How to read it:** UDP packets lost in full socket buffers since the PC started. Millions mean
+  ROS processes miss each other's messages. Check the buffer limits with `./run doctor`. Run it
+  twice during a run: a number that grows fast is the live problem.
+
+### `ros2 service list`
+
+- **When:** a part waits for a service.
+- **How to read it:** the services the processes see. The service is there but a part still
+  waits: discovery is slow (see `nstat` above).
 
 ## 11. The map
 
-| Command | What it tells | When to run it |
-|---|---|---|
-| `./run mapcheck` | How well the newest saved map matches the true warehouse (`./run mapcheck <map.yaml>` for another one). | After a survey, or when the rover's position is wrong everywhere. |
-| `./run report [RUN]` | Writes the HTML report of the last (or a given) run again. | When the report is missing or old. |
+### `./run mapcheck` (another map: `./run mapcheck <map.yaml or run folder>`)
+
+- **When:** after a survey, or when the rover's position is wrong everywhere.
+- **Output** (format):
+  ```
+  map: <map.yaml>
+  <N> wall cells at <resolution> m
+  as saved:  median <m> m, 90% within <m> m, <share>% within <m> m
+  best fit:  shift (<dx>, <dy>) m, turn <deg> deg; then median <m> m, ...
+  per <size> m square (warehouse x, y): cells, median off, mean offset to the truth
+    x <x0>..<x1> y <y0>..<y1>  <cells>  <m> m  (<dx>, <dy>) m  <-
+  <verdict>
+  ```
+  Run 20261207_102521's map: 17104 wall cells; best fit 0.13 m and 0.3 deg off; then 86 % of the
+  cells within 0.1 m; one square about 0.4 m off (warehouse y 20..30, x 20..40).
+- **How to read it:** how well the saved map's walls match the true warehouse. "as saved": the
+  distance of the walls from the true walls. "best fit": the shift and turn that would fit it
+  best. Squares marked `<-` are off by more than 0.3 m (a local error). The last line is the
+  verdict:
+  - `GOOD`: the map lies on the true warehouse (as saved, or within 0.25 m and 1 deg).
+  - `SHIFTED`: the shape is good but the whole map is moved or turned (its origin or start
+    heading is off).
+  - `BENT`: no single shift fits (drift during the survey); the marked squares show where.
+
+  A SHIFTED or BENT map makes AMCL wrong: make a new survey (`./run` with SURVEY=1).
+
+### `./run report [RUN]`
+
+- **When:** the report is missing or old.
+- **How to read it:** it writes the HTML report of the last (or a given) run again and prints its
+  path; open it in a web browser.

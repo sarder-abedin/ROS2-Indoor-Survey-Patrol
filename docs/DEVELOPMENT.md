@@ -177,6 +177,8 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: `docs/DEBUGGING.md` says for each command how to read its output (example
+  outputs from the real runs, what is good and what is bad).
 - 2026-12-08: `docs/DEBUGGING.md`: every debug command used on the real runs (logs, truth_check
   and its CSV, odometry, PX4 and MAVROS, Nav2, Gazebo, the drone, discovery, the map), what each
   tells, and when to run it.
