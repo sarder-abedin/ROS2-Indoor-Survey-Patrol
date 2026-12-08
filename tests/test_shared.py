@@ -133,7 +133,8 @@ def test_shared_map_build(tmp_path, monkeypatch):
     # truly 0.4 m west of its pose (4.6, 4); the correction moves it there
     (tmp_path / "drone_truth.csv").write_text(
         "t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m\n"
-        "1.0,5,4,0,5,4,0,0\n2.0,4.6,4,0,5,4,0,0.4\n3.0,5,4,0,5,4,0,0\n4.0,5,4,0,5,4,0,0\n")
+        "1.0,5,4,0,5,4,0,0\n2.0,4.6,4,0,5,4,0,0.4\n3.0,5,4,0,5,4,0,0\n4.0,5,4,0,5,4,0,0\n"
+        "4.1,9,9,0,9,9,0,0\n")                    # the drone moved on: not the keyframe's error
     lines = SM.build(str(tmp_path), height_m=2.0, log=lambda *_: None)
     text = "\n".join(lines)
     assert "matched to its final map 4" in text
@@ -142,6 +143,8 @@ def test_shared_map_build(tmp_path, monkeypatch):
     assert abs(low + 0.2) < 0.03 and abs(high - 0.1) < 0.03    # the 0.3 m drift is reported
     truth = text.split("before the correction median ")[1]
     assert "made worse by more than 0.2 m: 0" in truth
+    assert "largest 0.40 m; after" in truth                    # the second keyframe's 0.4 m
+    assert float(truth.split("after: median ")[1].split()[0]) < 0.05
     assert "(applied)" in text
     out = S.read_map(str(survey / "shared" / "rover_map.yaml"))
     near_pump = np.array([[x, 3.5] for x in np.arange(5.9, 6.15, 0.05)])

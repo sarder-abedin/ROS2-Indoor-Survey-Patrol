@@ -623,7 +623,7 @@ its SLAM map to AMCL on it.
   ```
   shared: drone keyframes <N>, matched to its final map <M>; pose corrections median <m> m, largest <m> m
   shared: floor per keyframe: z <z> m in the map frame, 5 to 95 %: <a> to <b> m (PX4's height drift); <n> keyframes with too little floor left out of the rover's layer
-  shared: keyframe poses against Gazebo's truth (simulation only, <n> keyframes): before the correction median <m> m, 95 % <m> m; after: median <m> m, 95 % <m> m; made worse by more than 0.2 m: <k>
+  shared: keyframe poses against Gazebo's truth (simulation only, <n> keyframes): SLAM's error before the correction median <m> m, 95 % <m> m, largest <m> m; after: median <m> m, 95 % <m> m, largest <m> m; made worse by more than 0.2 m: <k>
   shared: rover map against the drone's voxels at 0.1 to 0.7 m: median <m> m, <p>% within 0.10 m; best fit (<dx>, <dy>) m <deg> deg (applied); after: median <m> m, <p>% within 0.10 m
   shared: rover's map: <A> m2 free, <B> m2 occupied (<V> drone voxels at the rover's height, rover track <T> poses): <path>
   ```
@@ -632,8 +632,9 @@ its SLAM map to AMCL on it.
     off when a picture was taken (it is corrected before the screening uses it).
   - Line 2: how far PX4's height drifted between keyframes. The rover's band (0.1 to 0.7 m) is
     measured from each keyframe's own floor, so the drift does not put floor into it.
-  - Line 3 (simulation only): if "after" is not smaller than "before", or "made worse" is more
-    than a few, the corrections do harm: send this file.
+  - Line 3 (simulation only): "before" is SLAM's own error when each keyframe was taken (true
+    pose minus SLAM pose in the same row of `drone_truth.csv`). If "after" is not smaller, or
+    "made worse" is more than a few, the corrections do harm: send this file.
   - Line 4 is Phase 2's test: the rover's map and the drone's voxels must agree. "after:" with a
     median of 0.05 m or less and 80 % or more within 0.10 m is good. "NOT applied: a poor match"
     means the two maps do not fit: send this file and `map_rover.log`.

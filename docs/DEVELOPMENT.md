@@ -193,6 +193,15 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: the shared map's truth check measures SLAM's error from the same row of
+  `drone_truth.csv` (true pose minus SLAM pose, same moment). `./run shared` on run
+  20261208_110328 with each keyframe's own floor: the floors spread from -0.11 to +0.31 m
+  (PX4's height drift, 0.42 m); the shared map went from 153 to 62 m2 occupied and `./run
+  mapcheck` from median 0.86 m to 0.06 m (60 % within 0.10 m; 77 % after the best fit). Still
+  BENT: up to 0.22 m off in x 30 to 40 (P2_3 and the conveyor are listed as missing there,
+  within 0.15 m). The first truth line (keyframe vs true position) gave median 0.35 m, 95 %
+  1.54 m, but compared the keyframe with a truth row up to 0.25 s away, so the drone's motion
+  counted as error: not trusted.
 - 2026-12-08: the shared map measures each drone keyframe's height above its own floor, and
   `./run shared [RUN]` builds a run's shared map again from its recording. Run 20261208_110328
   (`./run SURVEY=1`, with PRs #44 and #45): the anchor works (the rover's map started 0.011 m
@@ -492,9 +501,9 @@ Newest first:
 
 ### Next step
 
-1. `./run shared ~/survey_logs/20261208_110328`, then `./run mapcheck` on its
-   `survey/shared/rover_map.yaml`: the floor spread, the corrections against the truth, and the
-   map with each keyframe's own floor. No new simulation is needed.
+1. `./run shared ~/survey_logs/20261208_110328` again (the corrected truth line), `./run mapcheck`
+   on the drone's own `survey/map.yaml`, and the drone's SLAM error over the flight
+   (`drone_truth.csv`): is the 0.2 m local offset in the shared map the drone's map?
 2. Then PLAN.md order step 2 (each detection's error against the true asset), then step 3 (one
    localizer for the rover).
 

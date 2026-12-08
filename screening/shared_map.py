@@ -220,38 +220,45 @@ def build(run, height_m, log=print):
 
 
 def keyframe_truth(path, keyframes, corrections):
-    """Simulation only: each keyframe's lidar position against Gazebo's true pose (truth_check's
-    drone_truth.csv, map frame, the computer's clock as the keyframes), before and after its
-    correction. A text line, or None without the file."""
+    """Simulation only: each keyframe's pose error against Gazebo's true pose, before and after its
+    correction. truth_check's drone_truth.csv has, in one row, the true pose and the SLAM pose
+    of the same moment (map frame; the computer's clock, as the keyframes): their difference is
+    SLAM's error then. Comparing the keyframe's own position with the true position instead
+    would count the drone's motion between the two stamps (up to 0.25 s, at up to 1 m/s) as an
+    error. The error changes slowly, so the row nearest the keyframe gives it. A correction is
+    right when it moves the keyframe by that error. A text line, or None without the file."""
     try:
         with open(path) as handle:
-            rows = [(float(r["t"]), float(r["true_x"]), float(r["true_y"]))
-                    for r in csv.DictReader(handle)]
+            rows = [(float(r["t"]), float(r["true_x"]) - float(r["amcl_x"]),
+                     float(r["true_y"]) - float(r["amcl_y"])) for r in csv.DictReader(handle)]
     except (OSError, KeyError, ValueError):
         return None
+    rows = [r for r in rows if all(math.isfinite(v) for v in r)]
     if not rows or not keyframes:
         return None
     rows.sort()
     times = np.array([r[0] for r in rows])
     before, after = [], []
-    for (stamp, origin, _), (_, motion, _, _, used) in zip(keyframes, corrections):
-        i = int(np.clip(np.searchsorted(times, stamp), 1, len(times) - 1))
-        i = i if abs(times[i] - stamp) < abs(times[i - 1] - stamp) else i - 1
+    for (stamp, origin, _), (_, motion, _, _, _) in zip(keyframes, corrections):
+        i = int(np.clip(np.searchsorted(times, stamp), 1, len(times) - 1)) if len(times) > 1 else 0
+        if i > 0 and abs(times[i - 1] - stamp) < abs(times[i] - stamp):
+            i -= 1
         if abs(times[i] - stamp) > TRUTH_GAP_S:
             continue
-        true = np.array(rows[i][1:3])
+        error = np.array(rows[i][1:3])
         here = np.array(origin[:2], dtype=float)
-        moved = S.transform(here.reshape(1, 2), motion)[0]
-        before.append(float(np.linalg.norm(here - true)))
-        after.append(float(np.linalg.norm(moved - true)))
+        moved_by = S.transform(here.reshape(1, 2), motion)[0] - here
+        before.append(float(np.linalg.norm(error)))
+        after.append(float(np.linalg.norm(error - moved_by)))
     if not before:
         return None
     b, a = np.array(before), np.array(after)
     worse = int((a > b + 0.2).sum())
     return (f"keyframe poses against Gazebo's truth (simulation only, {len(b)} keyframes): "
-            f"before the correction median {np.median(b):.2f} m, 95 % {np.percentile(b, 95):.2f}"
-            f" m; after: median {np.median(a):.2f} m, 95 % {np.percentile(a, 95):.2f} m; made "
-            f"worse by more than 0.2 m: {worse}")
+            f"SLAM's error before the correction median {np.median(b):.2f} m, 95 % "
+            f"{np.percentile(b, 95):.2f} m, largest {b.max():.2f} m; after: median "
+            f"{np.median(a):.2f} m, 95 % {np.percentile(a, 95):.2f} m, largest {a.max():.2f} m; "
+            f"made worse by more than 0.2 m: {worse}")
 
 
 def moved_grid(grid, motion):
