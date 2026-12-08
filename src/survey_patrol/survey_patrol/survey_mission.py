@@ -12,6 +12,8 @@
        navigate_to_pose      nav2_msgs/NavigateToPose  back to the dock: (0, 0) in the map, where
                              the drone started (slam_toolbox's map starts at the drone)
        land                  std_srvs/Trigger  the pilot lands the drone
+       slam_toolbox/pause_new_measurements  slam_toolbox/Pause  landed: SLAM takes no more
+                             scans (the service toggles; it is called once, only here)
 
 When the survey is over this node ends; launch/drone_survey.launch.py then stops the survey's
 other parts, and rosbag2 closes the recording.
@@ -44,6 +46,7 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
+from slam_toolbox.srv import Pause
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
@@ -79,6 +82,7 @@ class SurveyMission(Node):
         self.create_subscription(PoseStamped, "survey/camera_pose", self.on_picture, 10)
         self.saver = self.create_client(SaveMap, "map_saver/save_map")
         self.lander = self.create_client(Trigger, "land")
+        self.slam_pause = self.create_client(Pause, "slam_toolbox/pause_new_measurements")
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.pictures = 0
         self.finished = False
@@ -190,6 +194,16 @@ class SurveyMission(Node):
                     f.result() is not None and f.result().status == GoalStatus.STATUS_SUCCEEDED))
 
         sent.add_done_callback(accepted)
+
+    def do_pause_slam(self):
+        if not self.slam_pause.wait_for_service(timeout_sec=5.0):
+            self.get_logger().error("slam_toolbox's pause_new_measurements service is not there: "
+                                    "its SLAM keeps taking scans on the dock")
+            return
+        future = self.slam_pause.call_async(Pause.Request())
+        future.add_done_callback(lambda f: self.get_logger().info(
+            "slam_toolbox takes no more scans" if f.result() is not None and f.result().status
+            else "slam_toolbox did NOT confirm the pause"))
 
     def do_land(self):
         if not self.lander.wait_for_service(timeout_sec=5.0):

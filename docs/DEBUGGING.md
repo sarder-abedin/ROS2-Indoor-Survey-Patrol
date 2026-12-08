@@ -621,25 +621,40 @@ its SLAM map to AMCL on it.
 - **When:** after both surveys; the scenario tab shows the same lines.
 - **Output** (format):
   ```
-  shared: drone keyframes <N>, matched to its final map <M>; pose corrections median <m> m, largest <m> m
+  shared: drone keyframes <N>, SLAM nodes <K>, pose graphs <G> (one after each loop closure): each keyframe moved as SLAM moved the node before it: median <m> m, 95 % <m> m, largest <m> m, turn largest <deg> deg
   shared: floor per keyframe: z <z> m in the map frame, 5 to 95 %: <a> to <b> m (PX4's height drift); <n> keyframes with too little floor left out of the rover's layer
   shared: keyframe poses against Gazebo's truth (simulation only, <n> keyframes): SLAM's error before the correction median <m> m, 95 % <m> m, largest <m> m; after: median <m> m, 95 % <m> m, largest <m> m; made worse by more than 0.2 m: <k>
   shared: rover map against the drone's voxels at 0.1 to 0.7 m: median <m> m, <p>% within 0.10 m; best fit (<dx>, <dy>) m <deg> deg (applied); after: median <m> m, <p>% within 0.10 m
   shared: rover's map: <A> m2 free, <B> m2 occupied (<V> drone voxels at the rover's height, rover track <T> poses): <path>
   ```
 - **How to read it:**
-  - Line 1: M close to N is good. A large "pose corrections" value shows how far SLAM's pose was
-    off when a picture was taken (it is corrected before the screening uses it).
+  - Line 1: the keyframes are moved by SLAM's own loop closures, read from the recording
+    (slam_toolbox's `new_node_event` and `pose_graph`). G 0 means SLAM closed no loop: nothing
+    moves. "no SLAM poses in the recording" means the survey is from before these topics were
+    recorded: the keyframes stay at SLAM's pose of their moment.
   - Line 2: how far PX4's height drifted between keyframes. The rover's band (0.1 to 0.7 m) is
     measured from each keyframe's own floor, so the drift does not put floor into it.
   - Line 3 (simulation only): "before" is SLAM's own error when each keyframe was taken (true
-    pose minus SLAM pose in the same row of `drone_truth.csv`). If "after" is not smaller, or
-    "made worse" is more than a few, the corrections do harm: send this file.
+    pose minus SLAM pose in the same row of `drone_truth.csv`). "after" is that error once the
+    keyframe moved as SLAM moved its node. It should be about the drone map's own error
+    (`./run mapcheck` on `survey/map.yaml`): the goal is 95 % below 0.3 m. If "after" is not
+    smaller, or "made worse" is more than a few, send this file.
   - Line 4 is Phase 2's test: the rover's map and the drone's voxels must agree. "after:" with a
     median of 0.05 m or less and 80 % or more within 0.10 m is good. "NOT applied: a poor match"
     means the two maps do not fit: send this file and `map_rover.log`.
   - Line 5: the rover's map. A small free area means the rover drove little and the drone saw
     little floor.
+
+### `grep -E "survey:|slam_toolbox takes|pause" ~/survey_logs/latest/survey_drone.log | tail -8`
+
+- **When:** to see the end of the drone's survey.
+- **Output, in order:** "flying back to the dock (the map is saved there, at the end)", "over
+  the dock: landing", "landed on the dock", "the drone's SLAM takes no more scans; the map is
+  saved in 6 s", "slam_toolbox takes no more scans", "map saved: ...", "the survey is done".
+- **How to read it:** the map is saved after the landing, so the map, SLAM's last pose graph and
+  every keyframe are from one SLAM state. "pause_new_measurements service is not there" or "did
+  NOT confirm the pause": SLAM keeps taking scans on the dock (its pose can run away while the
+  rover drives past): send the log.
 
 ### `./run shared [RUN]`
 
@@ -658,10 +673,11 @@ its SLAM map to AMCL on it.
 
 ### `head -3 ~/survey_logs/latest/survey/shared/corrections.csv`
 
-- **Output:** `t,tx,ty,th,rms,share,used` and one line per drone keyframe (once a second).
-- **How to read it:** tx, ty (m) and th (rad) move that keyframe onto the drone's final map.
-  `used` 0: the match was poor (share below 0.5) or too large (more than 2 m or 15 deg); that
-  keyframe is not corrected.
+- **Output:** `t,tx,ty,th,node` and one line per SLAM node (one each 0.5 m or 0.5 rad).
+- **How to read it:** tx, ty (m) and th (rad) are the motion SLAM gave that node after it was
+  added (its loop closures): a turn by th about the map's origin, then (tx, ty). A keyframe or a
+  picture takes the motion of the last node before it. Rows of 0: added after the last loop
+  closure, not moved. A file from before PR #49 has `rms,share,used` (keyframe matches).
 
 ### `grep truth_check ~/survey_logs/latest/slam_drone.log | grep -v INFO | tail -15`
 

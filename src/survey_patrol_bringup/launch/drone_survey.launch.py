@@ -32,9 +32,13 @@ from launch.events import Shutdown
 from launch_ros.actions import Node
 
 NS = "drone"
-# What rosbag2 records: everything survey_camera gives per picture, and the story
+# What rosbag2 records: everything survey_camera gives per picture, the story, the lidar
+# keyframes, and slam_toolbox's own poses: each new scan's pose at that moment (new_node_event)
+# and, after each loop closure, all of them as corrected (pose_graph). The shared map moves the
+# keyframes and the pictures as SLAM moved its poses (screening/shared_map.py).
 RECORDED = ["survey/image", "survey/depth", "survey/camera_pose", "survey/camera_info",
-            "survey/depth_info", "survey/events", "survey/cloud", "survey/cloud_origin"]
+            "survey/depth_info", "survey/events", "survey/cloud", "survey/cloud_origin",
+            "slam_toolbox/new_node_event", "slam_toolbox/pose_graph"]
 
 
 def explore_params():

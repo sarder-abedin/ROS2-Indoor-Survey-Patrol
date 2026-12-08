@@ -10,6 +10,8 @@ Frames (the same as survey_camera.py writes them):
              know (maps/warehouse_docks.yaml). Only the fault table and the score use it.
 """
 
+import bisect
+import csv
 import math
 
 
@@ -109,37 +111,30 @@ def quat_mul(a, b):
 
 
 def read_corrections(path):
-    """shared/corrections.csv (screening/shared_map.py): [(t, (tx, ty, th))] of the keyframes
-    whose match was used, by time. [] when the file is not there."""
+    """shared/corrections.csv (screening/shared_map.py): [(t, (tx, ty, th))] by time, one per
+    SLAM node. A file from before (one row per keyframe match, with a "used" column) gives its
+    used rows. [] when the file is not there."""
     try:
         with open(path) as handle:
-            lines = handle.read().splitlines()[1:]
+            rows = list(csv.DictReader(handle))
     except OSError:
         return []
-    rows = []
-    for line in lines:
-        t, tx, ty, th, _, _, used = line.split(",")
-        if used.strip() == "1":
-            rows.append((float(t), (float(tx), float(ty), float(th))))
-    return sorted(rows)
+    return sorted((float(r["t"]), (float(r["tx"]), float(r["ty"]), float(r["th"])))
+                  for r in rows if r.get("used", "1").strip() == "1")
 
 
-def correction_at(rows, t, max_gap_s=5.0):
-    """The pose correction at time t: linear between the two keyframes around t, the nearer one
-    alone past the ends, None when no keyframe is within max_gap_s."""
+def correction_at(rows, t):
+    """The pose correction at time t: the one of the last row at or before t (the first row's
+    before all of them); None without rows.
+
+    Held, not interpolated: slam_toolbox keeps the TF map -> odom of its last node until the
+    next one, so every pose stamped between two nodes was made with the earlier node's pose and
+    moves as that node moved. At a loop closure the correction jumps; a line between the two
+    nodes would be wrong on both sides of it."""
     if not rows:
         return None
-    times = [r[0] for r in rows]
-    import bisect
-    i = bisect.bisect_left(times, t)
-    if i < len(rows) and i > 0:
-        (t0, a), (t1, b) = rows[i - 1], rows[i]
-        if t1 - t0 <= 2 * max_gap_s and min(t - t0, t1 - t) <= max_gap_s:
-            f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
-            dth = math.atan2(math.sin(b[2] - a[2]), math.cos(b[2] - a[2]))
-            return (a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), a[2] + f * dth)
-    j = min(range(len(rows)), key=lambda k: abs(times[k] - t))
-    return rows[j][1] if abs(times[j] - t) <= max_gap_s else None
+    i = bisect.bisect_right([r[0] for r in rows], t) - 1
+    return rows[max(i, 0)][1]
 
 
 def corrected_pose(position, orientation, motion):

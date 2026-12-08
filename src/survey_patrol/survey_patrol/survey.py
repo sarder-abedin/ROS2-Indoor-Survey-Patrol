@@ -21,23 +21,34 @@ class Survey:
     """The survey, one state at a time:
 
         exploring    explore_lite sends Nav2 to the nearest unmapped edge, again and again
-        saving_map   explore_lite has none left (or time is up): Nav2's map_saver saves the map
-        to_dock      Nav2 flies the drone back to its start, the dock (0, 0 in the map)
+        to_dock      explore_lite has none left (or time is up): Nav2 goes back to the start,
+                     the dock (0, 0 in the map)
         landing      the pilot lands it (not with lands=False: the rover, docs/PLAN.md)
-        done         landed: the survey is over (the recording is closed)
+        settling     landed: the drone's SLAM takes no more scans ("pause_slam"); this waits
+                     settle_s, so that slam_toolbox's map (updated each 5 s) and its pose graph
+                     both have the last scans
+        saving_map   Nav2's map_saver saves the map
+        done         the survey is over (the recording is closed)
+
+    The map is saved at the end, not before the way back: then the saved map, slam_toolbox's
+    last pose graph (in the recording) and every keyframe are from one and the same SLAM state.
+    The shared map moves each keyframe as SLAM moved its own pose (screening/shared_map.py).
+    Landed, the drone's SLAM must take no more scans: on the dock its slice sees the rover
+    and the floor, and its pose ran away (run 20261208_110328: 51 deg, then 190 m).
 
     Feed it what happens (map_area, explore_status, pilot, map_saved, dock_reached) and call
     tick(t): it returns the actions to do now, by name:
         "stop_explore"  tell explore_lite to stop (time is up)
-        "save_map"      ask map_saver to save the map
         "go_dock"       send Nav2 the dock as goal
         "land"          ask the pilot to land
+        "pause_slam"    tell slam_toolbox to take no more scans
+        "save_map"      ask map_saver to save the map
         "done"          the survey is over
     take_lines() returns the story lines for the scenario tab.
     """
 
     def __init__(self, floor_m2, timeout_s=1800.0, report_step_pct=10, dock_tries=2,
-                 landing_timeout_s=90.0, lands=True):
+                 landing_timeout_s=90.0, lands=True, settle_s=6.0):
         self.floor_m2 = float(floor_m2)
         self.timeout_s = float(timeout_s)
         self.step = int(report_step_pct)
@@ -46,6 +57,8 @@ class Survey:
         # False for the rover (docs/PLAN.md option B): back on its dock, the survey is done
         self.lands = bool(lands)
         self.landing_since = None
+        self.settle_s = float(settle_s)
+        self.settle_since = None
         self.state = None
         self.started = None
         self.area_m2 = 0.0
@@ -81,9 +94,8 @@ class Survey:
     def pilot(self, state):
         """The pilot's state (drone_pilot: flying, landing, landed, px4_control, ...)."""
         if state == "landed" and self.state == "landing":
-            self.state = "done"
-            self.lines.append("landed on the dock: the survey is done")
-            self.actions.append("done")
+            self.lines.append("landed on the dock")
+            self._settle()
         elif state in ("landed", "landing", "px4_control") and self.state in (
                 "exploring", "to_dock"):
             # landed on request, or PX4 took over: keep what was mapped, then stop
@@ -99,14 +111,10 @@ class Survey:
         self.map_file = where if ok else None
         self.lines.append(f"map saved: {where}" if ok else
                           "map NOT saved (map_saver failed: look at the drone tab)")
-        if self.why_stopped in ("PX4 took over", "the drone lands"):
-            self.state = "done"
-            self.lines.append("the survey stopped early")
-            self.actions.append("done")
-            return
-        self.state, self.tries = "to_dock", 1
-        self.lines.append("flying back to the dock" if self.lands else "driving back to the dock")
-        self.actions.append("go_dock")
+        self.state = "done"
+        self.lines.append("the survey stopped early" if self.why_stopped in (
+            "PX4 took over", "the drone lands") else "the survey is done")
+        self.actions.append("done")
 
     def dock_reached(self, ok):
         if self.state != "to_dock":
@@ -117,10 +125,10 @@ class Survey:
             self.actions.append("go_dock")
             return
         if not self.lands:
-            self.state = "done"
-            self.lines.append("back on the dock: the survey is done" if ok else
-                              "Nav2 could not reach the dock: the survey ends where the rover is")
-            self.actions.append("done")
+            self.state = "saving_map"
+            self.lines.append("back on the dock: saving the map" if ok else
+                              "Nav2 could not reach the dock: saving the map where the rover is")
+            self.actions.append("save_map")
             return
         self.state = "landing"
         self.lines.append("over the dock: landing" if ok else
@@ -137,11 +145,16 @@ class Survey:
                 self.landing_since = t
             elif t - self.landing_since >= self.landing_timeout_s:
                 # PX4 never said "landed" (a drone on its side does not disarm by itself): end
-                # anyway, so the recording is closed
-                self.state = "done"
+                # anyway, so the map is saved and the recording is closed
                 self.lines.append(f"the drone did not report 'landed' within "
                                   f"{self.landing_timeout_s:.0f} s: ending the survey anyway")
-                self.actions.append("done")
+                self._settle()
+        if self.state == "settling":
+            if self.settle_since is None:
+                self.settle_since = t
+            elif t - self.settle_since >= self.settle_s:
+                self.state = "saving_map"
+                self.actions.append("save_map")
         actions, self.actions = self.actions, []
         return actions
 
@@ -150,12 +163,20 @@ class Survey:
         return lines
 
     def _stop_exploring(self, why):
-        self.state = "saving_map"
+        self.state, self.tries = "to_dock", 1
         self.why_stopped = why
         self.lines.append(f"exploration done: {why}; {self.area_m2:.0f} m2 known, "
                           f"{self.percent():.0f}% of the floor (shelves, walls and places the "
                           "drone cannot reach stay unknown)")
-        self.actions.append("save_map")
+        self.lines.append(("flying" if self.lands else "driving") + " back to the dock (the map "
+                          "is saved there, at the end)")
+        self.actions.append("go_dock")
+
+    def _settle(self):
+        self.state = "settling"
+        self.lines.append("the drone's SLAM takes no more scans; the map is saved in "
+                          f"{self.settle_s:.0f} s")
+        self.actions.append("pause_slam")
 
 
 class Keyframes:
