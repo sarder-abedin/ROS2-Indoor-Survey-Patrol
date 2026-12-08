@@ -193,6 +193,20 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: the shared map measures each drone keyframe's height above its own floor, and
+  `./run shared [RUN]` builds a run's shared map again from its recording. Run 20261208_110328
+  (`./run SURVEY=1`, with PRs #44 and #45): the anchor works (the rover's map started 0.011 m
+  from its dock; during its survey the rover was 0.03 to 0.21 m off, before 0.41 to 0.53 m); 440
+  drone keyframes were recorded, 411 matched the drone's final map (corrections median 0.21 m,
+  largest 2.00 m); the rover's map and the drone's voxels agree (median 0.04 m, 84 % within
+  0.10 m). But the shared map had 153 m2 occupied (28 m2 without the drone's voxels) and
+  `./run mapcheck` on it: BENT, median 0.86 m from the true solids. The floor was found at
+  z +0.09 m, where about -0.2 m is expected: PX4's height (the barometer, EKF2_HGT_REF 0) drifts,
+  and a keyframe whose height is 0.2 m too high puts its floor into the rover's band
+  (0.1 to 0.7 m). Now the band is measured from each keyframe's own floor, and `shared.txt` says
+  how far the keyframes' floors spread, and (in simulation) how far each keyframe's pose was from
+  Gazebo's truth before and after its correction. After the switch to AMCL the rover was again
+  0.30 to 0.44 m off, its heading up to 8.5 deg (PLAN.md order step 3 removes the switch).
 - 2026-12-08: the rover's anchor (docs/PLAN.md, section 3 and step 1 of the order). Run
   20261208_100357's `rover_truth.csv`: on its dock, before it moved, the rover's map pose was
   (0.313, 11.583) instead of (0, 12): 0.52 m, and it crept on at about 7 mm/s. The wheels said
@@ -478,10 +492,9 @@ Newest first:
 
 ### Next step
 
-1. Your real run with `./run SURVEY=1`: the rover's anchor (PLAN.md, order step 1) and the drone
-   keyframes (PR #44). Send `head -4` of `rover_truth.csv`, the start_pose lines of
-   `map_rover.log`, `shared.txt`, `./run mapcheck` on `survey/shared/rover_map.yaml`, and the
-   survey_cloud lines of `survey_drone.log`. Send `./run logs 80` if it stops.
+1. `./run shared ~/survey_logs/20261208_110328`, then `./run mapcheck` on its
+   `survey/shared/rover_map.yaml`: the floor spread, the corrections against the truth, and the
+   map with each keyframe's own floor. No new simulation is needed.
 2. Then PLAN.md order step 2 (each detection's error against the true asset), then step 3 (one
    localizer for the rover).
 

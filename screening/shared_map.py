@@ -48,6 +48,8 @@ FLOOR_BAND_M = (-0.08, 0.06)                # a lidar hit here is the floor: fre
 GOOD_SHARE = 0.5                            # a keyframe match is used above this share ...
 MAX_SHIFT_M, MAX_TURN = 2.0, math.radians(15)   # ... and below these corrections
 ROVER_MAX_SHIFT_M, ROVER_MAX_TURN = 1.0, math.radians(5)
+FLOOR_MIN_POINTS = 50                       # a keyframe's floor: at least this many hits in it
+TRUTH_GAP_S = 0.6                           # drone_truth.csv has a row each 0.5 s
 
 
 def read_keyframes(bag):
@@ -142,25 +144,40 @@ def build(run, height_m, log=print):
         say("drone keyframes: none in the recording, so no voxels (look at the survey_cloud "
             "lines in survey_drone.log; a survey from before the shared map has none)")
 
-    voxels = S.Voxels(0.1)
+    # each keyframe's own floor: PX4's height (the barometer, EKF2_HGT_REF 0) drifts during the
+    # flight, and a keyframe stamped 0.2 m too high puts its floor into the rover's band (run
+    # 20261208_110328: 153 m2 "occupied", most of it on open floor). Heights above the floor
+    # seen in the same keyframe do not depend on that height.
+    voxels, level = S.Voxels(0.1), S.Voxels(0.1)
+    floors = []
     for (stamp, _, points), (_, motion, _, _, _) in zip(keyframes, corrections):
-        voxels.add(S.transform(points, motion))
+        moved = S.transform(points, motion)
+        voxels.add(moved)
+        floor = S.floor_height(moved, min_count=FLOOR_MIN_POINTS)
+        if floor is not None:
+            floors.append(floor)
+            level.add(moved - np.array([0.0, 0.0, floor]))
     keys = voxels.occupied()
-    centres = voxels.centres(keys)
     sample = np.vstack([p[::10] for _, _, p in keyframes]) if keyframes else np.zeros((0, 3))
     floor_z = S.floor_height(sample)
     if floor_z is None:
         floor_z = 0.0
-    else:
-        say(f"the floor is at z {floor_z:+.2f} m in the map frame (the drone's start height)")
+    if floors:
+        lo, mid, hi = np.percentile(floors, [5, 50, 95])
+        say(f"floor per keyframe: z {mid:+.2f} m in the map frame, 5 to 95 %: {lo:+.2f} to "
+            f"{hi:+.2f} m (PX4's height drift); {len(keyframes) - len(floors)} keyframes with too "
+            f"little floor left out of the rover's layer")
+    truth = keyframe_truth(os.path.join(run, "drone_truth.csv"), keyframes, corrections)
+    if truth:
+        say(truth)
 
     rover_map, rover_note = None, "no rover map (the rover's survey did not save one)"
     rover_yaml = os.path.join(survey, "rover", "map.yaml")
     track = read_track(os.path.join(survey, "rover", "track.csv"))
-    centres = S.remove_near_track(centres, track)
-    low = S.band(centres, floor_z + LOW_BAND_M[0], floor_z + LOW_BAND_M[1])
-    floor = S.band(voxels.centres(np.array(list(voxels.hits), dtype=np.int64).reshape(-1, 3)),
-                   floor_z + FLOOR_BAND_M[0], floor_z + FLOOR_BAND_M[1])
+    centres = S.remove_near_track(level.centres(level.occupied()), track)
+    low = S.band(centres, LOW_BAND_M[0], LOW_BAND_M[1])
+    floor = S.band(level.centres(np.array(list(level.hits), dtype=np.int64).reshape(-1, 3)),
+                   FLOOR_BAND_M[0], FLOOR_BAND_M[1])
     if os.path.isfile(rover_yaml):
         rover_map = S.read_map(rover_yaml)
         rover_occ = rover_map.centres(rover_map.data == S.OCCUPIED)
@@ -200,6 +217,41 @@ def build(run, height_m, log=print):
     with open(os.path.join(out_dir, "shared.txt"), "w") as handle:
         handle.write("\n".join(lines) + "\n")
     return lines
+
+
+def keyframe_truth(path, keyframes, corrections):
+    """Simulation only: each keyframe's lidar position against Gazebo's true pose (truth_check's
+    drone_truth.csv, map frame, the computer's clock as the keyframes), before and after its
+    correction. A text line, or None without the file."""
+    try:
+        with open(path) as handle:
+            rows = [(float(r["t"]), float(r["true_x"]), float(r["true_y"]))
+                    for r in csv.DictReader(handle)]
+    except (OSError, KeyError, ValueError):
+        return None
+    if not rows or not keyframes:
+        return None
+    rows.sort()
+    times = np.array([r[0] for r in rows])
+    before, after = [], []
+    for (stamp, origin, _), (_, motion, _, _, used) in zip(keyframes, corrections):
+        i = int(np.clip(np.searchsorted(times, stamp), 1, len(times) - 1))
+        i = i if abs(times[i] - stamp) < abs(times[i - 1] - stamp) else i - 1
+        if abs(times[i] - stamp) > TRUTH_GAP_S:
+            continue
+        true = np.array(rows[i][1:3])
+        here = np.array(origin[:2], dtype=float)
+        moved = S.transform(here.reshape(1, 2), motion)[0]
+        before.append(float(np.linalg.norm(here - true)))
+        after.append(float(np.linalg.norm(moved - true)))
+    if not before:
+        return None
+    b, a = np.array(before), np.array(after)
+    worse = int((a > b + 0.2).sum())
+    return (f"keyframe poses against Gazebo's truth (simulation only, {len(b)} keyframes): "
+            f"before the correction median {np.median(b):.2f} m, 95 % {np.percentile(b, 95):.2f}"
+            f" m; after: median {np.median(a):.2f} m, 95 % {np.percentile(a, 95):.2f} m; made "
+            f"worse by more than 0.2 m: {worse}")
 
 
 def moved_grid(grid, motion):
