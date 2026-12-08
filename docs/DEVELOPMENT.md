@@ -177,6 +177,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-08: `docs/DEBUGGING.md`: every debug command used on the real runs (logs, truth_check
+  and its CSV, odometry, PX4 and MAVROS, Nav2, Gazebo, the drone, discovery, the map), what each
+  tells, and when to run it.
 - 2026-12-07: lidar odometry for the rover (your decision; the spec said wheels + IMU). The new
   node scan_odometry matches each lidar scan with the one before (point-to-line ICP, every
   third beam) and publishes the speed on `/rover/scan/odometry`; robot_localization fuses its
