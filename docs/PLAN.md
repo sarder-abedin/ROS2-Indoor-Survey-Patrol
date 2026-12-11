@@ -49,11 +49,26 @@ Gazebo's time. `./run timing RUN` then splits each picture's pose error into:
 * **SLAM**: how far the pose was from the truth at its own moment;
 * **height** and **tilt** at the picture's moment.
 
-Status: built (`screening/timing.py`, `picture_timing.csv`, `drone_truth_sim.csv`,
-`/drone/clock`); tested on made-up runs; waiting for a real run.
+Status: done. Result of run 20261211_094222 (warehouse `warehouse`, 209 pictures):
 
-Test: one `./run SURVEY=1`, then `./run timing`. Outcome: if the timing part is small next to the
-target (1.4), B4 step 4 moves to the end.
+| Part of the picture's pose error | Median | 95 % | Largest |
+|---|---|---|---|
+| Timing (the drone moved between the two moments) | 0.02 m | 0.06 m | 0.10 m |
+| SLAM's live pose against the truth at its own moment | 0.26 m | 1.06 m | 2.83 m |
+| PX4's height against the truth | 0.79 m | 0.79 m | 1.39 m |
+
+* The timing part is about a fifth of the target: small. Step 6 (the picture's pose at its own
+  moment) moves to the end. Step 4 (one clock) stays before step 5, because a method that uses
+  the lidar and the IMU together needs the sensors' true times.
+* The SLAM part is the large one: steps 3 and 5 are the main work.
+* The height error is real, not a fault of the measurement: the first true height is the drone on
+  its dock (-0.013 m), and `./run shared` on the same run found the floor 0.55 m too high in the
+  drone's own 3D data. In run 20261208_152130 it was about 0.1 m. A height error that changes from
+  run to run is how a barometer behaves (B2). Step 5 must take the height from the 3D method.
+* SLAM's corrected keyframe poses (`./run shared`, the same run): median 0.13 m, 95 % 0.72 m,
+  largest 3.86 m; 28 keyframes made worse by more than 0.2 m. Also far from the target.
+
+Test: one `./run SURVEY=1`, then `./run timing`.
 
 ### Step 2 (A2, small): a warehouse generator
 
@@ -90,6 +105,41 @@ system. Then run each candidate on the same recordings, with no flight change:
 
 Both are in the Lyrical release list. Score: the pose error against the truth (median, 95 %,
 largest, height), jumps above 0.5 m, processor load. Choose on the 3 development warehouses.
+
+Status: built; tested on made-up poses only; waiting for a recording.
+
+* **The recording** (`./run RECORD_RAW=1`): the survey also records `survey/raw` (MCAP, zstd):
+  the 3D lidar cloud (`/drone/points`, Gazebo's time), the IMU (`/drone/imu/raw`), Gazebo's clock
+  and the true pose (for the score only). Gazebo's IMU message carries the TRUE orientation, which
+  no real IMU gives: `imu_without_truth` clears it, so only the gyro and the accelerometer are
+  recorded. The colour and depth pictures are not in it yet (the camera can be added to RTAB-Map
+  later, if the lidar alone misses the target).
+* **The replay** (`./run compare RUN`):
+  * MOLA: `mola-lidar-odometry-cli` with its pipeline `lidar3d-default.yaml` reads the recording
+    directly. The lidar's mount (0.30 m above base_link) is given as a fixed pose.
+  * RTAB-Map: `launch/compare_rtabmap.launch.py` while `ros2 bag play` plays the recording at real
+    time, its Gazebo clock as `/clock`. The nodes and parameters are those of RTAB-Map's own 3D
+    lidar example (`rtabmap_examples lidar3d.launch.py`), with the IMU, without deskewing (Gazebo's
+    lidar has no skew) and without its window. `imu_filter_madgwick` estimates the IMU's
+    orientation from the gyro and accelerometer. Three results: the lidar odometry, the pose with
+    the loop closures at each moment, and the optimized path at the end.
+* **The score** (`survey/compare.txt`): each method's first pose is placed on the true pose at
+  that moment, the same for every method; after that only its own poses count. Then: horizontal,
+  height and heading error (median, 95 %, largest), jumps above 0.5 m (a step that differs from
+  the true step), gaps over 1 s, processor cores needed at real time, and the targets of 1.4 met
+  and missed.
+
+Known limits of this step:
+* The recording starts when the survey starts, with the drone already at its flying height: the
+  take-off is not in it. Step 5 will also need the take-off.
+* The recording depends on today's flight, which flies on today's SLAM. A method is scored on the
+  path the old method flew; that is fair to both candidates, but it is not a closed-loop test.
+  Step 5 is that test.
+* The values in `compare_rtabmap.launch.py` are the example's, not chosen for this warehouse. If a
+  method misses the target, the first question is which part of it fails (odometry, loop closure,
+  the IMU), not which value to change.
+* Not verified: that the ROS packages install from apt on the user's computer, that Gazebo's IMU
+  arrives on the topic named in `bridge_drone.yaml`, and that both methods run on the recording.
 
 ### Step 4 (B4): one clock
 
@@ -162,8 +212,12 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
   Lyrical release list; nothing more is checked).
 * PX4 v1.17 SITL and MAVROS work with `use_sim_time`.
 * The `EKF2_EV_CTRL` and `EKF2_HGT_REF` values for vision height on PX4 v1.17.
-* Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it (step 1
-  relies on it; its first run shows it).
+* Gazebo's IMU arrives on `/world/<w>/model/<m>/link/base_link/sensor/imu_sensor/imu` (PX4's
+  x500_base model has the sensor with no topic of its own; the name follows Gazebo's default).
+  Step 3's first recording shows it.
+
+Checked since: Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it
+(run 20261211_094222: `drone_truth_sim.csv` starts at Gazebo's 10.8 s).
 
 # Part 2 (earlier): one shared map from the drone and the rover (option B)
 

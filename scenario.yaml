@@ -40,6 +40,12 @@ warehouse: warehouse
 # step 10): a held-back warehouse is used for nothing else, or it no longer tests anything.
 final_test: false
 
+# true: the drone also records its raw sensors (3D lidar, IMU without its true orientation,
+# Gazebo's clock and true pose) into survey/raw, for `./run compare` (docs/PLAN.md part 1,
+# step 3). Up to about 3 GB for a 10-minute survey (an estimate), so it is off unless asked:
+# ./run RECORD_RAW=1
+record_raw: false
+
 # The robots and the dock each one starts on (docks: in the warehouse's file). The ids are fixed:
 # every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).
 fleet:

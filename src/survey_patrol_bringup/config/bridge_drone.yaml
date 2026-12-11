@@ -53,3 +53,17 @@
   gz_type_name: "gz.msgs.Clock"
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
+
+# The drone's motion sensor (IMU, from PX4's x500_base model: sensor imu_sensor on base_link,
+# 250 Hz, no <topic>: the scoped default name), for the raw recording only (docs/PLAN.md part 1,
+# step 3). Its orientation field is Gazebo's TRUE orientation, so it must never reach a method:
+# imu_without_truth (survey_patrol) clears it and publishes drone/imu/raw. lazy: nothing is
+# converted unless the raw recording runs.
+- ros_topic_name: "drone/imu/gz"
+  gz_topic_name: "/world/{world}/model/{model}/link/base_link/sensor/imu_sensor/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+  frame_id: "drone/base_link"
+  lazy: true

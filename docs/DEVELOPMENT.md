@@ -193,6 +193,16 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-11: step 1 result in docs/PLAN.md (run 20261211_094222): the picture timing adds only
+  0.02 m (median), 0.06 m (95 %); SLAM's live pose is the large error (0.26 m, 1.06 m); PX4's
+  barometer height was 0.79 m off (the floor 0.55 m too high in the drone's 3D data). Step 6 moves
+  to the end. Step 3 is built: `./run RECORD_RAW=1` records the raw sensors (`survey/raw`: 3D lidar,
+  the IMU without Gazebo's true orientation, Gazebo's clock and true pose); `./run compare RUN`
+  replays them through MOLA (`mola-lidar-odometry-cli`) and RTAB-Map (`compare_rtabmap.launch.py`,
+  RTAB-Map's own 3D lidar example with the IMU) and scores each against the truth
+  (`survey/compare.txt`). New nodes: `imu_without_truth`, `pose_recorder`. New dependencies:
+  rtabmap_odom, rtabmap_slam, rtabmap_util, imu_filter_madgwick, mola_lidar_odometry,
+  mola_input_rosbag2 (rosdep installs them in `./run setup`). Tested without ROS only.
 - 2026-12-11: more than one warehouse (docs/PLAN.md part 1, step 2). `make_layouts.py` makes
   gen1 .. gen5 from seeds, each checked (no overlaps; the rover reaches every dock and floor
   asset; the drone reaches every asset within 4 m at 1.5 to 2.5 m; all 7 classes). gen4 and gen5
@@ -564,13 +574,13 @@ Newest first:
 
 ### Next step
 
-1. Step 1 of docs/PLAN.md part 1: a new run `./run SURVEY=1`, then `./run timing`. It says how
-   large the timing part of the picture pose error is.
+1. Step 3 of docs/PLAN.md part 1: `./run setup` (the new packages), one run with
+   `./run SURVEY=1 RECORD_RAW=1`, then `./run compare`. It scores RTAB-Map and MOLA on the same
+   flight. Then the same in gen1 .. gen3.
 2. Step 2: one run in each of gen1 .. gen3 (`./run WAREHOUSE=gen1 SURVEY=1`), then `./run mapcheck`
    and `./run timing` on each. gen2 starts facing north: it shows whether PX4 and SLAM agree on
    the heading.
-3. Step 3: record the raw sensors, compare RTAB-Map and MOLA on the recordings.
-4. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in the new
+3. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in the new
    run (`grep -A1 "Check 2" ~/survey_logs/latest/map_rover.log`).
 
 ## Steps

@@ -1,0 +1,231 @@
+"""Step 3 (docs/PLAN.md part 1): the raw recording and the offline comparison's score
+(screening/compare.py). Without ROS: these prove that the score measures what it says, on
+made-up poses with a known answer. Only a real replay shows how RTAB-Map and MOLA do.
+"""
+import importlib
+import math
+import os
+import subprocess
+import sys
+import types
+from unittest import mock
+
+from conftest import REPO
+from test_drone_config import launch_module
+
+from screening import compare, timing
+
+
+def truth_rows(seconds=60.0, step=0.1, speed=0.5, start=(2.0, 3.0, 2.0, 0.3)):
+    """truth_check rows (t, x, y, z, yaw, roll, pitch): a straight line at `speed` along the
+    heading `start[3]`, from 100 s of Gazebo's time on."""
+    x0, y0, z0, yaw = start
+    rows = []
+    for i in range(int(seconds / step) + 1):
+        t = 100.0 + i * step
+        d = speed * (t - 100.0)
+        rows.append((t, x0 + d * math.cos(yaw), y0 + d * math.sin(yaw), z0, yaw, 0.0, 0.0))
+    return rows
+
+
+def own_frame(truth, turn=1.2, shift=(5.0, -7.0, 0.4), every=1, t_from=0.0):
+    """The truth as a method would give it in its own frame: turned and shifted (any start)."""
+    c, s = math.cos(turn), math.sin(turn)
+    out = []
+    for t, x, y, z, yaw, _, _ in truth[::every]:
+        if t < t_from:
+            continue
+        out.append((t, c * x - s * y + shift[0], s * x + c * y + shift[1], z + shift[2],
+                    timing.wrap(yaw + turn)))
+    return out
+
+
+def write_tum(path, poses):
+    with open(path, "w") as handle:
+        handle.write("# t x y z qx qy qz qw\n")
+        for t, x, y, z, yaw in poses:
+            handle.write("%.3f %.4f %.4f %.4f 0 0 %.6f %.6f\n" % (
+                t, x, y, z, math.sin(yaw / 2), math.cos(yaw / 2)))
+
+
+def test_read_tum_gives_time_place_and_heading(tmp_path):
+    path = tmp_path / "a.tum"
+    path.write_text("# comment\n2.0 1 2 3 0 0 0.7071068 0.7071068\nbad line\n"
+                    "1.0 0 0 0 0 0 0 1\n3.0 nan 0 0 0 0 0 1\n")
+    rows = compare.read_tum(str(path))
+    assert [r[0] for r in rows] == [1.0, 2.0]                     # sorted, bad and nan left out
+    assert rows[1][1:4] == (1.0, 2.0, 3.0)
+    assert abs(rows[1][4] - math.pi / 2) < 1e-6
+
+
+def test_a_perfect_method_in_its_own_frame_scores_zero():
+    """A method's frame starts anywhere: its first pose is placed on the truth, then only its own
+    motion counts. Without the placing, this method would be metres off."""
+    truth = truth_rows()
+    s = compare.score(own_frame(truth), truth)
+    assert s["scored"] == len(truth)
+    assert s["horizontal"][2] < 1e-6 and s["height"][2] < 1e-6 and s["heading"][2] < 1e-6
+    assert s["jumps"] == [] and s["gaps"] == 0
+    met, missed = compare.verdict(s)
+    assert missed == [] and len(met) == 5
+
+
+def test_a_jump_is_found_and_counted_once():
+    truth = truth_rows()
+    poses = own_frame(truth, turn=0.0, shift=(0, 0, 0))
+    # from 130 s on, the method is 1 m to the side: one jump, then a constant 1 m error
+    poses = [(t, x, y + (1.0 if t >= 130.0 else 0.0), z, w) for t, x, y, z, w in poses]
+    s = compare.score(poses, truth)
+    assert len(s["jumps"]) == 1
+    assert abs(s["jumps"][0][0] - 130.0) < 0.05 and abs(s["jumps"][0][1] - 1.0) < 1e-6
+    assert abs(s["horizontal"][2] - 1.0) < 1e-6 and abs(s["final"] - 1.0) < 1e-6
+    assert any(m.startswith("jumps") for m in compare.verdict(s)[1])
+
+
+def test_a_sideways_drift_grows_the_error_and_misses_the_targets():
+    """The method moves 2 deg off the true line while its heading is right: after 30 m along the
+    line, about 1 m off. The error is in the place, not in the heading."""
+    truth = truth_rows()
+    bias = math.radians(2.0)
+    poses = own_frame(truth, turn=bias, shift=(0, 0, 0))
+    # the frame turned by `bias`, but the first pose's heading says no turn: the motion bends
+    poses = [(t, x, y, z, timing.wrap(w - bias)) for t, x, y, z, w in poses]
+    s = compare.score(poses, truth)
+    assert 0.9 < s["final"] < 1.15                                 # 30 m * sin(2 deg) = 1.05 m
+    assert s["horizontal"][1] > compare.TARGET["p95"]
+    assert s["heading"][2] < 1e-6
+    assert s["jumps"] == []                                        # drift is not a jump
+
+
+def test_gaps_and_a_late_start_are_reported():
+    truth = truth_rows()
+    poses = own_frame(truth, every=5, t_from=110.0)               # 2 Hz, starts 10 s late
+    poses = [p for p in poses if not 140.0 < p[0] < 145.0]         # 5 s without a pose
+    s = compare.score(poses, truth)
+    assert s["gaps"] == 1
+    assert abs(s["start"] - 110.0) < 1e-6
+    assert 0.99 < s["covered"] <= 1.0                              # covered after its start
+    assert s["horizontal"][2] < 1e-6
+
+
+def test_poses_before_the_truth_are_skipped():
+    truth = truth_rows()
+    poses = [(90.0, 0, 0, 0, 0.0)] + own_frame(truth)              # one pose before any truth
+    s = compare.score(poses, truth)
+    assert s["start"] == 100.0 and s["horizontal"][2] < 1e-6
+    assert compare.score([(10.0, 0, 0, 0, 0.0)], truth) is None
+
+
+def test_score_only_writes_the_report(tmp_path):
+    run = tmp_path / "20261211_120000"
+    (run / "survey" / "compare" / "mola").mkdir(parents=True)
+    truth = truth_rows()
+    with open(run / "drone_truth_sim.csv", "w") as handle:
+        handle.write("sim_t,x,y,z,yaw,roll,pitch\n")
+        for row in truth:
+            handle.write(",".join("%.4f" % v for v in row) + "\n")
+    write_tum(run / "survey" / "compare" / "mola" / "mola.tum", own_frame(truth))
+    (run / "survey" / "compare" / "mola" / "cpu.txt").write_text("30.0\n")
+    assert compare.main([str(run), "--score-only"]) == 0
+    text = (run / "survey" / "compare.txt").read_text()
+    assert "mola: 601 poses over 60 s" in text
+    assert "0.50 cores at real time" in text                       # 30 CPU s for 60 s
+    assert "targets MISSED: none" in text
+    assert "rtabmap-odom: no result" in text
+
+
+def test_score_only_without_any_result_fails(tmp_path):
+    run = tmp_path / "20261211_120000"
+    run.mkdir()
+    (run / "drone_truth_sim.csv").write_text("sim_t,x,y,z,yaw,roll,pitch\n100,0,0,0,0,0,0\n")
+    assert compare.main([str(run), "--score-only"]) == 1
+
+
+def test_a_run_without_the_raw_recording_says_how_to_make_one(tmp_path, capsys):
+    run = tmp_path / "20261211_120000"
+    run.mkdir()
+    (run / "drone_truth_sim.csv").write_text("sim_t,x,y,z,yaw,roll,pitch\n100,0,0,0,0,0,0\n")
+    assert compare.main([str(run)]) == 2
+    assert "RECORD_RAW=1" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------- the recording
+def test_the_raw_recording_has_no_true_orientation():
+    """The raw recording takes the IMU without Gazebo's true orientation (imu/raw), never the
+    bridged one (imu/gz); the true pose is recorded for the score only."""
+    module = launch_module("drone_survey.launch.py")
+    cmd = module.raw_bag_command("/tmp/run/survey")
+    assert cmd[4] == "/tmp/run/survey/raw"
+    assert cmd[cmd.index("-s") + 1] == "mcap"
+    assert cmd[cmd.index("--storage-preset-profile") + 1] == "zstd_fast"
+    topics = cmd[cmd.index("--topics") + 1:]
+    assert topics == ["/drone/points", "/drone/imu/raw", "/drone/clock", "/drone/truth/pose"]
+    assert module.is_true("1") and module.is_true("true") and not module.is_true("0")
+
+
+def test_the_imu_bridge_entry_is_lazy_and_named_for_the_cleaner():
+    import yaml
+    path = os.path.join(REPO, "src", "survey_patrol_bringup", "config", "bridge_drone.yaml")
+    with open(path) as handle:
+        entries = {e["ros_topic_name"]: e for e in yaml.safe_load(handle)}
+    imu = entries["drone/imu/gz"]
+    assert imu["ros_type_name"] == "sensor_msgs/msg/Imu" and imu["gz_type_name"] == "gz.msgs.IMU"
+    assert imu["gz_topic_name"].endswith("/link/base_link/sensor/imu_sensor/imu")
+    assert imu["lazy"] is True and imu["frame_id"] == "drone/base_link"
+
+
+def imu_module():
+    node = types.ModuleType("rclpy.node")
+    node.Node = object
+    stand_ins = {m: mock.MagicMock() for m in ("rclpy", "rclpy.qos", "sensor_msgs",
+                                               "sensor_msgs.msg")}
+    stand_ins["rclpy.node"] = node
+    with mock.patch.dict(sys.modules, stand_ins):
+        sys.modules.pop("survey_patrol.imu_without_truth", None)
+        module = importlib.import_module("survey_patrol.imu_without_truth")
+    sys.modules.pop("survey_patrol.imu_without_truth", None)
+    return module
+
+
+def test_imu_without_truth_clears_the_orientation_only():
+    module = imu_module()
+    q = types.SimpleNamespace(x=0.1, y=0.2, z=0.3, w=0.9)
+    msg = types.SimpleNamespace(orientation=q, orientation_covariance=[0.01] * 9,
+                                angular_velocity=(1, 2, 3), linear_acceleration=(0, 0, 9.8),
+                                header="stamp")
+    out = module.without_truth(msg)
+    assert (q.x, q.y, q.z, q.w) == (0.0, 0.0, 0.0, 0.0)
+    assert out.orientation_covariance[0] == -1.0                  # ROS: no orientation given
+    assert out.angular_velocity == (1, 2, 3) and out.linear_acceleration == (0, 0, 9.8)
+    assert out.header == "stamp"
+
+
+def test_drone_survey_passes_record_raw(sandbox):
+    env, _ = sandbox
+    done = subprocess.run([os.path.join(REPO, "scripts", "drone.sh"), "survey"],
+                          env=dict(env, DRY_RUN="1", SURVEY_LOG_DIR="/tmp/r1", RECORD_RAW="1"),
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "record_raw:=1" in done.stdout
+
+
+def test_record_raw_is_a_setting_off_by_default():
+    sys.path.insert(0, os.path.join(REPO, "scripts"))
+    try:
+        import settings
+    finally:
+        sys.path.pop(0)
+    assert settings.SCALARS["record_raw"] is bool
+    assert settings.load(os.path.join(REPO, "scenario.yaml"))["record_raw"] is False
+
+
+def test_the_rtabmap_replay_uses_the_examples_settings_and_no_truth():
+    module = launch_module("compare_rtabmap.launch.py")
+    shared = module.shared(0.1)
+    assert shared["use_sim_time"] is True and shared["frame_id"] == "drone/base_link"
+    assert shared["Icp/MaxCorrespondenceDistance"] == "1.0"        # the example: voxel * 10
+    odom = module.odometry(0.1)
+    assert odom["guess_frame_id"] == "drone/base_link_stabilized" and odom["deskewing"] is False
+    assert module.IMU_RAW == "/drone/imu/raw"                      # the cleaned IMU
+    assert module.LIDAR_XYZ == ("0", "0", "0.30")                  # models/x500_survey
+    assert module.mapping("/x")["database_path"] == "/x/rtabmap.db"
