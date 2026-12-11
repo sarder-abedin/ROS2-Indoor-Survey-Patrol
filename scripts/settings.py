@@ -10,6 +10,8 @@
                                        shared/rover_map.yaml if it has one, else its map.yaml)
     settings.py survey_folder <map>    the survey folder of such a map
     settings.py rover_start            "x y yaw": the rover's dock in that map's frame
+    settings.py warehouse <key>        a path of the chosen warehouse: source (its description),
+                                       sdf, dataset_sdf, docks, assets; world_dir: sdf's folder
     settings.py check                  check everything; exit 1 with the reason
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
@@ -30,8 +32,8 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BRINGUP = os.path.join(REPO, "src", "survey_patrol_bringup")
 DEFAULT_FILE = os.path.join(REPO, "scenario.yaml")
-DOCKS_FILE = os.path.join(BRINGUP, "maps", "warehouse_docks.yaml")
-ASSETS_FILE = os.path.join(BRINGUP, "maps", "warehouse_assets.yaml")
+sys.path.insert(0, os.path.join(BRINGUP, "scripts"))
+import make_warehouse  # noqa: E402  (the warehouses' files: one place says where they are)
 MODELS_DIR = os.path.join(BRINGUP, "models")
 WORLD = "warehouse"
 
@@ -45,7 +47,8 @@ ROLES = {
 }
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
            "flight_height_m": float, "survey": bool, "survey_timeout_min": float,
-           "rover_map": str, "dispatch": bool}
+           "rover_map": str, "dispatch": bool, "warehouse": str, "final_test": bool}
+RUN_WAREHOUSE = "warehouse.txt"   # in a run's folder: the warehouse it ran in (scripts/session.sh)
 LOGS_ROOT = os.environ.get("SURVEY_LOGS_ROOT", os.path.expanduser("~/survey_logs"))
 # the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
 FLIGHT_HEIGHT_RANGE_M = (1.0, 4.0)
@@ -84,7 +87,10 @@ def load(path=None, overrides=(), environ=None):
     data = _read_yaml(path, "the settings file")
     if not isinstance(data, dict):
         raise SettingsError(f"{path} must be a mapping of settings.")
-    known = set(SCALARS) | {"fleet", "faults", "seeds"}
+    known = set(SCALARS) | {"fleet", "seeds"}
+    if "faults" in data:
+        raise SettingsError(f"{path}: the fault table moved to the warehouse's file "
+                            "(worlds/warehouse.yaml, `faults`): it names places in one building.")
     unknown = set(data) - known
     if unknown:
         raise SettingsError(f"{path}: unknown setting(s) {sorted(unknown)}; "
@@ -117,8 +123,18 @@ def load(path=None, overrides=(), environ=None):
     if not 1.0 <= settings["survey_timeout_min"] <= 240.0:
         raise SettingsError(f"survey_timeout_min {settings['survey_timeout_min']:g} is outside "
                             "1 .. 240 minutes.")
-    settings["fleet"] = _fleet(data.get("fleet"), path)
-    settings["faults"] = _faults(data.get("faults") or [], path)
+    try:
+        paths = make_warehouse.files(settings["warehouse"])
+    except ValueError as exc:
+        raise SettingsError(f"warehouse: {exc}.") from None
+    spec = _read_yaml(paths["source"], "the warehouse's file")
+    if spec.get("held_back") and not settings["final_test"]:
+        raise SettingsError(f"warehouse {settings['warehouse']!r} is HELD BACK for the final "
+                            "test (docs/PLAN.md 1.3, step 10): it starts only with "
+                            "final_test: true (FINAL_TEST=1). Develop on another one.")
+    settings["files"] = paths
+    settings["fleet"] = _fleet(data.get("fleet"), path, docks(paths["docks"]))
+    settings["faults"] = _faults(spec.get("faults") or [], paths["source"], paths["assets"])
     seeds = data.get("seeds") or {}
     if not isinstance(seeds, dict) or not all(isinstance(v, int) for v in seeds.values()):
         raise SettingsError(f"{path}: seeds must be a mapping of whole numbers.")
@@ -126,18 +142,18 @@ def load(path=None, overrides=(), environ=None):
     return settings
 
 
-def docks():
-    """{dock id: (x, y, heading_deg)} from maps/warehouse_docks.yaml."""
-    data = _read_yaml(DOCKS_FILE, "the docks file")
+def docks(path=None):
+    """{dock id: (x, y, heading_deg)} from a warehouse's docks file (default: the default
+    warehouse's, maps/warehouse_docks.yaml)."""
+    data = _read_yaml(path or make_warehouse.files()["docks"], "the docks file")
     return {d["id"]: (float(d["at"][0]), float(d["at"][1]), float(d.get("heading_deg", 0.0)))
             for d in data["docks"]}
 
 
-def _fleet(fleet, path):
+def _fleet(fleet, path, known_docks):
     if not isinstance(fleet, dict) or set(fleet) != set(ROLES):
         raise SettingsError(f"{path}: fleet must name exactly {sorted(ROLES)} "
                             f"(got {sorted(fleet) if isinstance(fleet, dict) else fleet!r}).")
-    known_docks = docks()
     out, used = {}, {}
     for vid, entry in fleet.items():
         if not isinstance(entry, dict) or set(entry) != {"model", "dock"}:
@@ -158,10 +174,10 @@ def _fleet(fleet, path):
     return out
 
 
-def _faults(faults, path):
+def _faults(faults, path, assets_file):
     if not isinstance(faults, list):
         raise SettingsError(f"{path}: faults must be a list.")
-    truth = _read_yaml(ASSETS_FILE, "the assets file")
+    truth = _read_yaml(assets_file, "the assets file")
     classes = truth["classes"]
     out = []
     for i, f in enumerate(faults):
@@ -253,15 +269,58 @@ def rover_map(settings, logs_root=None):
         runs = os.listdir(root)
     except OSError:
         runs = []
-    maps = [os.path.join(root, r, "survey", "map.yaml") for r in runs if r != "latest"]
+    # only a map of the same warehouse: another building's map would put the rover anywhere
+    maps = [os.path.join(root, r, "survey", "map.yaml") for r in runs if r != "latest"
+            and run_warehouse(os.path.join(root, r)) == settings["warehouse"]]
     maps = [m for m in maps if os.path.isfile(m)]
     if not maps:
-        raise SettingsError(f"rover_map latest: no saved map in {root}/*/survey/map.yaml. "
+        raise SettingsError(f"rover_map latest: no saved map of warehouse "
+                            f"{settings['warehouse']!r} in {root}/*/survey/map.yaml. "
                             "Run a survey first (./run), or set rover_map to a map.yaml.")
     newest = max(maps, key=os.path.getmtime)
     # the shared map's rover layer when that survey has one (docs/PLAN.md option B)
     shared = os.path.join(os.path.dirname(newest), "shared", "rover_map.yaml")
     return shared if os.path.isfile(shared) else newest
+
+
+def run_warehouse(run):
+    """The warehouse a run folder ran in (its warehouse.txt); "warehouse" for a run made before
+    there were more (docs/PLAN.md part 1, step 2)."""
+    try:
+        with open(os.path.join(run, RUN_WAREHOUSE)) as handle:
+            return handle.read().strip() or make_warehouse.DEFAULT
+    except OSError:
+        return make_warehouse.DEFAULT
+
+
+def run_of(path):
+    """The run folder that a map, a survey folder or a run folder belongs to: the nearest folder
+    up from `path` with a warehouse.txt, or the parent of a "survey" folder. None if not found."""
+    folder = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
+    for _ in range(4):
+        if os.path.isfile(os.path.join(folder, RUN_WAREHOUSE)):
+            return folder
+        if os.path.basename(folder) == "survey":
+            return os.path.dirname(folder)
+        folder = os.path.dirname(folder)
+    return None
+
+
+def load_for_run(run, path=None, environ=None):
+    """The settings with the warehouse a run ran in (its warehouse.txt), whatever the setting is
+    now: the tools after a run score it against its own building. A held-back warehouse's run was
+    a final test, so it is allowed here. run None: load() as it is."""
+    if not run:
+        return load(path, environ=environ)
+    name = run_warehouse(run)
+    overrides = [f"WAREHOUSE={name}"]
+    try:
+        spec = _read_yaml(make_warehouse.files(name)["source"], "the warehouse's file")
+    except ValueError as exc:
+        raise SettingsError(f"{run}: warehouse {name!r}: {exc}.") from None
+    if spec.get("held_back"):
+        overrides.append("FINAL_TEST=1")
+    return load(path, overrides, environ)
 
 
 def survey_folder(map_yaml):
@@ -304,6 +363,8 @@ def main(argv=None):
     sub.add_parser("check")
     sub.add_parser("rover_map")
     sub.add_parser("rover_start")
+    w = sub.add_parser("warehouse")
+    w.add_argument("key")
     f = sub.add_parser("survey_folder")
     f.add_argument("map")
     v = sub.add_parser("vehicle")
@@ -325,9 +386,19 @@ def main(argv=None):
             print(survey_folder(args.map))
         elif args.cmd == "rover_start":
             print(" ".join(f"{v:.3f}" for v in rover_start(settings)))
+        elif args.cmd == "warehouse":
+            paths = settings["files"]
+            if args.key == "world_dir":
+                print(os.path.dirname(paths["sdf"]))
+            elif args.key in paths:
+                print(paths[args.key])
+            else:
+                raise SettingsError(f"no warehouse path {args.key!r} (have: world_dir, "
+                                    f"{', '.join(sorted(paths))}).")
         elif args.cmd == "check":
             robots = ", ".join(f"{v.id} ({v.model} on {v.dock})" for v in fleet.values())
-            print(f"settings ok: {robots}; {len(settings['faults'])} fault(s) in the table")
+            print(f"settings ok: warehouse {settings['warehouse']}; {robots}; "
+                  f"{len(settings['faults'])} fault(s) in the table")
         else:
             if args.id not in fleet:
                 raise SettingsError(f"no robot {args.id!r} (have: {', '.join(fleet)}).")

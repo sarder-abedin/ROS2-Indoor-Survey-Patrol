@@ -61,6 +61,22 @@ What: a script makes 5 warehouses in the format of `worlds/warehouse.yaml`: othe
 rows, walls, machine places and machine types, from a seed. 3 are for development, 2 are held
 back. `./run` can start any of them. The true asset list comes from the same file, as now.
 
+Status: built. `make_layouts.py` makes gen1 .. gen5 from seeds (`worlds/generated/<name>/`);
+gen4 and gen5 are held back (`held_back: true`; they start only with `final_test: true`). Each
+passes its checks: no solids overlap, the rover reaches every dock and every floor asset, the drone
+reaches every asset within camera range at 1.5 to 2.5 m, all 7 classes are there. What varies:
+size (31 to 48 m by 26 to 52 m), ceiling, the dock wall (gen2 and gen4: the south wall, the
+robots face north), a partition wall with 2 or 3 doors, a cross wall, racks (4 to 7 rows, along x
+or y, single or double), pipes along x or y, where the machines, cabinets, gauges, extinguishers
+and clutter are. `scenario.yaml warehouse` chooses one; the docks, the true assets and the fault
+table follow it (the fault table moved into the warehouse's file). Each run writes
+`warehouse.txt`, and `mapcheck`, `screen` and `shared` score a run against its own warehouse.
+
+Known risk, to be shown by the first run there: with the docks on the south wall the robots start
+facing north. Until now every run started facing east, where PX4's heading and the SLAM map's
+heading are both 0. PX4 may take its heading from its magnetometer, and then PX4 and SLAM differ
+by 90 deg (`slam/px4_agrees` stays false). That is a design fault the old warehouse could not show.
+
 Test: each warehouse loads in Gazebo; the drone takes off and lands on its dock; `mapcheck` and
 the asset list work on it.
 

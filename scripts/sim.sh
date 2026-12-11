@@ -39,8 +39,17 @@ fi
 # server's systems (physics, sensors, IMU ...) come from PX4's server.config.
 export GZ_SIM_RESOURCE_PATH="$BRINGUP/models:$PX4_DIR/Tools/simulation/gz/models:$BRINGUP/worlds"
 export GZ_SIM_SERVER_CONFIG_PATH="$PX4_DIR/src/modules/simulation/gz_bridge/server.config"
+# Every warehouse's world is called "warehouse" (make_warehouse.py); its folder says which one
+# (scenario.yaml warehouse, docs/PLAN.md part 1, step 2).
 export PX4_GZ_WORLD=warehouse
-export PX4_GZ_WORLDS="$BRINGUP/worlds"
+PX4_GZ_WORLDS="$(cfg warehouse world_dir)"
+export PX4_GZ_WORLDS
+# a generated warehouse's world files are not kept in git: write them (a no-op when current)
+if [ -z "${DRY_RUN:-}" ]; then
+    python3 "$BRINGUP/scripts/make_warehouse.py" --name "${WAREHOUSE:-warehouse}" >/dev/null
+else
+    echo "WOULD USE: world $PX4_GZ_WORLDS/warehouse.sdf"
+fi
 export GZ_VERBOSE="${GZ_VERBOSE:-1}"
 # Gazebo's window on Wayland opens and closes at once without a word (gz-sim issue 1934): use X11.
 if [ "${XDG_SESSION_TYPE:-}" = wayland ] && [ -z "${QT_QPA_PLATFORM:-}" ]; then
