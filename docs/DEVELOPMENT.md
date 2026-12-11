@@ -193,6 +193,18 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-11: a design review replaces the run-by-run fixes (docs/PLAN.md part 1). The fixes of
+  PRs #41 to #50 were each chosen from one run's truth on one warehouse; the faults came from the
+  design: the drone's 2D slice SLAM (B1), its barometer height (B2), its position going in a
+  circle through PX4 (B3), the picture's pose taken at arrival, not at the picture's moment (B4),
+  and the asset error not split into its parts (E1), a detector trained on one warehouse (E2).
+  The plan has 10 steps with targets, more than one warehouse, and truth only for scoring.
+  Step 1 is built: survey_camera writes each picture's times (`picture_timing.csv`: Gazebo's time
+  on the colour and depth pictures, the time of the SLAM pose it got, PX4's message time);
+  truth_check writes Gazebo's true pose with Gazebo's time (`drone_truth_sim.csv`); the bridge
+  gives Gazebo's clock on `/drone/clock` (no node uses it as its clock yet); `./run timing`
+  splits each picture's pose error into timing and SLAM, with height and tilt. Tested on made-up
+  runs only.
 - 2026-12-08: the rover's data is checked against the drone's map before it is used. Check 1:
   `./run shared` compares the rover's map with the drone's walls at the rover's height in 10 m
   squares and leaves out the rover's walls, free floor and track in a square that fails
@@ -541,13 +553,11 @@ Newest first:
 
 ### Next step
 
-1. Check 1 on the last run, no new simulation: `./run shared ~/survey_logs/20261208_152130`;
-   `shared.txt`'s rover lines list the failed squares; `./run mapcheck` on the new
-   `rover_map.yaml` shows no `<-` rows north of the building.
-2. A new run `./run SURVEY=1`: `grep start_place ~/survey_logs/latest/map_rover.log` and
-   `rover_truth.csv` during the dispatch (goal: within 0.3 m).
-3. Then PLAN.md order step 2 (each detection's error against the true asset), then step 3 (one
-   localizer for the rover).
+1. Step 1 of docs/PLAN.md part 1: a new run `./run SURVEY=1`, then `./run timing`. It says how
+   large the timing part of the picture pose error is.
+2. Step 2: the warehouse generator (5 warehouses, 2 held back).
+3. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in the new
+   run (`grep -A1 "Check 2" ~/survey_logs/latest/map_rover.log`).
 
 ## Steps
 

@@ -84,6 +84,7 @@ def _nodes(context):
         Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
         Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
              parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"], "source": "SLAM",
+                          "stamped_csv": cfg["truth_stamped_csv"],
                           "warn_m": 0.3, **truth_origin(cfg["truth_origin"])}]),
     ]
 
@@ -98,5 +99,8 @@ def generate_launch_description():
                               description="the map's origin in Gazebo's world (truth_check)"),
         DeclareLaunchArgument("truth_csv", default_value="",
                               description="truth_check's CSV file; empty: none"),
+        DeclareLaunchArgument("truth_stamped_csv", default_value="",
+                              description="every true pose with Gazebo's time (truth_check, "
+                                          "the picture timing); empty: none"),
         OpaqueFunction(function=_nodes),
     ])

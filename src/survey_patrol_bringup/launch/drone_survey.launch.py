@@ -97,7 +97,7 @@ def _nodes(context):
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                                   "node_names": ["map_saver"]}]),
         Node(package="survey_patrol", executable="survey_camera", namespace=NS, output="screen",
-             parameters=[common]),
+             parameters=[common, {"timing_csv": context.launch_configurations["timing_csv"]}]),
         Node(package="survey_patrol", executable="survey_cloud", namespace=NS, output="screen",
              parameters=[common]),
         ExecuteProcess(cmd=bag_command(out_dir), name="survey_bag", output="screen"),
@@ -114,5 +114,8 @@ def generate_launch_description():
                               description="where the map and the recording go"),
         DeclareLaunchArgument("timeout_min", default_value="30",
                               description="the longest exploration (minutes)"),
+        DeclareLaunchArgument("timing_csv", default_value="",
+                              description="each picture's times (survey_camera, the picture "
+                                          "timing); empty: none"),
         OpaqueFunction(function=_nodes),
     ])

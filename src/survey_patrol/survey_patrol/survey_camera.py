@@ -7,6 +7,7 @@ moved `keyframe_m` or turned `keyframe_deg`, with where the camera was. rosbag2 
        mavros/local_position/pose  PX4's height and tilt
        pilot/state                 pictures only while "flying"
        /tf                         <id>/map -> <id>/base_link: the SLAM pose
+       clock                       rosgraph_msgs/Clock: Gazebo's time (for timing_csv only)
   out  survey/image                sensor_msgs/CompressedImage, JPEG (a raw picture is 6 MB)
        survey/depth                sensor_msgs/Image 32FC1, as the camera gave it
        survey/camera_pose          geometry_msgs/PoseStamped in <id>/map: the camera looks along
@@ -22,6 +23,17 @@ Colour and depth come separately (24 and about 5 a second): a pair is used when 
 stamps are at most `pair_dt_s` apart. Both cameras sit at the same place on the drone
 (models/x500_survey, PX4's OakD-Lite model), so the depth picture shows the same view.
 
+When the parameter timing_csv is set, one row for each picture (docs/PLAN.md part 1, step 1):
+  wall          this computer's time when the picture was published
+  sim           Gazebo's time then (the latest clock message; nan before the first)
+  colour_sim    Gazebo's time on the colour picture: when it was taken
+  depth_sim     Gazebo's time on the depth picture
+  pose_wall     the time on the SLAM pose the picture got (this computer's clock)
+  x, y, yaw     that pose, in <id>/map
+  z, roll, pitch  PX4's height and tilt the picture got
+  px4_wall      the time on that PX4 message (this computer's clock)
+screening/timing.py compares these with Gazebo's true pose (truth_check's stamped_csv).
+
 The camera intrinsics are those of the ideal pinhole Gazebo renders, from the model's SDF:
 IMX214 1920 x 1080, horizontal field of view 1.204 rad; StereoOV7251 (depth) 640 x 480, 1.274 rad
 (PX4-gazebo-models b6127f4, the models of PX4 v1.17.0).
@@ -35,6 +47,7 @@ from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
+from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -62,6 +75,13 @@ class SurveyCamera(Node):
         self.pair_dt = float(p("pair_dt_s", 0.1).value)
         self.give_up_s = float(p("give_up_s", 5.0).value)
         self.quality = int(p("jpeg_quality", 90).value)
+        import os
+        timing = os.path.expanduser(str(p("timing_csv", "").value))
+        self.timing = open(timing, "a", buffering=1) if timing else None
+        if self.timing is not None and self.timing.tell() == 0:
+            self.timing.write("wall,sim,colour_sim,depth_sim,pose_wall,x,y,yaw,z,roll,pitch,"
+                              "px4_wall\n")
+        self.sim_now = self.pose_wall = self.px4_wall = math.nan
         # where the camera sits on base_link: OakD-Lite at (.12, .03, .242) in x500_survey, its
         # sensors at (.01233, -.03, .01878) in camera_link
         self.offset = list(p("camera_xyz", [0.13233, 0.0, 0.26078]).value)
@@ -82,6 +102,8 @@ class SurveyCamera(Node):
         self.create_subscription(PoseStamped, "mavros/local_position/pose", self.on_px4,
                                  qos_profile_sensor_data)
         self.create_subscription(String, "pilot/state", self.on_pilot, LATCHED)
+        if self.timing is not None:
+            self.create_subscription(Clock, "clock", self.on_clock, qos_profile_sensor_data)
         self.create_timer(0.2, self.tick)
         self.create_timer(30.0, self.report)
         self.px4 = None
@@ -107,6 +129,10 @@ class SurveyCamera(Node):
 
     def on_px4(self, msg):
         self.px4 = msg.pose
+        self.px4_wall = _stamp_s(msg)
+
+    def on_clock(self, msg):
+        self.sim_now = msg.clock.sec + msg.clock.nanosec * 1e-9
 
     def on_pilot(self, msg):
         flying = msg.data == "flying"
@@ -123,6 +149,7 @@ class SurveyCamera(Node):
         except TransformException:
             return None
         tr = tf.transform.translation
+        self.pose_wall = tf.header.stamp.sec + tf.header.stamp.nanosec * 1e-9
         return tr.x, tr.y, yaw_of(tf.transform.rotation)
 
     def tick(self):
@@ -185,6 +212,7 @@ class SurveyCamera(Node):
         jpeg = self.jpeg(colour)
         if jpeg is None:
             return
+        taken = (_stamp_s(colour), _stamp_s(depth))   # Gazebo's times; depth's is rewritten
         stamp = self.get_clock().now().to_msg()
         x, y, yaw = pose
         roll, pitch = roll_pitch_of(self.px4.orientation)
@@ -207,6 +235,11 @@ class SurveyCamera(Node):
         self.pub_dinfo.publish(self.depth_info)
         self.pub_image.publish(image)
         self.pub_depth.publish(depth)
+        if self.timing is not None:
+            self.timing.write(
+                f"{self.now_s():.3f},{self.sim_now:.3f},{taken[0]:.3f},"
+                f"{taken[1]:.3f},{self.pose_wall:.3f},{x:.4f},{y:.4f},{yaw:.5f},"
+                f"{self.px4.position.z:.4f},{roll:.5f},{pitch:.5f},{self.px4_wall:.3f}\n")
         self.taken += 1
         self.taken_30s += 1
 
