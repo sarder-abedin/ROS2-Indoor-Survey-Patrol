@@ -12,6 +12,11 @@
                                                     map, with its origin: /drone/survey/cloud
                                                     (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
+* with record_raw:=true only (docs/PLAN.md part 1, step 3):
+  imu_without_truth (survey_patrol)                 the IMU without Gazebo's true orientation
+  rosbag2, a second recording                       the raw sensors into <out_dir>/raw (MCAP,
+                                                    zstd): RAW_RECORDED. ./run compare replays
+                                                    it through the 3D methods.
 * survey_mission (survey_patrol)                    the order: explore, save the map, back to the
                                                     dock, land. When it ends, this launch ends,
                                                     and rosbag2 closes the recording.
@@ -77,6 +82,24 @@ def warehouse_yaml(context, share):
     return given or os.path.join(share, "worlds", "warehouse.yaml")
 
 
+# The raw recording (record_raw:=true): what a 3D method needs, as the sensors gave it, in Gazebo's
+# time: the lidar cloud in drone/lidar3d_link, the IMU without its true orientation, Gazebo's clock
+# (the replay plays it as /clock), and the true pose (for the score only; no method reads it).
+# About 5 MB/s before compression (an estimate: 16384 points of about 32 bytes, 10 a second).
+RAW_RECORDED = ["points", "imu/raw", "clock", "truth/pose"]
+
+
+def raw_bag_command(out_dir):
+    # zstd_fast: rosbag2_storage_mcap's preset that compresses each chunk (zstd, fast level)
+    return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "raw"), "-s", "mcap",
+            "--storage-preset-profile", "zstd_fast",
+            "--topics"] + [f"/{NS}/{t}" for t in RAW_RECORDED]
+
+
+def is_true(text):
+    return str(text).strip().lower() in ("1", "true", "yes")
+
+
 def bag_command(out_dir):
     return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap",
             "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
@@ -91,6 +114,11 @@ def _nodes(context):
                    output="screen",
                    parameters=[common, {"out_dir": out_dir, "timeout_min": timeout,
                                         "floor_m2": floor_m2(warehouse_yaml(context, share))}])
+    raw = []
+    if is_true(context.launch_configurations["record_raw"]):
+        raw = [Node(package="survey_patrol", executable="imu_without_truth", namespace=NS,
+                    output="screen", parameters=[common]),
+               ExecuteProcess(cmd=raw_bag_command(out_dir), name="raw_bag", output="screen")]
     return [
         Node(package="explore_lite", executable="explore", name="explore_node", namespace=NS,
              output="screen", parameters=[explore_params()]),
@@ -106,6 +134,7 @@ def _nodes(context):
         Node(package="survey_patrol", executable="survey_cloud", namespace=NS, output="screen",
              parameters=[common]),
         ExecuteProcess(cmd=bag_command(out_dir), name="survey_bag", output="screen"),
+    ] + raw + [
         mission,
         # the mission ended: stop everything here (rosbag2 then closes the recording)
         RegisterEventHandler(OnProcessExit(target_action=mission, on_exit=[
@@ -125,5 +154,8 @@ def generate_launch_description():
         DeclareLaunchArgument("timing_csv", default_value="",
                               description="each picture's times (survey_camera, the picture "
                                           "timing); empty: none"),
+        DeclareLaunchArgument("record_raw", default_value="false",
+                              description="true: also record the raw sensors into <out_dir>/raw "
+                                          "(docs/PLAN.md part 1, step 3)"),
         OpaqueFunction(function=_nodes),
     ])

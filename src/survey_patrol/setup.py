@@ -33,6 +33,8 @@ setup(
             "nav2_watch = survey_patrol.nav2_watch:main",
             "truth_check = survey_patrol.truth_check:main",
             "start_pose = survey_patrol.start_pose:main",
+            "imu_without_truth = survey_patrol.imu_without_truth:main",
+            "pose_recorder = survey_patrol.pose_recorder:main",
         ],
     },
 )

@@ -140,7 +140,7 @@ done
 if [ -n "${DRY_RUN:-}" ]; then
     echo "settings: HEADLESS=$HEADLESS GZ_VERBOSE=$GZ_VERBOSE FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" \
          "SURVEY=$SURVEY SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN ROVER_MAP=$ROVER_MAP" \
-         "DISPATCH=$DISPATCH"
+         "DISPATCH=$DISPATCH RECORD_RAW=$RECORD_RAW"
     for entry in "${PARTS[@]}"; do
         rest="${entry#*|}"
         echo "tab ${entry%%|*}: part ${rest%%|*}: ${rest#*|}"
@@ -158,7 +158,7 @@ echo "$WAREHOUSE" > "$LOG_DIR/warehouse.txt"
 ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
       "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" "SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN"
       "ROVER_MAP=$ROVER_MAP" "SURVEY=$SURVEY" "DISPATCH=$DISPATCH"
-      "WAREHOUSE=$WAREHOUSE" "FINAL_TEST=$FINAL_TEST")
+      "WAREHOUSE=$WAREHOUSE" "FINAL_TEST=$FINAL_TEST" "RECORD_RAW=$RECORD_RAW")
 "${TMUX_CMD[@]}" -f /dev/null new-session -d -s "$SESSION" -n "${TABS[0]}" -c "$REPO" \
     "$(printf '%q ' "${ENVS[@]}")${CMDS[0]}"
 # a tab whose program stopped stays on screen, so its error can be read

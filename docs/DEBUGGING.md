@@ -577,6 +577,27 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **If `sim` is `nan` in `picture_timing.csv`:** Gazebo's clock did not reach survey_camera
   (`ros2 topic hz /drone/clock`; the bridge part). Then the times cannot be turned into Gazebo's.
 
+### `./run compare` (RTAB-Map and MOLA on a recording, docs/PLAN.md part 1, step 3)
+
+- **When:** after a run made with `./run SURVEY=1 RECORD_RAW=1`. It needs `survey/raw/` and
+  `drone_truth_sim.csv`. MOLA runs as fast as it can; RTAB-Map runs at real time while the
+  recording plays, so it takes as long as the survey did. `./run compare RUN --only mola` runs one
+  method; `--score-only` scores what an earlier replay left. Simulation only.
+- **Output:** one block per result (`mola`, `rtabmap-odom`, `rtabmap-map`, `rtabmap-final`):
+  the poses and the time they cover, the horizontal, height and heading error (median, 95 %,
+  largest), the jumps above 0.5 m, the processor cores needed at real time, and the targets of
+  docs/PLAN.md 1.4 met and MISSED. Written to `survey/compare.txt`.
+- **How to read it:** each method's first pose is placed on the true pose; the error is what the
+  method adds after that. `rtabmap-map` is what a drone would fly on; `rtabmap-final` is what a
+  map would be built from. Cores above the number of free cores on the computer mean the method
+  cannot keep up while Gazebo runs.
+- **If a method says FAILED or "no result":** its log is `survey/compare/<method>/log.txt`.
+  "is not installed": run `./run setup` again. MOLA "not found in the rosbag": the topic is not in
+  the recording (`ros2 bag info ~/survey_logs/latest/survey/raw`). RTAB-Map with no poses: look
+  for "waiting for IMU" or TF errors in its log.
+- **If `ros2 bag info` shows no `/drone/imu/raw` messages:** Gazebo's IMU topic name in
+  `bridge_drone.yaml` is wrong; `gz topic -l | grep imu` shows the right one.
+
 ## 10. ROS 2 discovery and the network
 
 ### `nstat -az UdpRcvbufErrors`

@@ -47,7 +47,8 @@ ROLES = {
 }
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
            "flight_height_m": float, "survey": bool, "survey_timeout_min": float,
-           "rover_map": str, "dispatch": bool, "warehouse": str, "final_test": bool}
+           "rover_map": str, "dispatch": bool, "warehouse": str, "final_test": bool,
+           "record_raw": bool}
 RUN_WAREHOUSE = "warehouse.txt"   # in a run's folder: the warehouse it ran in (scripts/session.sh)
 LOGS_ROOT = os.environ.get("SURVEY_LOGS_ROOT", os.path.expanduser("~/survey_logs"))
 # the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
