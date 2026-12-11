@@ -40,11 +40,11 @@ racks:                             # pallet racks: floor rectangle [x0, y0, x1, 
   - {id: RD, rect: [21.6, 13, 24.0, 30], height_m: 6.5, levels: 4}
   - {id: RE, rect: [27.0, 13, 28.2, 30], height_m: 6.5, levels: 4}
 
-pipes:                             # overhead, along x: [y, z, diameter, x0, x1]
+pipes:                             # overhead: along x (x: [x0, x1], y) or along y (y: [y0, y1], x)
   - {id: PIPE1, y: 7.0, z: 4.5, diameter_m: 0.3, x: [8.1, 39.9]}
   - {id: PIPE2, y: 7.6, z: 5.0, diameter_m: 0.3, x: [8.1, 39.9]}
 
-docks:                             # where the robots start (all facing east)
+docks:                             # where the robots start (heading_deg: 0 = east, the default)
   - {id: D1, at: [3.0, 10.0]}
   - {id: D2, at: [3.0, 14.0]}
   - {id: D3, at: [3.0, 18.0]}
@@ -123,3 +123,16 @@ lights:                            # ceiling lights [x, y]
   - [26, 22]
   - [35, 8]
   - [35, 22]
+
+# THE FAULT TABLE (used from step 4 on). It belongs to the building (it names places in it), so it
+# is here, not in scenario.yaml. Gazebo has no heat, leak or gauge needle, so this table decides
+# what the screening "suspects" on an asset and what the rover's close-up then shows:
+#   class + at   the asset it is about: a detected asset of that class within 1.5 m of `at` (x, y)
+#   suspect      what the screening reports on it
+#   close_up     confirmed (the close-up shows the fault) or cleared (a false alarm)
+# Everything else (mapping, detection, positions, navigation, the visit order) is real processing.
+faults:
+  - {class: motor, at: [38.0, 27.0], suspect: hot spot on the housing, close_up: confirmed}
+  - {class: pump, at: [30.8, 21.4], suspect: oil under the seal, close_up: cleared}
+  - {class: gauge, at: [26.0, 6.15], suspect: needle in the red, close_up: confirmed}
+  - {class: panel, at: [39.7, 22.2], suspect: hot spot on the door, close_up: cleared}

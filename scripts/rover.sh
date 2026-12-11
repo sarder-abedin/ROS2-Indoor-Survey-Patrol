@@ -46,7 +46,8 @@ case "$WHAT" in
         fi ;;
     survey)
         cmd=(ros2 launch survey_patrol_bringup rover_survey.launch.py "out_dir:=$OUT"
-             "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}" "x:=$x" "y:=$y" "yaw:=$yaw") ;;
+             "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}" "x:=$x" "y:=$y" "yaw:=$yaw"
+             "warehouse_yaml:=$(cfg warehouse source)") ;;
     drive)
         cmd=(ros2 launch survey_patrol_bringup rover_drive.launch.py) ;;
     *) echo "usage: rover.sh odom|map|survey|drive" >&2; exit 2 ;;

@@ -6,7 +6,7 @@ A drone explores an unknown warehouse without GPS and records what it sees. A de
 finds the assets in the pictures and puts them on the map. A rover then drives to the suspicious
 assets, in the shortest order, and takes close-ups. The run ends with one HTML report.
 
-Gazebo has no heat, leak or gauge needle. So a fault table in `scenario.yaml` decides which assets
+Gazebo has no heat, leak or gauge needle. So a fault table in the warehouse's file decides which assets
 are suspect and what each close-up shows. Everything else (mapping, detection, navigation, the
 visit order) is real processing.
 
@@ -46,12 +46,14 @@ bottom. To stop everything:
 |---|---|
 | `./run` | Builds the workspace and starts the whole patrol. |
 | `./run NAME=value` | The same, with one setting changed, e.g. `./run HEADLESS=1`. |
+| `./run WAREHOUSE=gen1` | The same in another warehouse: `warehouse` (the first one) or `gen1` .. `gen3`. `gen4` and `gen5` are held back for the final test. |
 | `./run stop` | Stops everything. |
 | `./run logs [N]` | The last N lines of every part, to paste into a chat. |
 | `./run view` | RViz on the running survey (the drone). |
 | `./run view rover` | RViz on the rover: click "2D Goal Pose" and it drives there (step 5). |
 | `./run mapcheck [MAP]` | How well a saved survey map matches the true warehouse (shift, bend, where). |
 | `./run shared [RUN]` | Builds a run's shared map (drone + rover) again, from its recording. |
+| `./run timing [RUN]` | How much of each picture's pose error comes from timing, and how much from SLAM. |
 | `./run shell` | A terminal with ROS 2 and the workspace loaded. |
 | `./run dataset` | Makes the training pictures in Gazebo (step 4). |
 | `./run train` | Trains the YOLO detector on them (step 4). |

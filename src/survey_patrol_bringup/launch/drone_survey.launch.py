@@ -71,6 +71,12 @@ def floor_m2(world_yaml):
     return float(x) * float(y)
 
 
+def warehouse_yaml(context, share):
+    """The chosen warehouse's description: the launch argument, or worlds/warehouse.yaml."""
+    given = context.launch_configurations.get("warehouse_yaml", "")
+    return given or os.path.join(share, "worlds", "warehouse.yaml")
+
+
 def bag_command(out_dir):
     return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap",
             "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
@@ -84,8 +90,7 @@ def _nodes(context):
     mission = Node(package="survey_patrol", executable="survey_mission", namespace=NS,
                    output="screen",
                    parameters=[common, {"out_dir": out_dir, "timeout_min": timeout,
-                                        "floor_m2": floor_m2(os.path.join(share, "worlds",
-                                                                          "warehouse.yaml"))}])
+                                        "floor_m2": floor_m2(warehouse_yaml(context, share))}])
     return [
         Node(package="explore_lite", executable="explore", name="explore_node", namespace=NS,
              output="screen", parameters=[explore_params()]),
@@ -114,6 +119,9 @@ def generate_launch_description():
                               description="where the map and the recording go"),
         DeclareLaunchArgument("timeout_min", default_value="30",
                               description="the longest exploration (minutes)"),
+        DeclareLaunchArgument("warehouse_yaml", default_value="",
+                              description="the warehouse's description (scripts/settings.py "
+                                          "warehouse source); empty: worlds/warehouse.yaml"),
         DeclareLaunchArgument("timing_csv", default_value="",
                               description="each picture's times (survey_camera, the picture "
                                           "timing); empty: none"),

@@ -14,9 +14,20 @@ One description, everything generated from it, so the world and the lists never 
 Copied from ROS2-Gazebo-Simulation (src/px4_sim_bringup/scripts/make_warehouse.py) and made
 smaller: no zones, routes, viewpoints, clutter seeds or gates.
 
+More than one warehouse (docs/PLAN.md part 1, step 2): `warehouse` is the one above; the others
+are in worlds/generated/<name>/ (made by make_layouts.py), each with the same files there:
+warehouse.yaml (its description), warehouse.sdf, warehouse_dataset.sdf, docks.yaml, assets.yaml.
+Every world is called "warehouse" inside, so Gazebo's topic names do not change; PX4 takes the
+world from the folder (scripts/sim.sh). files(name) gives a warehouse's paths.
+
+A generated warehouse's world files (warehouse.sdf, warehouse_dataset.sdf: 0.2 MB each) are not
+kept in git: scripts/sim.sh and ./run dataset write the chosen one's (--name) before they start.
+Its docks.yaml and assets.yaml are kept (scripts/settings.py reads them).
+
 Usage:
-    make_warehouse.py           write every generated file
-    make_warehouse.py --check   exit 1 when a generated file is not up to date
+    make_warehouse.py               write every generated file, of every warehouse
+    make_warehouse.py --name NAME   write the files of one warehouse
+    make_warehouse.py --check       exit 1 when a kept file is not up to date
 """
 
 import argparse
@@ -38,6 +49,9 @@ OUTPUTS = {
     "floor_png": os.path.join(PKG, "models", "warehouse_floor", "concrete.png"),
     "dataset_sdf": os.path.join(PKG, "worlds", "warehouse_dataset.sdf"),
 }
+GENERATED = os.path.join(PKG, "worlds", "generated")
+NOT_KEPT = ("sdf", "dataset_sdf")       # of a generated warehouse: written before a start
+DEFAULT = "warehouse"
 DATASET_WORLD = "warehouse_dataset"
 DATASET_CAMERA = "dataset_camera"
 # The dataset camera: the survey camera's view (OAK-D Lite IMX214: horizontal field of view
@@ -120,9 +134,15 @@ class Layout:
                                        collide=False))
         for pipe in s["pipes"]:
             r = pipe["diameter_m"] / 2
-            self.machines.append(Solid(pipe["id"], (pipe["x"][0], pipe["y"] - r, pipe["z"] - r,
-                                                    pipe["x"][1], pipe["y"] + r, pipe["z"] + r),
-                                       (0.75, 0.75, 0.2), "cylinder_x"))
+            if isinstance(pipe["x"], list):        # along x: y is its place
+                box = (pipe["x"][0], pipe["y"] - r, pipe["z"] - r,
+                       pipe["x"][1], pipe["y"] + r, pipe["z"] + r)
+                shape = "cylinder_x"
+            else:                                  # along y: x is its place
+                box = (pipe["x"] - r, pipe["y"][0], pipe["z"] - r,
+                       pipe["x"] + r, pipe["y"][1], pipe["z"] + r)
+                shape = "cylinder_y"
+            self.machines.append(Solid(pipe["id"], box, (0.75, 0.75, 0.2), shape))
         for asset in s["assets"]:
             parts = self.asset_parts[asset["id"]] = []
             for i, part in enumerate(asset["parts"]):
@@ -184,37 +204,45 @@ def _box_visual(name, box, color, indent):
 
 
 def _rack_link(rack, indent="      "):
-    """A rack: one collision box, and uprights, beams and pallet loads to look at."""
+    """A rack: one collision box, and uprights, beams and pallet loads to look at. Its bays run
+    along its longer side (y, or x when the rack is longer in x)."""
     x0, y0, x1, y1 = (float(v) for v in rack["rect"])
     height, levels = float(rack["height_m"]), int(rack["levels"])
+    along_y = (y1 - y0) >= (x1 - x0)
+    a0, a1, c0, c1 = (y0, y1, x0, x1) if along_y else (x0, x1, y0, y1)
+
+    def box(aa, ab, ca, cb, za, zb):
+        """(along, across) -> a world box."""
+        return (ca, aa, za, cb, ab, zb) if along_y else (aa, ca, za, ab, cb, zb)
     out = [f'{indent}<link name="{rack["id"]}">', f"{indent}  <pose>0 0 0 0 0 0</pose>",
            f'{indent}  <collision name="collision"><pose>{r3((x0 + x1) / 2)} {r3((y0 + y1) / 2)} '
            f"{r3(height / 2)} 0 0 0</pose><geometry><box><size>{r3(x1 - x0)} {r3(y1 - y0)} "
            f"{r3(height)}</size></box></geometry></collision>"]
-    bays = max(1, round((y1 - y0) / 2.7))
-    bay = (y1 - y0) / bays
+    bays = max(1, round((a1 - a0) / 2.7))
+    bay = (a1 - a0) / bays
     orange, blue = (0.95, 0.45, 0.05), (0.15, 0.3, 0.65)
     k = 0
     for i in range(bays + 1):
-        y = y0 + i * bay
-        ya, yb = (y, y + 0.1) if i < bays else (y - 0.1, y)
-        for xa, xb in ((x0, x0 + 0.1), (x1 - 0.1, x1)):
+        a = a0 + i * bay
+        aa, ab = (a, a + 0.1) if i < bays else (a - 0.1, a)
+        for ca, cb in ((c0, c0 + 0.1), (c1 - 0.1, c1)):
             k += 1
-            out.append(_box_visual(f"upright_{k}", (xa, ya, 0, xb, yb, height), orange,
+            out.append(_box_visual(f"upright_{k}", box(aa, ab, ca, cb, 0, height), orange,
                                    indent + "  "))
     for lv in range(1, levels + 1):
         z = height * lv / levels
-        for xa, xb in ((x0, x0 + 0.08), (x1 - 0.08, x1)):
+        for ca, cb in ((c0, c0 + 0.08), (c1 - 0.08, c1)):
             k += 1
-            out.append(_box_visual(f"beam_{k}", (xa, y0, z - 0.12, xb, y1, z), blue, indent + "  "))
+            out.append(_box_visual(f"beam_{k}", box(a0, a1, ca, cb, z - 0.12, z), blue,
+                                   indent + "  "))
     browns = ((0.62, 0.45, 0.25), (0.55, 0.4, 0.22), (0.7, 0.55, 0.32), (0.8, 0.78, 0.72))
     for i in range(bays):
         for lv in range(levels):
             zb = height * lv / levels + (0.0 if lv == 0 else 0.02)
             zt = height * (lv + 1) / levels - 0.3
             k += 1
-            out.append(_box_visual(f"load_{k}", (x0 + 0.1, y0 + i * bay + 0.15, zb, x1 - 0.1,
-                                                 y0 + (i + 1) * bay - 0.15, zt),
+            out.append(_box_visual(f"load_{k}", box(a0 + i * bay + 0.15, a0 + (i + 1) * bay - 0.15,
+                                                    c0 + 0.1, c1 - 0.1, zb, zt),
                                    browns[(i + lv) % 4], indent + "  "))
     out.append(f"{indent}</link>")
     return out
@@ -416,7 +444,8 @@ def sdf_text(lay, dataset=False):
 # --- the lists --------------------------------------------------------------------------------
 
 def docks_yaml_text(lay):
-    docks = [{"id": d["id"], "at": [r3(d["at"][0]), r3(d["at"][1])], "heading_deg": 0.0}
+    docks = [{"id": d["id"], "at": [r3(d["at"][0]), r3(d["at"][1])],
+              "heading_deg": float(d.get("heading_deg", 0.0))}
              for d in lay.spec["docks"]]
     return HEADER + yaml.safe_dump({"size_m": float(lay.spec["dock_size_m"]), "docks": docks},
                                    sort_keys=False, default_flow_style=None)
@@ -450,36 +479,81 @@ def load_spec(path=SOURCE):
         return yaml.safe_load(handle)
 
 
+def files(name=DEFAULT):
+    """{"source": the description, and every OUTPUTS key: its path} of the warehouse `name`.
+    ValueError when there is no such warehouse."""
+    if name == DEFAULT:
+        return dict(OUTPUTS, source=SOURCE)
+    folder = os.path.join(GENERATED, name)
+    if not name or os.sep in name or name.startswith(".") or not os.path.isfile(
+            os.path.join(folder, "warehouse.yaml")):
+        raise ValueError(f"no warehouse {name!r} (have: {', '.join(names())})")
+    return {"source": os.path.join(folder, "warehouse.yaml"),
+            "sdf": os.path.join(folder, "warehouse.sdf"),
+            "dataset_sdf": os.path.join(folder, "warehouse_dataset.sdf"),
+            "docks": os.path.join(folder, "docks.yaml"),
+            "assets": os.path.join(folder, "assets.yaml"),
+            "floor_png": OUTPUTS["floor_png"]}
+
+
+def names():
+    """Every warehouse: the default one first, then the generated ones."""
+    out = [DEFAULT]
+    if os.path.isdir(GENERATED):
+        out += sorted(d for d in os.listdir(GENERATED)
+                      if os.path.isfile(os.path.join(GENERATED, d, "warehouse.yaml")))
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--check", action="store_true",
-                        help="exit 1 when a generated file is not up to date")
+                        help="exit 1 when a kept file is not up to date")
+    parser.add_argument("--name", help="only this warehouse (scenario.yaml warehouse)")
     args = parser.parse_args(argv)
-    try:
-        files = generate()
-    except (ValueError, KeyError) as exc:
-        print(f"warehouse.yaml: {exc}", file=sys.stderr)
-        return 1
     stale = []
-    for key, content in files.items():
-        path = OUTPUTS[key]
+    try:
+        chosen = [args.name] if args.name else names()
+        for name in chosen:
+            files(name)
+    except ValueError as exc:
+        print(f"make_warehouse.py: {exc}", file=sys.stderr)
+        return 1
+    for name in chosen:
+        paths = files(name)
+        try:
+            made = generate(load_spec(paths["source"]))
+        except (ValueError, KeyError) as exc:
+            print(f"{os.path.relpath(paths['source'], PKG)}: {exc}", file=sys.stderr)
+            return 1
+        if args.check and name != DEFAULT:     # its world files are not kept
+            made = {k: v for k, v in made.items() if k not in NOT_KEPT}
+        stale += _write(made, paths, args.check)
+    if stale:
+        print("not up to date (run make_warehouse.py): " + ", ".join(stale), file=sys.stderr)
+        return 1
+    return 0
+
+
+def _write(made, paths, check):
+    """Writes the files that changed; with check, only names them. The names of stale files."""
+    stale = []
+    for key, content in made.items():
+        path = paths[key]
         current = None
         if os.path.exists(path):
             with open(path, "rb") as handle:
                 current = handle.read()
         if current == content:
             continue
-        if args.check:
+        if check:
             stale.append(os.path.relpath(path, PKG))
             continue
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as handle:
             handle.write(content)
         print(f"wrote {os.path.relpath(path, PKG)}")
-    if stale:
-        print("not up to date (run make_warehouse.py): " + ", ".join(stale), file=sys.stderr)
-        return 1
-    return 0
+    return stale
 
 
 if __name__ == "__main__":

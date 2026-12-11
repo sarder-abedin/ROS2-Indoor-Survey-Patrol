@@ -228,11 +228,13 @@ def main(argv=None):
     import cv2   # the system's OpenCV (apt), seen by .venv
 
     mw = common.warehouse()
-    lay = mw.Layout(mw.load_spec())
+    settings = common.settings()
+    paths = settings["files"]          # the chosen warehouse (scenario.yaml warehouse)
+    lay = mw.Layout(mw.load_spec(paths["source"]))
     classes = list(lay.spec["classes"])
-    truth = mw.load_spec()   # warehouse.yaml: where the assets are, to aim the camera
+    truth = lay.spec   # its description: where the assets are, to aim the camera
     assets = [{"at": mw.center([p["box"] for p in a["parts"]])} for a in truth["assets"]]
-    seed = args.seed if args.seed is not None else common.settings()["seeds"].get("dataset", 1)
+    seed = args.seed if args.seed is not None else settings["seeds"].get("dataset", 1)
     rng = random.Random(seed)
     poses = sample_poses(args.count, assets, solids(lay), (lay.w, lay.h), rng)
     n_val = max(1, int(round(args.count * VAL_SHARE)))
@@ -243,9 +245,10 @@ def main(argv=None):
         shutil.rmtree(args.out)
     for part in ("images/train", "images/val", "labels/train", "labels/val", "preview", "work"):
         os.makedirs(os.path.join(args.out, part))
-    world_file = mw.OUTPUTS["dataset_sdf"]
+    mw.main(["--name", settings["warehouse"]])   # its world files (not kept in git)
+    world_file = paths["dataset_sdf"]
     print(f"dataset: {args.count} pictures (seed {seed}), {n_val} for validation, "
-          f"into {args.out}")
+          f"warehouse {settings['warehouse']}, into {args.out}")
     print("dataset: starting Gazebo with the dataset world (log: work/gazebo.log) ...")
     gz = Gazebo(world_file, mw.DATASET_WORLD, os.path.join(args.out, "work"), mw.DATASET_TOPIC)
     w, h = mw.DATASET_IMAGE

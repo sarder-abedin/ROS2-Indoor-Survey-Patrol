@@ -41,7 +41,7 @@ def _nodes(context):
                    output="screen",
                    parameters=[common, {
                        "out_dir": out_dir, "timeout_min": float(cfg["timeout_min"]),
-                       "floor_m2": _floor_m2(share), "lands": False,
+                       "floor_m2": _floor_m2(context, share), "lands": False,
                        "dock_x": x, "dock_y": y, "dock_yaw": yaw,
                        "track_csv": os.path.join(out_dir, "track.csv"),
                        "end_pose_file": os.path.join(out_dir, "end_pose.yaml"),
@@ -76,15 +76,18 @@ def _drone_explore(share):
     return _load(share, "drone_survey.launch.py").explore_params()
 
 
-def _floor_m2(share):
-    return _load(share, "drone_survey.launch.py").floor_m2(
-        os.path.join(share, "worlds", "warehouse.yaml"))
+def _floor_m2(context, share):
+    survey = _load(share, "drone_survey.launch.py")
+    return survey.floor_m2(survey.warehouse_yaml(context, share))
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("out_dir", default_value="~/survey_logs/latest/survey/rover",
                               description="where the rover's map, track and end pose go"),
+        DeclareLaunchArgument("warehouse_yaml", default_value="",
+                              description="the warehouse's description (scripts/settings.py "
+                                          "warehouse source); empty: worlds/warehouse.yaml"),
         DeclareLaunchArgument("timeout_min", default_value="30",
                               description="the longest exploration (minutes)"),
         DeclareLaunchArgument("x", default_value="0.0", description="the dock in the map, m"),

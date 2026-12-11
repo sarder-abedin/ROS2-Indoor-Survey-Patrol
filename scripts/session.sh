@@ -146,15 +146,19 @@ if [ -n "${DRY_RUN:-}" ]; then
         echo "tab ${entry%%|*}: part ${rest%%|*}: ${rest#*|}"
     done
     echo "logs: $LOG_DIR"
+    echo "warehouse: $WAREHOUSE"
     exit 0
 fi
 
 mkdir -p "$LOG_DIR"
 ln -sfn "$LOG_DIR" "$HOME/survey_logs/latest"
+# the warehouse this run is in: the tools after the run (mapcheck, screen, shared) read it
+echo "$WAREHOUSE" > "$LOG_DIR/warehouse.txt"
 # Everything a part needs from this start: the settings and where the logs go
 ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
       "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" "SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN"
-      "ROVER_MAP=$ROVER_MAP" "SURVEY=$SURVEY" "DISPATCH=$DISPATCH")
+      "ROVER_MAP=$ROVER_MAP" "SURVEY=$SURVEY" "DISPATCH=$DISPATCH"
+      "WAREHOUSE=$WAREHOUSE" "FINAL_TEST=$FINAL_TEST")
 "${TMUX_CMD[@]}" -f /dev/null new-session -d -s "$SESSION" -n "${TABS[0]}" -c "$REPO" \
     "$(printf '%q ' "${ENVS[@]}")${CMDS[0]}"
 # a tab whose program stopped stays on screen, so its error can be read

@@ -234,3 +234,6 @@ weights/
 # step 4: the screening data (training pictures, trained models) and the pinned uv
 data/
 .tools/
+
+# a generated warehouse's world files: written before a start (make_warehouse.py --name)
+src/survey_patrol_bringup/worlds/generated/*/*.sdf

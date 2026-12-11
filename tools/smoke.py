@@ -6,7 +6,8 @@
   shellcheck      every shell script (skipped with a note when shellcheck is not installed)
   xmllint         every .sdf, .xml, .config, package.xml is well-formed (skipped without xmllint)
   YAML            every .yaml / .rviz / .repos parses
-  generated       the warehouse files are current (make_warehouse.py --check)
+  generated       the warehouse files are current (make_warehouse.py --check), and the generated
+                  warehouses are what their seeds make (make_layouts.py --check)
   settings        scenario.yaml is valid (settings.py check)
 Exit 1 when one check failed.
 """
@@ -79,6 +80,9 @@ def main():
     results.append(not bad)
     results.append(run("generated warehouse files are current",
                        [sys.executable, "src/survey_patrol_bringup/scripts/make_warehouse.py",
+                        "--check"]))
+    results.append(run("generated warehouses are what their seeds make",
+                       [sys.executable, "src/survey_patrol_bringup/scripts/make_layouts.py",
                         "--check"]))
     results.append(run("scenario.yaml", [sys.executable, "scripts/settings.py", "check"]))
     failed = results.count(False)

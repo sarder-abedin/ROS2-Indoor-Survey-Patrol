@@ -193,6 +193,17 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-11: more than one warehouse (docs/PLAN.md part 1, step 2). `make_layouts.py` makes
+  gen1 .. gen5 from seeds, each checked (no overlaps; the rover reaches every dock and floor
+  asset; the drone reaches every asset within 4 m at 1.5 to 2.5 m; all 7 classes). gen4 and gen5
+  are held back: they start only with `final_test: true`. `scenario.yaml warehouse` chooses one
+  (`./run WAREHOUSE=gen1`): the Gazebo world (PX4 takes it from the warehouse's folder; every
+  world is called "warehouse", so no topic changes), the docks, the true assets, the fault table
+  (moved from scenario.yaml into the warehouse's file: it names places in one building) and the
+  floor area follow it. A run writes `warehouse.txt`; `mapcheck`, `screen`, `shared` and
+  `rover_map: latest` use the run's own warehouse. Racks may run along x, pipes along y, docks
+  face any heading. A generated warehouse's world files are written before a start (not kept in
+  git). Tested without Gazebo only.
 - 2026-12-11: a design review replaces the run-by-run fixes (docs/PLAN.md part 1). The fixes of
   PRs #41 to #50 were each chosen from one run's truth on one warehouse; the faults came from the
   design: the drone's 2D slice SLAM (B1), its barometer height (B2), its position going in a
@@ -555,8 +566,11 @@ Newest first:
 
 1. Step 1 of docs/PLAN.md part 1: a new run `./run SURVEY=1`, then `./run timing`. It says how
    large the timing part of the picture pose error is.
-2. Step 2: the warehouse generator (5 warehouses, 2 held back).
-3. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in the new
+2. Step 2: one run in each of gen1 .. gen3 (`./run WAREHOUSE=gen1 SURVEY=1`), then `./run mapcheck`
+   and `./run timing` on each. gen2 starts facing north: it shows whether PX4 and SLAM agree on
+   the heading.
+3. Step 3: record the raw sensors, compare RTAB-Map and MOLA on the recordings.
+4. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in the new
    run (`grep -A1 "Check 2" ~/survey_logs/latest/map_rover.log`).
 
 ## Steps

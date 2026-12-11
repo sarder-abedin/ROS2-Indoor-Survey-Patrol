@@ -349,7 +349,7 @@ def main(argv=None):
     run = os.path.realpath(args.run)
     common.need_file(os.path.join(run, "survey", "map.yaml"),
                      "No survey map there. Run a survey first: ./run")
-    height = common.settings()["flight_height_m"]
+    height = common.settings(run)["flight_height_m"]
     build(run, height)
     return 0
 

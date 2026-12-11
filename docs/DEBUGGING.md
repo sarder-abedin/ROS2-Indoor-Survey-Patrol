@@ -596,6 +596,15 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 
 ## 11. The map
 
+### `cat ~/survey_logs/latest/warehouse.txt`
+
+- **When:** to know which warehouse a run was in (docs/PLAN.md part 1, step 2). `./run mapcheck`
+  prints it as its first line. A run made before step 2 has no file: it was in `warehouse`.
+- **If mapcheck shows the whole map off:** the map is scored against the warehouse of its run's
+  `warehouse.txt`. A wrong file there gives a wrong score.
+- **If a held-back warehouse is refused:** gen4 and gen5 start only with `FINAL_TEST=1`. They are
+  for the final test only (docs/PLAN.md 1.3, step 10).
+
 ### `./run mapcheck` (another map: `./run mapcheck <map.yaml or run folder>`)
 
 - **When:** after a survey, or when the rover's position is wrong everywhere.

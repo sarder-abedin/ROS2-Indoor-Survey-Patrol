@@ -23,7 +23,8 @@ case "$WHAT" in
     flight) cmd=(ros2 launch survey_patrol_bringup drone_flight.launch.py "height_m:=$HEIGHT") ;;
     survey) cmd=(ros2 launch survey_patrol_bringup drone_survey.launch.py "out_dir:=$OUT"
                  "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}"
-                 "timing_csv:=$LOG/picture_timing.csv") ;;
+                 "timing_csv:=$LOG/picture_timing.csv"
+                 "warehouse_yaml:=$(cfg warehouse source)") ;;
     *) echo "usage: drone.sh slam|flight|survey" >&2; exit 2 ;;
 esac
 if [ -n "${DRY_RUN:-}" ]; then

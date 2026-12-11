@@ -24,9 +24,11 @@ def load_module(name, path):
     return module
 
 
-def settings():
-    """scenario.yaml, checked (scripts/settings.py)."""
-    return load_module("survey_settings", os.path.join(REPO, "scripts", "settings.py")).load()
+def settings(run=None):
+    """scenario.yaml, checked (scripts/settings.py). With a run folder: with the warehouse that
+    run ran in (its warehouse.txt), so a run is always scored against its own building."""
+    module = load_module("survey_settings", os.path.join(REPO, "scripts", "settings.py"))
+    return module.load_for_run(run) if run else module.load()
 
 
 def warehouse():

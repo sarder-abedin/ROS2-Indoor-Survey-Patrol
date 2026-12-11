@@ -70,13 +70,15 @@ def test_unknown_dock_and_model_are_refused(tmp_path, base):
         settings.load(write(tmp_path, base), environ={})
 
 
-def test_a_fault_must_name_a_real_asset(tmp_path, base):
-    base["faults"] = [{"class": "motor", "at": [5, 5], "suspect": "x", "close_up": "confirmed"}]
+def test_a_fault_must_name_a_real_asset():
+    """The fault table is in the warehouse's file (docs/PLAN.md part 1, step 2)."""
+    assets = settings.make_warehouse.files()["assets"]
+    fault = {"class": "motor", "at": [5, 5], "suspect": "x", "close_up": "confirmed"}
     with pytest.raises(SettingsError, match="no motor within"):
-        settings.load(write(tmp_path, base), environ={})
-    base["faults"][0]["class"] = "robot"
+        settings._faults([fault], "warehouse.yaml", assets)
     with pytest.raises(SettingsError, match="is not one of"):
-        settings.load(write(tmp_path, base), environ={})
+        settings._faults([dict(fault, **{"class": "robot"})], "warehouse.yaml", assets)
+    assert settings._faults([dict(fault, at=[38.0, 27.0])], "warehouse.yaml", assets)
 
 
 def test_bridge_config_is_filled_in():

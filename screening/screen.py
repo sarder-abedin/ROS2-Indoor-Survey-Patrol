@@ -43,7 +43,6 @@ from screening import shared  # noqa: E402
 NS = "drone"
 TOPICS = {f"/{NS}/survey/{t}": t for t in ("image", "depth", "camera_pose", "camera_info",
                                            "depth_info")}
-TRUTH = os.path.join(common.BRINGUP, "maps", "warehouse_assets.yaml")
 PASS = 0.8   # precision and recall the step's test asks for
 
 
@@ -236,10 +235,10 @@ def main(argv=None):
                      "No closed survey recording there. Run a survey first: ./run")
     common.need_file(args.model, "Train the detector first: ./run dataset, then ./run train")
 
-    settings = common.settings()
+    settings = common.settings(os.path.realpath(args.run))
     drone = settings["fleet"]["drone"]
     dock = (drone.x, drone.y, drone.heading_deg)
-    with open(TRUTH) as handle:
+    with open(settings["files"]["assets"]) as handle:
         truth = yaml.safe_load(handle)
     classes = truth["classes"]   # the class names only (they are also in the model)
 

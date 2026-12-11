@@ -272,16 +272,19 @@ def main(argv=None):
                         "saved map)")
     args = parser.parse_args(argv)
     try:
-        s = settings.load()
         map_yaml = resolve_map(args.map)
+        # the truth of the warehouse that map was made in (the run's warehouse.txt)
+        s = settings.load_for_run(settings.run_of(map_yaml))
     except settings.SettingsError as exc:
         print(f"mapcheck: {exc}", file=sys.stderr)
         return 1
     drone = s["fleet"]["drone"]
     # the rover's layer of the shared map holds what is near the floor, not the drone's slice
     band = ROVER_BAND_M if os.path.basename(map_yaml) == "rover_map.yaml" else None
+    spec = make_warehouse.load_spec(s["files"]["source"])
     result = check(map_yaml, (drone.x, drone.y), drone.heading_deg, s["flight_height_m"],
-                   band=band)
+                   spec=spec, band=band)
+    print(f"warehouse: {s['warehouse']}")
     print(report(result))
     return 0
 
