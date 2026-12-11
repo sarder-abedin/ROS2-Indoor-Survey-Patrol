@@ -559,6 +559,24 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **How to read it:** the recording: its topics and message counts (the pictures). An error about
   a missing `metadata.yaml`: the recording was not closed; `ros2 bag reindex` rebuilds it.
 
+### `./run timing` (the picture timing, docs/PLAN.md part 1, step 1)
+
+- **When:** after a survey, to see how much of a picture's pose error comes from time (the pose
+  belongs to another moment than the picture) and how much from SLAM. Only runs made with step 1
+  have the two files it reads: `picture_timing.csv` (survey_camera) and `drone_truth_sim.csv`
+  (truth_check, Gazebo's true pose with Gazebo's time). Simulation only.
+- **How to read it:** `picture taken -> published` is the delay in the node; `picture taken -
+  time of its SLAM pose` above 0 means the pose is older than the picture. `TIMING` is how far
+  the drone truly moved between the two moments, `SLAM` how far the pose was from the truth at its
+  own moment, `TOTAL` both. The last two lines compare the timing part with the pose target and
+  show what the heading and tilt errors do to a point 5 m away. The numbers per picture are in
+  `survey/timing_pictures.csv`.
+- **If it says "is missing":** the run is older than step 1, or the survey did not start.
+- **If few pictures are scored:** the true pose did not come for a time (`grep truth_check
+  ~/survey_logs/latest/slam_drone.log`).
+- **If `sim` is `nan` in `picture_timing.csv`:** Gazebo's clock did not reach survey_camera
+  (`ros2 topic hz /drone/clock`; the bridge part). Then the times cannot be turned into Gazebo's.
+
 ## 10. ROS 2 discovery and the network
 
 ### `nstat -az UdpRcvbufErrors`

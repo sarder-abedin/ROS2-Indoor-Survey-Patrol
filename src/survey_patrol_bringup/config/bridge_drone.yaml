@@ -43,3 +43,13 @@
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
   lazy: true
+
+# Gazebo's clock, for the picture timing (docs/PLAN.md part 1, step 1): survey_camera writes
+# Gazebo's time when each picture arrives. On drone/clock, not /clock: no node uses Gazebo's time
+# yet (use_sim_time stays false until step 4), and a /clock topic must not change that.
+- ros_topic_name: "drone/clock"
+  gz_topic_name: "/world/{world}/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA

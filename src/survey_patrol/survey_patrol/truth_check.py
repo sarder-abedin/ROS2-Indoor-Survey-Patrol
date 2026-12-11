@@ -19,6 +19,11 @@ not say which position was right. Gazebo knows: this node compares.
                      20261207_151635: in the last turn to the dock the rover moved 1.39 m, the
                      map position 0.36 m; the heading was right. The speeds show which sensor
                      misses the motion.
+       <stamped_csv> when the parameter stamped_csv is set: every true pose as Gazebo sent it,
+                     with Gazebo's time (sim_t; the CSV above has this computer's time) and the
+                     height and tilt: sim_t, x, y, z (world, m), yaw, roll, pitch (rad); x, y, yaw
+                     in the map frame. For the picture timing (screening/timing.py, docs/PLAN.md
+                     part 1, step 1): a picture carries Gazebo's time.
 
 The drone has one too (docs/PLAN.md phase 0, source SLAM): its CSV has the same columns (amcl_*
 is then the SLAM pose; the speeds of the wheels and the lidar stay nan).
@@ -26,7 +31,7 @@ is then the SLAM pose; the speeds of the wheels and the lidar stay nan).
 Parameters: model (the robot's name in Gazebo, for the log), source (AMCL or SLAM, for the
 log), origin_x, origin_y, origin_yaw (where
 the map's origin is in Gazebo's world: the drone's dock, where slam_toolbox started), warn_m,
-report_s, warn_every_s, csv. The arithmetic (to_map, error, yaw_of) has no ROS in it:
+report_s, warn_every_s, csv, stamped_csv. The arithmetic (to_map, error, yaw_of) has no ROS in it:
 tests/test_dispatch.py.
 """
 
@@ -46,6 +51,14 @@ def to_map(world_pose, origin):
 def error(a, b):
     """(distance m, heading difference rad) between two (x, y, yaw) poses."""
     return math.hypot(a[0] - b[0], a[1] - b[1]), abs(_wrap(a[2] - b[2]))
+
+
+def roll_pitch_of(q):
+    """(roll, pitch) of a quaternion (x, y, z, w), in rad."""
+    x, y, z, w = q
+    roll = math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y))
+    pitch = math.asin(max(-1.0, min(1.0, 2.0 * (w * y - z * x))))
+    return roll, pitch
 
 
 def yaw_of(q):
@@ -96,6 +109,10 @@ def main(args=None):
             self.last_true = None          # (monotonic time, x, y) at the last check
             self.true_speed = math.nan
             self.out = open(csv, "a", buffering=1) if csv else None
+            stamped = os.path.expanduser(str(p("stamped_csv", "").value))
+            self.stamped = open(stamped, "a", buffering=1) if stamped else None
+            if self.stamped is not None and self.stamped.tell() == 0:
+                self.stamped.write("sim_t,x,y,z,yaw,roll,pitch\n")
             if self.out is not None and self.out.tell() == 0:
                 self.out.write("t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m,"
                                "error_deg,true_speed,wheel_speed,scan_speed\n")
@@ -117,8 +134,14 @@ def main(args=None):
         def on_truth(self, msg):
             self.messages += 1
             t, r = msg.pose.position, msg.pose.orientation
-            self.truth = to_map((t.x, t.y, yaw_of((r.x, r.y, r.z, r.w))), self.origin)
+            q = (r.x, r.y, r.z, r.w)
+            self.truth = to_map((t.x, t.y, yaw_of(q)), self.origin)
             self.truth_t = time.monotonic()
+            if self.stamped is not None:
+                roll, pitch = roll_pitch_of(q)
+                stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+                self.stamped.write(f"{stamp:.3f},{self.truth[0]:.4f},{self.truth[1]:.4f},"
+                                   f"{t.z:.4f},{self.truth[2]:.5f},{roll:.5f},{pitch:.5f}\n")
 
         def on_wheels(self, msg):
             self.wheel_speed = msg.twist.twist.linear.x

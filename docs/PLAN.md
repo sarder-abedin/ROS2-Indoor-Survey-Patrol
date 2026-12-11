@@ -1,4 +1,155 @@
-# Plan: one shared map from the drone and the rover (option B)
+# Plan
+
+Part 1 is the current plan: a design review of how the drone finds its position (B), when each
+picture was taken (B4) and how the machines are found (E). Part 2 is the earlier plan (option B,
+PRs #45 to #50). It is kept because its findings are the evidence for part 1.
+
+# Part 1: design review, B, B4 and E
+
+## 1.1 Why a design review
+
+PRs #41 to #50 fixed one fault at a time. Each fix came from one run compared with Gazebo's
+truth. No robot reads the truth, but every change was chosen after looking at it, on one
+warehouse. So the system was fitted to the runs we saw. The faults came from the design:
+
+| Id | Design error | Evidence | Effect |
+|---|---|---|---|
+| B1 | The drone finds its place from a flat cut of its 3D lidar at the flying height | `slam_drone.yaml`, `pointcloud_to_laserscan` | Most of what it sees is not used; objects below and above the cut are not in the map |
+| B2 | Its height comes from the barometer | `scripts/sim.sh`: `EKF2_HGT_REF 0` | The height drifts (`shared.txt`: the floor per keyframe moves) |
+| B3 | Its position goes in a circle: SLAM -> PX4 (`EKF2_EV_CTRL 9`) -> PX4's odometry -> `ekf_drone.yaml` -> SLAM | `ekf_drone.yaml` odom0 | It checks itself with its own answer; an error can feed itself (the runaway after landing) |
+| B4 | A picture's pose is the latest one when the picture arrives, not the one when it was taken; its time is rewritten | `survey_camera.py`: `lookup_transform(..., Time())`, `stamp = now()`; `drone_frames.py` rewrites the sensor times | The pose belongs to another moment; the size of this is not known |
+| E1 | A machine's place = one box centre + one depth value + the pose; the parts are not measured apart | `screening/assets.py` | Nobody knows which part makes the error |
+| E2 | The detector is trained on pictures of this warehouse | `./run dataset` | No proof that it works in another building |
+
+The rest of the review (A: how the work is done, C: the rover, D: the map, F: checks that need
+the truth) waits until these are done. A2 (more than one warehouse) is needed now, in a small
+form: section 1.3.
+
+## 1.2 The rules for every step
+
+1. **Measure first.** A step starts by measuring the problem. If it is small, the step moves down.
+2. **Targets are fixed before the test.** The values below are proposals; the user decides.
+3. **More than one warehouse.** A result counts only when it holds on the development warehouses.
+   The pass or fail is on the held-back warehouses, which are used for nothing else.
+4. **Gazebo's truth only scores.** No setting is chosen by looking at one run's truth.
+5. **Ready-made, tested methods** before own code.
+
+## 1.3 The steps, in order
+
+Each step is one pull request. After each step: a summary of what was done, and the test the user
+runs.
+
+### Step 1 (B4): measure the picture timing error
+
+What: for each picture, write the moment it was taken (Gazebo's time on the colour and depth
+pictures), the moment it arrived, and the time of the pose it got. Write Gazebo's true pose with
+Gazebo's time. `./run timing RUN` then splits each picture's pose error into:
+
+* **timing**: how far the drone truly moved between the pose's moment and the picture's moment;
+* **SLAM**: how far the pose was from the truth at its own moment;
+* **height** and **tilt** at the picture's moment.
+
+Status: built (`screening/timing.py`, `picture_timing.csv`, `drone_truth_sim.csv`,
+`/drone/clock`); tested on made-up runs; waiting for a real run.
+
+Test: one `./run SURVEY=1`, then `./run timing`. Outcome: if the timing part is small next to the
+target (1.4), B4 step 4 moves to the end.
+
+### Step 2 (A2, small): a warehouse generator
+
+What: a script makes 5 warehouses in the format of `worlds/warehouse.yaml`: other sizes, rack
+rows, walls, machine places and machine types, from a seed. 3 are for development, 2 are held
+back. `./run` can start any of them. The true asset list comes from the same file, as now.
+
+Test: each warehouse loads in Gazebo; the drone takes off and lands on its dock; `mapcheck` and
+the asset list work on it.
+
+### Step 3 (B): compare two 3D methods on recordings
+
+What: record the drone's raw sensors (3D lidar, IMU, colour, depth) in a flight with the current
+system. Then run each candidate on the same recordings, with no flight change:
+
+* **RTAB-Map** (`rtabmap_ros`): lidar odometry with the IMU, 3D loop closure; can add the camera.
+* **MOLA** (`mola_lidar_odometry`): 3D lidar odometry.
+
+Both are in the Lyrical release list. Score: the pose error against the truth (median, 95 %,
+largest, height), jumps above 0.5 m, processor load. Choose on the 3 development warehouses.
+
+### Step 4 (B4): one clock
+
+What: all nodes use Gazebo's time (`use_sim_time`, `/clock` from the bridge); the code no longer
+rewrites the sensor times. Needed by step 5: a lidar-IMU method needs true sensor times. Risk:
+PX4 SITL and MAVROS with Gazebo's time; check first.
+
+Test: the timing part of step 1 falls to the size of one camera frame or less.
+
+### Step 5 (B): connect the chosen 3D method
+
+What:
+
+1. SLAM uses only the drone's own sensors: 3D lidar + IMU from Gazebo, not PX4's estimate. This
+   breaks the circle (B3).
+2. PX4 takes x, y, **height** and heading from SLAM (`EKF2_EV_CTRL` horizontal + vertical +
+   heading, `EKF2_HGT_REF` vision; check on PX4 v1.17). The barometer is no longer the height
+   source (B2). The rangefinder stays as an independent check of the height.
+3. The flat maps for Nav2 and explore_lite are cut from the 3D map (B1).
+4. The pictures and the shared map take SLAM's final, optimized poses. This replaces the
+   correction code of PR #49.
+5. When SLAM loses its place: PX4 holds on optical flow and the rangefinder, then lands. Tested.
+
+Test: the targets of 1.4 on the 3 development warehouses.
+
+### Step 6 (B4): each picture's pose at its own moment
+
+What: the pose, tilt and height are looked up at the picture's time (wait for the pose if it is
+not there yet), and the colour and depth pictures are paired by time.
+
+Test: step 1's numbers again: the timing part is near zero.
+
+### Step 7 (E1): measure each part of the asset error
+
+What: for each detection, against the true asset: the pose error at the picture, the depth error
+(measured distance against the true distance), the box error (the box against the asset's true
+place in the picture), the class, and the merge of several views. `./run` prints which part is
+the largest.
+
+### Step 8 (E1): fix the largest part
+
+What the measurement shows decides. Candidates: depth over the whole object, not one point;
+several views combined (triangulation, with a check for outliers); the asset's place from the 3D
+map of step 5.
+
+### Step 9 (E2): train on several warehouses
+
+What: training pictures from the 3 development warehouses, with changes in light, colours and
+machine places. Test on the 2 held-back warehouses only.
+
+### Step 10: the final test
+
+All targets of 1.4 on the 2 held-back warehouses, with the settings frozen before the test.
+
+## 1.4 Targets (proposals; the user decides)
+
+| What | Target |
+|---|---|
+| Drone pose at the picture's moment | median 0.10 m or less, 95 % 0.25 m or less |
+| Drone height at the picture's moment | 0.10 m or less (95 %) |
+| Drone heading at the picture's moment | 1 deg or less (95 %) |
+| Jumps | none above 0.5 m |
+| Asset place | 0.5 m or less from the true place |
+| Assets found | precision and recall 0.8 or more, each class |
+| Load | SLAM and Gazebo together run on the user's computer at the real-time factor of today |
+
+## 1.5 Unverified in part 1
+
+* `rtabmap_ros` and `mola_lidar_odometry` install and run on the user's computer (they are in the
+  Lyrical release list; nothing more is checked).
+* PX4 v1.17 SITL and MAVROS work with `use_sim_time`.
+* The `EKF2_EV_CTRL` and `EKF2_HGT_REF` values for vision height on PX4 v1.17.
+* Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it (step 1
+  relies on it; its first run shows it).
+
+# Part 2 (earlier): one shared map from the drone and the rover (option B)
 
 This plan replaces the run-by-run tuning of steps 3 to 6. Each phase has a test. A phase is done
 only when its test passes in a real run. When a test fails, the next change comes from a
