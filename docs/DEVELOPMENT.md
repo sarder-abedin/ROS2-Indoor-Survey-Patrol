@@ -193,6 +193,19 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-15: `./run compare` fixed after its first real run (20261215_094443). MOLA's CLI 3.7.0
+  requires `--state-estimator-param-file`; it stopped at once, and the replay did not notice (the
+  exit code was not read). Now it gets the file MOLA's own docs use with this pipeline
+  (`state-estimation-simple.yaml`), a method that fails or writes no poses is reported as FAILED,
+  and an old result is removed before a replay, so it is never scored as a new one. The raw
+  recording itself worked: 603 s, 1.0 GB, the lidar at 10 a second, the IMU at 246 a second (the
+  IMU topic name is now checked). RTAB-Map gave no pose: rosbag2 replays each topic with the QoS
+  it was recorded with (the bridge's best effort), and RTAB-Map's example subscribes reliable
+  (`qos: 1`), which gets nothing from a best-effort publisher (rtabmap_odom icp_odometry.cpp:
+  `reliability(qos())`). Its IMU queue overflowed ("Dropping imu data!"). The replay now publishes
+  the sensors reliable (a QoS override file), which serves both kinds of subscriber, and no longer
+  replays the true pose. An empty result now says "no poses", not "no true pose". The TF_OLD_DATA
+  warnings in the same log are not explained yet: the next replay shows if they remain.
 - 2026-12-11: step 1 result in docs/PLAN.md (run 20261211_094222): the picture timing adds only
   0.02 m (median), 0.06 m (95 %); SLAM's live pose is the large error (0.26 m, 1.06 m); PX4's
   barometer height was 0.79 m off (the floor 0.55 m too high in the drone's 3D data). Step 6 moves

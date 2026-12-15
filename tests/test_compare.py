@@ -229,3 +229,83 @@ def test_the_rtabmap_replay_uses_the_examples_settings_and_no_truth():
     assert module.IMU_RAW == "/drone/imu/raw"                      # the cleaned IMU
     assert module.LIDAR_XYZ == ("0", "0", "0.30")                  # models/x500_survey
     assert module.mapping("/x")["database_path"] == "/x/rtabmap.db"
+
+
+def fake_tools(tmp_path, mola_body):
+    """`ros2` and `mola-lidar-odometry-cli` stand-ins on PATH: ros2 gives a package prefix, the
+    MOLA stand-in runs mola_body (sh) and records its arguments."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ros2").write_text("#!/bin/sh\necho /opt/ros/lyrical\n")
+    (bin_dir / "mola-lidar-odometry-cli").write_text(
+        "#!/bin/sh\necho \"$@\" > \"%s\"\n%s\n" % (tmp_path / "args.txt", mola_body))
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "0_raw.mcap").write_text("")
+    out = tmp_path / "out"
+    out.mkdir()
+    return str(bin_dir), str(raw), str(out)
+
+
+def test_mola_gets_the_state_estimator_it_requires_and_a_failure_is_reported(tmp_path):
+    """Run 20261215_094443: mola-lidar-odometry-cli 3.7.0 stopped at once with
+    "--state-estimator-param-file is required", and the replay went on as if it had run."""
+    import pytest
+    bin_dir, raw, out = fake_tools(tmp_path, "exit 106")
+    with mock.patch.dict(os.environ, {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}):
+        with open(os.path.join(out, "log.txt"), "w") as log, pytest.raises(RuntimeError) as err:
+            compare.run_mola(raw, out, log)
+    assert "ended with 106" in str(err.value)
+    args = (tmp_path / "args.txt").read_text().split()
+    estimator = args[args.index("--state-estimator-param-file") + 1]
+    assert estimator == ("/opt/ros/lyrical/share/mola_lidar_odometry/state-estimator-params/"
+                         "state-estimation-simple.yaml")
+
+
+def test_mola_that_writes_no_poses_is_a_failure_and_an_old_result_is_removed(tmp_path):
+    import pytest
+    bin_dir, raw, out = fake_tools(tmp_path, "exit 0")
+    old = os.path.join(out, "mola.tum")
+    with open(old, "w") as handle:
+        handle.write("1 0 0 0 0 0 0 1\n")
+    with mock.patch.dict(os.environ, {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}):
+        with open(os.path.join(out, "log.txt"), "w") as log, pytest.raises(RuntimeError) as err:
+            compare.run_mola(raw, out, log)
+    assert "wrote no poses" in str(err.value) and not os.path.exists(old)
+
+
+def test_mola_that_runs_gives_its_poses(tmp_path):
+    bin_dir, raw, out = fake_tools(tmp_path, "")
+    tum = os.path.join(out, "mola.tum")
+    with open(tmp_path / "bin" / "mola-lidar-odometry-cli", "a") as handle:
+        handle.write("echo '1 0 0 0 0 0 0 1' > '%s'\n" % tum)
+    with mock.patch.dict(os.environ, {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}):
+        with open(os.path.join(out, "log.txt"), "w") as log:
+            path, cpu = compare.run_mola(raw, out, log)
+    assert path == tum and cpu >= 0.0
+
+
+def test_an_empty_result_says_the_method_gave_no_poses(tmp_path):
+    """Run 20261215_094443: RTAB-Map's odom.tum was there but empty, and the report said "no pose
+    has a true pose at its moment", which points at the truth, not at the method."""
+    run = tmp_path / "20261215_094443"
+    (run / "survey" / "compare" / "rtabmap").mkdir(parents=True)
+    (run / "drone_truth_sim.csv").write_text("sim_t,x,y,z,yaw,roll,pitch\n100,0,0,0,0,0,0\n")
+    (run / "survey" / "compare" / "rtabmap" / "odom.tum").write_text("")
+    compare.main([str(run), "--score-only"])
+    text = (run / "survey" / "compare.txt").read_text()
+    assert "rtabmap-odom: no poses (" in text and "the method gave none" in text
+
+
+def test_the_replay_publishes_the_sensors_reliable():
+    """Run 20261215_094443: rosbag2 replayed the sensors best effort (as the bridge published
+    them), and RTAB-Map's reliable subscription got no scan. The replay now publishes them
+    reliable, which serves reliable and best-effort subscribers alike."""
+    import yaml
+    overrides = yaml.safe_load(compare.qos_overrides())
+    assert set(overrides) == {"/drone/points", "/drone/imu/raw", "/drone/clock"}
+    for profile in overrides.values():
+        assert profile["reliability"] == "reliable" and profile["history"] == "keep_last"
+    assert "/drone/truth/pose" not in compare.REPLAYED     # the truth is never replayed
