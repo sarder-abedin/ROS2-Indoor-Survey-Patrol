@@ -127,6 +127,15 @@ What it shows, and what it does not:
   is easier than on a real drone. These errors are a lower bound. The IMU has noise (PX4's
   x500_base model).
 * NOT shown: other warehouses (1.3 asks for the 3 development warehouses), and the take-off.
+* The RTAB-Map rows are NOT trustworthy: the simulation was still running during the replay, in the
+  same ROS domain with the same topic and frame names. RTAB-Map saw the live drone's transforms
+  (2.5 million TF_OLD_DATA warnings) and the live cloud publisher. The replay now runs in its own
+  ROS domain (42). The live simulation also took processor time, so RTAB-Map's 2.7 scans a second
+  may be too low. MOLA reads the recording file directly and was not affected, except for its
+  processor time. RTAB-Map must be replayed again.
+* RTAB-Map from apt is built without libpointmatcher: its example's `Icp/Strategy 1` falls back to
+  0 (PCL's ICP) with a warning. The comparison therefore tests RTAB-Map as installed, not the
+  example as written.
 * The optimized path of RTAB-Map (`rtabmap-final`) was scored wrongly in this run: RTAB-Map's
   mapPath gives all poses one time stamp. Fixed: each node now gets its own time (`info`).
 

@@ -230,6 +230,18 @@ def run_mola(raw_dir, out_dir, log):
 # scan at all ("Dropping imu data!": its IMU queue overflowed). A reliable publisher serves both
 # kinds of subscriber, so the replay publishes the sensors reliable.
 REPLAYED = ("/drone/points", "/drone/imu/raw", "/drone/clock")
+# The replay's own ROS domain. The live simulation uses ROS's default domain (0; scripts/env.sh sets
+# none), with the same topic and frame names. In runs 20261215_094443 and 20261215_120116 the
+# simulation was still running during the replay: RTAB-Map saw the live bridge's /drone/points
+# ("offering incompatible QoS") and the live drone's transforms (2.5 million TF_OLD_DATA
+# warnings). In another domain the two cannot see each other. Fast DDS takes its ports from the
+# domain (config/fastdds_localhost.xml gives the peer address only), so discovery still works.
+REPLAY_DOMAIN = os.environ.get("SURVEY_COMPARE_DOMAIN", "42")
+
+
+def replay_env():
+    """The environment of the replay's processes: the project's, in the replay's own domain."""
+    return dict(os.environ, ROS_DOMAIN_ID=REPLAY_DOMAIN)
 
 
 def qos_overrides():
@@ -245,7 +257,8 @@ def run_rtabmap(raw_dir, out_dir, log, settle_s=5.0):
             os.remove(os.path.join(out_dir, name))
     launch = subprocess.Popen(["ros2", "launch", "survey_patrol_bringup",
                                "compare_rtabmap.launch.py", f"out_dir:={out_dir}"],
-                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                              stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                              env=replay_env())
     time.sleep(settle_s)      # the nodes subscribe before the first message is played
     overrides = os.path.join(out_dir, "qos_overrides.yaml")
     with open(overrides, "w") as handle:
@@ -254,7 +267,7 @@ def run_rtabmap(raw_dir, out_dir, log, settle_s=5.0):
                            "--read-ahead-queue-size", "2000",
                            "--qos-profile-overrides-path", overrides,
                            "--topics"] + list(REPLAYED),
-                          stdout=log, stderr=subprocess.STDOUT)
+                          stdout=log, stderr=subprocess.STDOUT, env=replay_env())
     time.sleep(settle_s)      # the last scans are processed
     os.killpg(launch.pid, signal.SIGINT)
     try:

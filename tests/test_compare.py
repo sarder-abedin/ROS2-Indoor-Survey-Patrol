@@ -350,3 +350,30 @@ def test_the_rtabmap_replay_records_the_graph_not_the_path():
     text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
                              "compare_rtabmap.launch.py")).read()
     assert '("map_graph", "mapGraph")' in text and '"mapPath")' not in text
+
+
+def test_the_rtabmap_replay_runs_in_its_own_ros_domain(tmp_path):
+    """Runs 20261215_094443 and 20261215_120116: the simulation still ran during the replay, in
+    ROS's default domain with the same topic and frame names, and RTAB-Map got the live drone's
+    cloud publisher and transforms. Every replay process now runs in its own domain."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "out"
+    out.mkdir()
+    seen = tmp_path / "domains.txt"
+    # ros2 stand-in: notes its domain; `launch` writes one pose and waits to be stopped
+    (bin_dir / "ros2").write_text(
+        "#!/bin/sh\necho \"$1 ${ROS_DOMAIN_ID:-unset}\" >> '%s'\n"
+        "if [ \"$1\" = launch ]; then echo '1 0 0 0 0 0 0 1' > '%s/odom.tum'; "
+        "trap 'exit 0' INT; while true; do sleep 0.1; done; fi\n" % (seen, out))
+    (bin_dir / "ros2").chmod(0o755)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    env = {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
+    with mock.patch.dict(os.environ, env):
+        os.environ.pop("ROS_DOMAIN_ID", None)
+        with open(out / "log.txt", "w") as log:
+            compare.run_rtabmap(str(raw), str(out), log, settle_s=0.3)
+    lines = seen.read_text().split("\n")
+    assert "launch 42" in lines and "bag 42" in lines
+    assert compare.replay_env()["ROS_DOMAIN_ID"] == compare.REPLAY_DOMAIN != "0"
