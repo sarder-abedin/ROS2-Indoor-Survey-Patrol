@@ -20,6 +20,15 @@ warehouse. So the system was fitted to the runs we saw. The faults came from the
 | B4 | A picture's pose is the latest one when the picture arrives, not the one when it was taken; its time is rewritten | `survey_camera.py`: `lookup_transform(..., Time())`, `stamp = now()`; `drone_frames.py` rewrites the sensor times | The pose belongs to another moment; the size of this is not known |
 | E1 | A machine's place = one box centre + one depth value + the pose; the parts are not measured apart | `screening/assets.py` | Nobody knows which part makes the error |
 | E2 | The detector is trained on pictures of this warehouse | `./run dataset` | No proof that it works in another building |
+| G1 | The drone avoids only what is in one height band: 1.5 to 2.3 m above its start | `drone_slam.launch.py` (`SLICE_BELOW_M`, `SLICE_ABOVE_M`), `nav2_drone.yaml` obstacle_layer on `/drone/scan` | A lamp, cable or object above or below the band is invisible to it |
+| G2 | The band is set from PX4's height, which comes from the barometer (B2) | `drone_slam.launch.py` | In run 20261211_094222 the height was 0.79 m wrong, so the band was at the wrong true height |
+| G3 | The rover avoids only what its 2D lidar sees, at one height | `nav2_rover.yaml` obstacle_layer on `/rover/localization/scan` | A shelf edge or a table top above the lidar is invisible to it while it drives |
+| G4 | No emergency stop: nothing stops a robot when something is very close | no `nav2_collision_monitor` in any config | Only the planner and the path follower avoid obstacles; if they are late, nothing else acts |
+| G5 | The drone goes only around obstacles, never over or under them | `nav2_drone.yaml`: a 2D planner | It cannot pass a low obstacle by climbing |
+| G6 | How close the robots come to solid objects is not measured | no check | Nobody knows if a run had a near miss |
+
+G (obstacle avoidance) was added on 2026-12-15, after the user asked whether the robots avoid
+obstacles. Its steps come after step 5, because they need the 3D method of step 5.
 
 The rest of the review (A: how the work is done, C: the rover, D: the map, F: checks that need
 the truth) waits until these are done. A2 (more than one warehouse) is needed now, in a small
@@ -202,6 +211,56 @@ What:
 
 Test: the targets of 1.4 on the 3 development warehouses.
 
+### Steps G1 to G4: obstacle avoidance (after step 5)
+
+#### Step G1 (G6): measure how close the robots come to solid objects
+
+What:
+
+1. `./run clearance`: for each robot, the true path (Gazebo's truth) against the true solids of
+   the warehouse description, in 3D. It prints the smallest distance between the robot's body and
+   any solid, where it happened, and the time spent closer than a safety distance. A distance of
+   0 is a collision. Truth only scores (1.2 rule 4).
+2. The generator (step 2) adds obstacles that are outside today's bands, in every warehouse:
+   objects hanging from the ceiling down into the drone's flying height, objects with a gap below
+   them (a shelf edge, a table) at the rover's height, and low objects near the drone's take-off
+   and landing places.
+
+Test: the clearance of today's design in the 3 development warehouses. This measures the problem
+before anything is changed (1.2 rule 1).
+
+#### Step G2 (G1, G2, G5): the drone avoids obstacles in 3D
+
+What: the drone's local costmap takes the whole 3D lidar cloud, not one slice: Nav2's voxel layer
+(`nav2_costmap_2d`), from below the drone's body to above its rotors, with the height from the 3D
+method of step 5, not from the barometer. The take-off and the landing check the space above and
+below the drone. Going over or under an obstacle (G5) is decided after G1's measurement: if no
+warehouse needs it, it stays out.
+
+Test: no collision and no near miss in the 3 development warehouses, with G1's obstacles.
+
+#### Step G3 (G4): an emergency stop for both robots
+
+What: Nav2's collision monitor (`nav2_collision_monitor`) on each robot. It reads the raw sensor
+data directly, not the map or the position, and slows the robot down or stops it when something
+is inside a zone around its body. So it still works when the position is wrong.
+
+Test: an object put in the robot's path during a run (a test that places it in Gazebo): the robot
+stops before it touches the object, in each development warehouse.
+
+#### Step G4 (G3): the rover sees above its lidar
+
+What: two parts.
+
+1. For planning: the shared map already has the drone's 3D points from 0.1 to 0.7 m above the
+   floor. G1's measurement shows whether this covers the rover's full height.
+2. While it drives: a sensor that sees in front of the rover from the floor to its top. Which
+   sensor is decided after G1's measurement. A candidate is a depth camera, whose points go into
+   the rover's voxel layer and its collision monitor.
+
+Test: no collision and no near miss for the rover in the 3 development warehouses, with G1's
+obstacles.
+
 ### Step 6 (B4): each picture's pose at its own moment
 
 What: the pose, tilt and height are looked up at the picture's time (wait for the pose if it is
@@ -241,6 +300,9 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
 | Jumps | none above 0.5 m |
 | Asset place | 0.5 m or less from the true place |
 | Assets found | precision and recall 0.8 or more, each class |
+| Collisions | none: the robot's body never touches a solid, in every development and held-back warehouse (G1's check) |
+| Near misses | the robot's body never comes closer than 0.2 m to a solid, except on its dock |
+| Emergency stop | the robot stops before an object put in its path, every time (G3's test) |
 | Load | the 3D method uses at most 2 of the 16 threads of the user's computer (Ryzen 7 7700X, 8 cores; Radeon RX 9060 XT; 96 GB), and Gazebo keeps the real-time factor of today (1.00) |
 
 ## 1.5 Unverified in part 1
@@ -248,6 +310,9 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
 * `rtabmap_ros` and `mola_lidar_odometry` install and run on the user's computer (they are in the
   Lyrical release list; nothing more is checked).
 * PX4 v1.17 SITL and MAVROS work with `use_sim_time`.
+* `nav2_collision_monitor` and the voxel layer of `nav2_costmap_2d` work with the robots' sensors
+  (both are in the Lyrical release list, navigation2 1.5.3; nothing more is checked).
+* The 0.2 m near-miss distance is a proposal: the user decides.
 * The `EKF2_EV_CTRL` and `EKF2_HGT_REF` values for vision height on PX4 v1.17.
 Checked since: Gazebo's IMU arrives on `/world/<w>/model/<m>/link/base_link/sensor/imu_sensor/imu`
 (run 20261215_094443: 148502 IMU messages in 603 s). Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it

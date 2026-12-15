@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-15: docs/PLAN.md part 1 has design gap G, obstacle avoidance. Today both robots avoid
+  only what their 2D obstacle layer sees in one height band (the drone 1.5 to 2.3 m above its
+  start, set from the barometer height; the rover at its lidar's height), and neither has an
+  emergency stop. Steps G1 to G4 come after step 5: measure how close the robots come to solids
+  (G1), 3D avoidance for the drone (G2), Nav2's collision monitor on both robots (G3), and the
+  rover seeing above its lidar (G4). New targets in 1.4: no collision, no near miss under 0.2 m,
+  the emergency stop always stops in time. Plan only; nothing built.
 - 2026-12-15: the drone's 3D lidar has range noise: Gaussian, 3 cm (1 sigma), the Ouster OS1 Rev7
   datasheet's worst precision (its best is 0.5 cm; Gazebo takes one value for all distances, so
   the worst one, which errs on the hard side). The value comes from the datasheet as quoted by web
