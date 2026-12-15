@@ -104,7 +104,7 @@ def test_gaps_and_a_late_start_are_reported():
     s = compare.score(poses, truth)
     assert s["gaps"] == 1
     assert abs(s["start"] - 110.0) < 1e-6
-    assert 0.99 < s["covered"] <= 1.0                              # covered after its start
+    assert abs(s["rate"] - 91 / 50) < 1e-6                         # 92 poses over 50 s
     assert s["horizontal"][2] < 1e-6
 
 
@@ -128,7 +128,7 @@ def test_score_only_writes_the_report(tmp_path):
     (run / "survey" / "compare" / "mola" / "cpu.txt").write_text("30.0\n")
     assert compare.main([str(run), "--score-only"]) == 0
     text = (run / "survey" / "compare.txt").read_text()
-    assert "mola: 601 poses over 60 s" in text
+    assert "mola: 601 poses over 60 s (10.0 a second; the lidar gives 10)" in text
     assert "0.50 cores at real time" in text                       # 30 CPU s for 60 s
     assert "targets MISSED: none" in text
     assert "rtabmap-odom: no result" in text
@@ -309,3 +309,44 @@ def test_the_replay_publishes_the_sensors_reliable():
     for profile in overrides.values():
         assert profile["reliability"] == "reliable" and profile["history"] == "keep_last"
     assert "/drone/truth/pose" not in compare.REPLAYED     # the truth is never replayed
+
+
+def recorder_module():
+    node = types.ModuleType("rclpy.node")
+    node.Node = object
+    stand_ins = {m: mock.MagicMock() for m in (
+        "rclpy", "rclpy.duration", "rclpy.qos", "rclpy.time", "nav_msgs", "nav_msgs.msg",
+        "tf2_ros")}
+    stand_ins["rclpy.node"] = node
+    with mock.patch.dict(sys.modules, stand_ins):
+        sys.modules.pop("survey_patrol.pose_recorder", None)
+        module = importlib.import_module("survey_patrol.pose_recorder")
+    sys.modules.pop("survey_patrol.pose_recorder", None)
+    return module
+
+
+def test_the_optimized_graph_gets_each_nodes_own_time():
+    """Run 20261215_094443: RTAB-Map's mapPath gave its 498 poses one time (the latest update's),
+    so they were all scored at one moment (17 m off). Each node now gets its own time from
+    RTAB-Map's info messages, by node id; a node with no known time is left out and counted."""
+    module = recorder_module()
+
+    def pose(x):
+        return types.SimpleNamespace(position=types.SimpleNamespace(x=x, y=0.0, z=0.0),
+                                     orientation=types.SimpleNamespace(x=0, y=0, z=0, w=1.0))
+    ids = [3, 1, 2, 7]
+    times = {1: 100.0, 2: 100.5, 3: 101.0, 9: 105.0}         # node 7: no time known
+    lines, untimed = module.graph_lines(ids, [pose(3.0), pose(1.0), pose(2.0), pose(7.0)], times)
+    assert untimed == 1
+    assert [float(line.split()[0]) for line in lines] == [100.0, 100.5, 101.0]
+    assert [float(line.split()[1]) for line in lines] == [1.0, 2.0, 3.0]
+    same = module.graph_lines([1, 2], [pose(1.0), pose(2.0)], {1: 5.0, 2: 5.0})[0]
+    assert len(same) == 2                                     # equal times do not fail
+
+
+def test_the_rtabmap_replay_records_the_graph_not_the_path():
+    module = launch_module("compare_rtabmap.launch.py")
+    assert module.MAP_FRAME == "new_map"
+    text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
+                             "compare_rtabmap.launch.py")).read()
+    assert '("map_graph", "mapGraph")' in text and '"mapPath")' not in text

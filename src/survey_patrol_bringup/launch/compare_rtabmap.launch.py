@@ -18,7 +18,8 @@ magnetometer (use_mag false), as the example's notes say for an IMU without orie
 * imu_filter_madgwick           /drone/imu/raw -> /drone/imu/data (with orientation)
 * imu_to_tf (rtabmap_util)      drone/base_link_stabilized, from that orientation
 * icp_odometry (rtabmap_odom)   the lidar odometry: icp_odom
-* rtabmap (rtabmap_slam)        the graph and its loop closures: map frame new_map, mapPath
+* rtabmap (rtabmap_slam)        the graph and its loop closures: map frame new_map, mapGraph,
+                                info
 * pose_recorder (survey_patrol) writes odom.tum, map.tum and final.tum into out_dir
 """
 
@@ -123,7 +124,7 @@ def _nodes(context):
              arguments=["-d"]),   # a new database each time
         Node(package="survey_patrol", executable="pose_recorder", output="screen",
              parameters=[sim, {"out_dir": out_dir, "map_frame": MAP_FRAME, "base_frame": BASE}],
-             remappings=[("odom", "icp_odom"), ("map_path", "mapPath")]),
+             remappings=[("odom", "icp_odom"), ("map_graph", "mapGraph")]),
     ]
 
 
