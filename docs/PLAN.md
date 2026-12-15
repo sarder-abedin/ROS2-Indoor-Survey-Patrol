@@ -204,7 +204,7 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
 | Jumps | none above 0.5 m |
 | Asset place | 0.5 m or less from the true place |
 | Assets found | precision and recall 0.8 or more, each class |
-| Load | SLAM and Gazebo together run on the user's computer at the real-time factor of today |
+| Load | the 3D method uses at most 2 of the 16 threads of the user's computer (Ryzen 7 7700X, 8 cores; Radeon RX 9060 XT; 96 GB), and Gazebo keeps the real-time factor of today (1.00) |
 
 ## 1.5 Unverified in part 1
 
@@ -212,11 +212,8 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
   Lyrical release list; nothing more is checked).
 * PX4 v1.17 SITL and MAVROS work with `use_sim_time`.
 * The `EKF2_EV_CTRL` and `EKF2_HGT_REF` values for vision height on PX4 v1.17.
-* Gazebo's IMU arrives on `/world/<w>/model/<m>/link/base_link/sensor/imu_sensor/imu` (PX4's
-  x500_base model has the sensor with no topic of its own; the name follows Gazebo's default).
-  Step 3's first recording shows it.
-
-Checked since: Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it
+Checked since: Gazebo's IMU arrives on `/world/<w>/model/<m>/link/base_link/sensor/imu_sensor/imu`
+(run 20261215_094443: 148502 IMU messages in 603 s). Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it
 (run 20261211_094222: `drone_truth_sim.csv` starts at Gazebo's 10.8 s).
 
 # Part 2 (earlier): one shared map from the drone and the rover (option B)

@@ -52,6 +52,9 @@ STEP_MAX_S = 1.0                 # a jump is judged only between poses this clos
 TARGET = {"median": 0.10, "p95": 0.25, "height": 0.10, "heading": 1.0}   # docs/PLAN.md 1.4
 LIDAR_Z_M = 0.30                 # the lidar's mount above base_link (models/x500_survey)
 MOLA_PIPELINE = "lidar3d-default.yaml"
+# the state estimator the CLI requires (--state-estimator-param-file is REQUIRED in 3.7.0): the one
+# MOLA's own docs use with this pipeline (docs/mola_lo_apps.rst, "Process a ROS 2 bag")
+MOLA_STATE_ESTIMATOR = "state-estimation-simple.yaml"
 
 
 # ------------------------------------------------------------------------------------------ score
@@ -173,9 +176,10 @@ def lines_of(name, s, cpu=None):
 
 # ----------------------------------------------------------------------------------------- replay
 def child_cpu(proc):
-    """Waits for proc; its CPU seconds (user + system, with the children it waited for)."""
-    _, _, usage = os.wait4(proc.pid, 0)
-    proc.returncode = 0
+    """Waits for proc; its CPU seconds (user + system, with the children it waited for). Sets
+    proc.returncode as subprocess would (negative: stopped by that signal)."""
+    _, status, usage = os.wait4(proc.pid, 0)
+    proc.returncode = os.waitstatus_to_exitcode(status)
     return usage.ru_utime + usage.ru_stime
 
 
@@ -195,28 +199,62 @@ def share_of(package):
 
 def run_mola(raw_dir, out_dir, log):
     """mola-lidar-odometry-cli on the recording: (TUM path, CPU seconds)."""
-    pipeline = os.path.join(share_of("mola_lidar_odometry"), "pipelines", MOLA_PIPELINE)
+    share = share_of("mola_lidar_odometry")
+    pipeline = os.path.join(share, "pipelines", MOLA_PIPELINE)
+    estimator = os.path.join(share, "state-estimator-params", MOLA_STATE_ESTIMATOR)
     tum = os.path.join(out_dir, "mola.tum")
+    if os.path.exists(tum):
+        os.remove(tum)                # an old result must not be scored as this one
     env = dict(os.environ, LIDAR_POSE_Z=str(LIDAR_Z_M), MOLA_USE_FIXED_LIDAR_POSE="true",
                MOLA_USE_FIXED_IMU_POSE="true")
     cmd = ["mola-lidar-odometry-cli", "-c", pipeline,
+           "--state-estimator-param-file", estimator,
            "--input-rosbag2", ",".join(mcap_of(raw_dir)),
            "--lidar-sensor-label", "/drone/points", "--imu-sensor-label", "/drone/imu/raw",
            "--base-link-frame-id", "drone/base_link", "--output-tum-path", tum]
     log.write("$ " + " ".join(cmd) + "\n")
     log.flush()
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
-    return tum, child_cpu(proc)
+    cpu = child_cpu(proc)
+    if proc.returncode != 0:
+        raise RuntimeError(f"mola-lidar-odometry-cli ended with {proc.returncode}; the last "
+                           f"lines of {log.name} say why")
+    if not os.path.exists(tum):
+        raise RuntimeError(f"mola-lidar-odometry-cli wrote no poses; see {log.name}")
+    return tum, cpu
+
+
+# The replay's QoS (ros2 bag play --qos-profile-overrides-path; the format: rosbag2's README,
+# "Overriding QoS Profiles"). rosbag2 replays each topic with the QoS it was recorded with: the
+# bridge's SENSOR_DATA, best effort. RTAB-Map's example subscribes RELIABLE (qos: 1), and a reliable
+# subscriber gets nothing from a best-effort publisher: in run 20261215_094443 icp_odometry got no
+# scan at all ("Dropping imu data!": its IMU queue overflowed). A reliable publisher serves both
+# kinds of subscriber, so the replay publishes the sensors reliable.
+REPLAYED = ("/drone/points", "/drone/imu/raw", "/drone/clock")
+
+
+def qos_overrides():
+    """The text of the replay's QoS override file: every replayed topic reliable."""
+    return "".join(f"{topic}:\n  history: keep_last\n  depth: 100\n  reliability: reliable\n"
+                   f"  durability: volatile\n" for topic in REPLAYED)
 
 
 def run_rtabmap(raw_dir, out_dir, log, settle_s=5.0):
     """compare_rtabmap.launch.py while the recording plays: CPU seconds of the launch."""
+    for name in ("odom.tum", "map.tum", "final.tum"):   # an old result must not be scored
+        if os.path.exists(os.path.join(out_dir, name)):
+            os.remove(os.path.join(out_dir, name))
     launch = subprocess.Popen(["ros2", "launch", "survey_patrol_bringup",
                                "compare_rtabmap.launch.py", f"out_dir:={out_dir}"],
                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     time.sleep(settle_s)      # the nodes subscribe before the first message is played
+    overrides = os.path.join(out_dir, "qos_overrides.yaml")
+    with open(overrides, "w") as handle:
+        handle.write(qos_overrides())
     play = subprocess.run(["ros2", "bag", "play", raw_dir, "--remap", "/drone/clock:=/clock",
-                           "--read-ahead-queue-size", "2000"],
+                           "--read-ahead-queue-size", "2000",
+                           "--qos-profile-overrides-path", overrides,
+                           "--topics"] + list(REPLAYED),
                           stdout=log, stderr=subprocess.STDOUT)
     time.sleep(settle_s)      # the last scans are processed
     os.killpg(launch.pid, signal.SIGINT)
@@ -227,6 +265,9 @@ def run_rtabmap(raw_dir, out_dir, log, settle_s=5.0):
         cpu = child_cpu(launch)
     if play.returncode != 0:
         raise RuntimeError(f"ros2 bag play failed ({play.returncode}); see {log.name}")
+    odom = os.path.join(out_dir, "odom.tum")
+    if not os.path.exists(odom) or os.path.getsize(odom) == 0:
+        raise RuntimeError(f"RTAB-Map gave no odometry; see {log.name}")
     return cpu
 
 
@@ -317,6 +358,9 @@ def main(argv=None):
             continue
         found += 1
         poses = read_tum(path)
+        if not poses:
+            lines.append(f"{name}: no poses ({path} is empty: the method gave none)")
+            continue
         method_dir = os.path.dirname(path)
         cpu = read_cpu(os.path.join(method_dir, "cpu.txt"))
         # one processor line per method (the three RTAB-Map results share one run)
