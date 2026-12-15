@@ -50,6 +50,7 @@ JUMP_M = 0.5                     # docs/PLAN.md 1.4: no jump above 0.5 m
 GAP_S = 1.0                      # no pose for longer than this: a gap
 STEP_MAX_S = 1.0                 # a jump is judged only between poses this close in time
 TARGET = {"median": 0.10, "p95": 0.25, "height": 0.10, "heading": 1.0}   # docs/PLAN.md 1.4
+LIDAR_HZ = 10.0                  # the lidar's scans a second (models/x500_survey)
 LIDAR_Z_M = 0.30                 # the lidar's mount above base_link (models/x500_survey)
 MOLA_PIPELINE = "lidar3d-default.yaml"
 # the state estimator the CLI requires (--state-estimator-param-file is REQUIRED in 3.7.0): the one
@@ -129,9 +130,8 @@ def score(poses, truth):
         if off > JUMP_M:
             jumps.append((b[0], off))
     span = placed[-1][0] - placed[0][0]
-    true_span = truth[-1][0] - placed[0][0]
     return {"poses": len(placed), "scored": len(horiz), "start": placed[0][0], "span": span,
-            "covered": span / true_span if true_span > 0 else math.nan,
+            "rate": (len(placed) - 1) / span if span > 0 else math.nan,
             "horizontal": timing.stats(horiz), "height": timing.stats(height),
             "heading": timing.stats(heading),
             "jumps": jumps, "gaps": gaps, "final": horiz[-1] if horiz else math.nan}
@@ -156,9 +156,8 @@ def lines_of(name, s, cpu=None):
     if s is None:
         return [f"{name}: no pose has a true pose at its moment (nothing to score)"]
     h, z, w = s["horizontal"], s["height"], s["heading"]
-    out = [f"{name}: {s['poses']} poses over {s['span']:.0f} s "
-           f"({100 * s['covered']:.0f} % of the recording after its first pose), {s['gaps']} gaps "
-           f"over {GAP_S:.0f} s",
+    out = [f"{name}: {s['poses']} poses over {s['span']:.0f} s ({s['rate']:.1f} a second; the "
+           f"lidar gives {LIDAR_HZ:.0f}), {s['gaps']} gaps over {GAP_S:.0f} s",
            "  horizontal  median %.2f m, 95 %% %.2f m, largest %.2f m; at the end %.2f m" % (
                h[0], h[1], h[2], s["final"]),
            "  height      median %.2f m, 95 %% %.2f m, largest %.2f m" % z,

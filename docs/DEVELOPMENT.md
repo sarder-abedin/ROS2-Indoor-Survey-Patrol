@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-15: first result of step 3 (run 20261215_094443, in docs/PLAN.md): MOLA 0.01 m median,
+  0.02 m 95 %, 0.58 cores; RTAB-Map with loop closures 0.03 m, 0.14 m, but 2.36 cores and only
+  2.7 of 10 scans a second. Both far better than today's 2D SLAM. The simulated lidar has no noise,
+  so these are lower bounds. Two scoring faults fixed: RTAB-Map's optimized path (mapPath) gives
+  every pose the same time, so each node now takes its time from RTAB-Map's `info` by node id
+  (pose_recorder, mapGraph); "% of the recording" was measured against the whole run's truth and
+  is replaced by poses a second (the lidar gives 10).
 - 2026-12-15: `./run compare` fixed after its first real run (20261215_094443). MOLA's CLI 3.7.0
   requires `--state-estimator-param-file`; it stopped at once, and the replay did not notice (the
   exit code was not read). Now it gets the file MOLA's own docs use with this pipeline

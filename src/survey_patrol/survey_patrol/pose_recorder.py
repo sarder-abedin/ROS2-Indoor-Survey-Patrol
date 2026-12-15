@@ -4,18 +4,24 @@ part 1, step 3; screening/compare.py scores them).
   in   odom                   nav_msgs/Odometry: the method's odometry (RTAB-Map: icp_odom)
        /tf                    map_frame -> base_frame: the pose with the loop closures, as the
                               drone would fly on it
-       map_path               nav_msgs/Path: the method's optimized path (RTAB-Map: mapPath)
+       map_graph              rtabmap_msgs/MapGraph: the optimized pose of each node, by node id
+       info                   rtabmap_msgs/Info: each update's node id (ref_id) and its time.
+                              RTAB-Map's mapPath cannot be used: it gives every pose the time of
+                              the latest update (rtabmap_slam CoreWrapper.cpp), so each node's own
+                              time comes from info.
   out  <out_dir>/odom.tum     one line per odometry message: t x y z qx qy qz qw (TUM format, the
                               time is the message's Gazebo time)
        <out_dir>/map.tum      the map frame's pose at the same moments (when /tf has it)
-       <out_dir>/final.tum    the last optimized path received (written again on each new one)
+       <out_dir>/final.tum    the last optimized graph received, each node at its own time
+                              (written again on each new graph; nodes with no known time are left
+                              out and counted)
 
 Each line is written and flushed at once, so a stopped replay keeps what it had.
 """
 import os
 
 import rclpy
-from nav_msgs.msg import Odometry, Path
+from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
@@ -31,6 +37,14 @@ def stamp_s(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
+def graph_lines(ids, poses, times):
+    """TUM lines of a graph's nodes in time order: ids and poses as MapGraph gives them, times
+    {node id: seconds}. Gives (lines, number of nodes with no known time)."""
+    rows = sorted(((times[i], p) for i, p in zip(ids, poses) if i in times),
+                  key=lambda row: row[0])
+    return [tum_line(t, p.position, p.orientation) for t, p in rows], len(ids) - len(rows)
+
+
 class PoseRecorder(Node):
     def __init__(self):
         super().__init__("pose_recorder")
@@ -40,12 +54,18 @@ class PoseRecorder(Node):
         os.makedirs(self.out, exist_ok=True)
         self.odom_file = open(os.path.join(self.out, "odom.tum"), "w")
         self.map_file = open(os.path.join(self.out, "map.tum"), "w")
-        self.counts = {"odom": 0, "map": 0, "paths": 0}
+        self.counts = {"odom": 0, "map": 0, "graphs": 0, "untimed": 0}
+        self.node_times = {}
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         any_qos = QoSProfile(depth=50, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.create_subscription(Odometry, "odom", self.on_odom, any_qos)
-        self.create_subscription(Path, "map_path", self.on_path, 10)
+        try:   # RTAB-Map's messages: only its replay has them
+            from rtabmap_msgs.msg import Info, MapGraph
+            self.create_subscription(Info, "info", self.on_info, 100)
+            self.create_subscription(MapGraph, "map_graph", self.on_graph, 10)
+        except ImportError:
+            self.get_logger().info("rtabmap_msgs is not installed: no final.tum")
         self.create_timer(30.0, self.report)
 
     def on_odom(self, msg):
@@ -64,18 +84,22 @@ class PoseRecorder(Node):
         self.map_file.flush()
         self.counts["map"] += 1
 
-    def on_path(self, msg):
-        self.counts["paths"] += 1
-        lines = [tum_line(stamp_s(p.header.stamp), p.pose.position, p.pose.orientation)
-                 for p in msg.poses]
+    def on_info(self, msg):
+        if msg.ref_id > 0:
+            self.node_times[msg.ref_id] = stamp_s(msg.header.stamp)
+
+    def on_graph(self, msg):
+        self.counts["graphs"] += 1
+        lines, self.counts["untimed"] = graph_lines(msg.poses_id, msg.poses, self.node_times)
         tmp = os.path.join(self.out, "final.tum.tmp")
         with open(tmp, "w") as handle:
             handle.writelines(lines)
         os.replace(tmp, os.path.join(self.out, "final.tum"))
 
     def report(self):
-        self.get_logger().info("poses so far: %(odom)d odometry, %(map)d map, "
-                               "%(paths)d optimized paths" % self.counts)
+        self.get_logger().info("poses so far: %(odom)d odometry, %(map)d map, %(graphs)d "
+                               "optimized graphs (last one: %(untimed)d nodes with no known "
+                               "time)" % self.counts)
 
 
 def main(args=None):

@@ -106,7 +106,29 @@ system. Then run each candidate on the same recordings, with no flight change:
 Both are in the Lyrical release list. Score: the pose error against the truth (median, 95 %,
 largest, height), jumps above 0.5 m, processor load. Choose on the 3 development warehouses.
 
-Status: built; tested on made-up poses only; waiting for a recording.
+Status: built; first result on one recording (run 20261215_094443, warehouse `warehouse`, 603 s
+of survey, 6006 lidar scans). Each method starts on the true pose; the error is what it adds.
+
+| Result | Horizontal median / 95 % / largest | Height 95 % | Heading 95 % | Jumps | Poses a second | Cores |
+|---|---|---|---|---|---|---|
+| MOLA lidar odometry | 0.01 / 0.02 / 0.03 m | 0.05 m | 0.1 deg | 0 | 10.0 | 0.58 |
+| RTAB-Map lidar odometry | 0.14 / 0.27 / 0.31 m | 0.19 m | 0.3 deg | 0 | 2.7 | 2.36 |
+| RTAB-Map with loop closures | 0.03 / 0.14 / 0.21 m | 0.10 m | 0.4 deg | 0 | 2.4 | (same) |
+| Target (1.4) | 0.10 / 0.25 m | 0.10 m | 1 deg | none over 0.5 m | | at most 2 |
+| Today's 2D SLAM, live (step 1, another run) | 0.26 / 1.06 / 2.83 m | (barometer: 0.79 m) | | | | |
+
+What it shows, and what it does not:
+* Both 3D methods are far better than today's 2D SLAM on the same kind of flight.
+* MOLA meets every target with a quarter of a core. RTAB-Map meets the pose targets only with its
+  loop closures, and it misses the load target: it needs 2.36 cores and still handles only 2.7 of
+  the 10 scans a second, at real time, with nothing else running.
+* NOT shown: how they do with real sensor noise. The simulated lidar has no noise at all
+  (`models/x500_survey`: no `<noise>` in the gpu_lidar), so every scan is exact and scan matching
+  is easier than on a real drone. These errors are a lower bound. The IMU has noise (PX4's
+  x500_base model).
+* NOT shown: other warehouses (1.3 asks for the 3 development warehouses), and the take-off.
+* The optimized path of RTAB-Map (`rtabmap-final`) was scored wrongly in this run: RTAB-Map's
+  mapPath gives all poses one time stamp. Fixed: each node now gets its own time (`info`).
 
 * **The recording** (`./run RECORD_RAW=1`): the survey also records `survey/raw` (MCAP, zstd):
   the 3D lidar cloud (`/drone/points`, Gazebo's time), the IMU (`/drone/imu/raw`), Gazebo's clock
