@@ -9,8 +9,9 @@ assets, in the shortest order, and takes close-ups. The run ends with one HTML r
 Gazebo has no heat, leak or gauge needle. So a fault table in the warehouse's file decides which assets
 are suspect and what each close-up shows. Everything else (mapping, detection, navigation, the
 visit order) is real processing.
-<img width="1250" height="1087" alt="image" src="https://github.com/user-attachments/assets/f409da6b-76c9-449d-8741-07528bbeed69" />
-<img width="1903" height="1098" alt="image" src="https://github.com/user-attachments/assets/691418a5-01d1-4ba7-b7a6-7e25a43da68f" />
+<img width="1250" height="1087" alt="image" src="https://github.com/user-attachments/assets/b80273c2-e510-45f3-b026-a2f0e370dbd5" />
+<img width="1903" height="1098" alt="image" src="https://github.com/user-attachments/assets/5ea5d505-09d4-4a73-a139-472281dd91d1" />
+
 
 ## Requirements
 
