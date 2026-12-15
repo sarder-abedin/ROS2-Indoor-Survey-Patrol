@@ -299,6 +299,66 @@ def recording_span(truth):
 
 
 # ------------------------------------------------------------------------------------------- main
+# The lidar's range noise, measured in the recording itself, so a run shows that the noise in the
+# model (models/x500_survey: the OS1 Rev7 datasheet's worst precision, 3 cm, 1 sigma) reached the
+# data: a noise-free recording gives 0. The drone stands on its dock at the start of the recording,
+# so two scans in a row see the same walls, and the change of each beam's range between them is
+# noise only. Its spread is sqrt(2) x the noise of one scan. The median absolute deviation is used,
+# so beams that hit an edge (a jump between two surfaces) do not count.
+NOISE_SCANS = 20
+NOISE_SPREAD_LIMIT_M = 0.5  # a beam that changes more than this is not noise (an edge, a rotor)
+
+
+def range_noise(scans):
+    """The range noise (1 sigma, m) from scans taken while the lidar stood still: a list of N x 3
+    arrays, each beam in the same row in every scan (Gazebo's organized cloud). None when no two
+    scans have the same number of beams."""
+    import numpy as np
+    diffs = []
+    for a, b in zip(scans, scans[1:]):
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        if a.shape != b.shape:
+            continue
+        ra, rb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+        ok = np.isfinite(ra) & np.isfinite(rb)
+        d = (ra - rb)[ok]
+        diffs.append(d[np.abs(d) < NOISE_SPREAD_LIMIT_M])
+    if not diffs:
+        return None
+    d = np.concatenate(diffs)
+    if d.size == 0:
+        return None
+    mad = float(np.median(np.abs(d - np.median(d))))
+    return 1.4826 * mad / math.sqrt(2.0)
+
+
+def first_scans(raw_dir, count=NOISE_SCANS):
+    """The first scans of the recording, N x 3 each (needs ROS: rosbag2_py)."""
+    import rosbag2_py
+    from rclpy.serialization import deserialize_message
+    from sensor_msgs.msg import PointCloud2
+    from screening.shared_map import cloud_xyz
+    scans = []
+    for path in mcap_of(raw_dir):
+        reader = rosbag2_py.SequentialReader()
+        reader.open(rosbag2_py.StorageOptions(uri=path, storage_id="mcap"),
+                    rosbag2_py.ConverterOptions("", ""))
+        reader.set_filter(rosbag2_py.StorageFilter(topics=["/drone/points"]))
+        while reader.has_next() and len(scans) < count:
+            scans.append(cloud_xyz(deserialize_message(reader.read_next()[1], PointCloud2)))
+        if len(scans) >= count:
+            break
+    return scans
+
+
+def noise_line(noise):
+    if noise is None:
+        return "lidar range noise: not measured (no two scans with the same beams)"
+    kind = "a noise-free recording" if noise < 0.002 else "a recording with lidar noise"
+    return (f"lidar range noise in the recording (first {NOISE_SCANS} scans, on the dock): "
+            f"{noise * 100:.1f} cm, 1 sigma ({kind}; the model sets 3.0 cm)")
+
+
 def results_of(cmp_dir):
     """(name, TUM path) of each result a replay left in compare/."""
     return [("mola", os.path.join(cmp_dir, "mola", "mola.tum")),
@@ -363,6 +423,11 @@ def main(argv=None):
              "targets (docs/PLAN.md 1.4): median %.2f m, 95 %% %.2f m, height %.2f m, heading "
              "%.1f deg (95 %%), no jump above %.1f m" % (
                  TARGET["median"], TARGET["p95"], TARGET["height"], TARGET["heading"], JUMP_M)]
+    if os.path.isdir(raw_dir):
+        try:
+            lines.append(noise_line(range_noise(first_scans(raw_dir))))
+        except (ImportError, OSError, RuntimeError) as exc:
+            lines.append(f"lidar range noise: not measured ({exc})")
     found = 0
     for name, path in results_of(cmp_dir):
         if not os.path.exists(path):

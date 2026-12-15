@@ -81,6 +81,16 @@
             <max>50.0</max>
             <resolution>0.01</resolution>
           </range>
+          <!-- Range noise of a real 32-beam lidar, so that scan matching is tested on realistic
+               scans (docs/PLAN.md part 1, step 3). The value is the Ouster OS1 Rev7 datasheet's
+               worst "precision": +-3 cm, 1 sigma (its best is +-0.5 cm). Gazebo uses one value at
+               every distance, so the worst one is taken, which errs on the hard side. Source: the
+               datasheet as quoted by web search; the PDF itself was not reachable to check. -->
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.03</stddev>
+          </noise>
         </ray>
         <always_on>1</always_on>
         <visualize>false</visualize>

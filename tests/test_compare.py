@@ -377,3 +377,39 @@ def test_the_rtabmap_replay_runs_in_its_own_ros_domain(tmp_path):
     lines = seen.read_text().split("\n")
     assert "launch 42" in lines and "bag 42" in lines
     assert compare.replay_env()["ROS_DOMAIN_ID"] == compare.REPLAY_DOMAIN != "0"
+
+
+def _still_scans(noise_m, count=20, seed=1):
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    # one lidar standing still: 32 x 512 beams, each with its own true range (walls 1 to 20 m)
+    az = np.linspace(-math.pi, math.pi, 512, endpoint=False)
+    el = np.linspace(-0.39, 0.39, 32)
+    a, e = np.meshgrid(az, el)
+    direction = np.stack([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)], -1)
+    direction = direction.reshape(-1, 3)
+    true_range = rng.uniform(1.0, 20.0, len(direction))
+    true_range[::50] = np.inf                       # beams with no return
+    scans = []
+    for _ in range(count):
+        r = true_range + rng.normal(0.0, noise_m, len(direction))
+        scans.append(direction * r[:, None])
+    return scans
+
+
+def test_range_noise_finds_the_noise_of_a_still_lidar():
+    assert compare.range_noise(_still_scans(0.0)) < 1e-6
+    assert abs(compare.range_noise(_still_scans(0.03)) - 0.03) < 0.002
+    assert abs(compare.range_noise(_still_scans(0.005)) - 0.005) < 0.0005
+
+
+def test_range_noise_needs_two_matching_scans():
+    import numpy as np
+    assert compare.range_noise([]) is None
+    assert compare.range_noise([np.zeros((5, 3)), np.zeros((6, 3))]) is None
+
+
+def test_noise_line_says_which_kind_of_recording():
+    assert "noise-free" in compare.noise_line(0.0)
+    assert "3.0 cm" in compare.noise_line(0.03) and "with lidar noise" in compare.noise_line(0.03)
+    assert "not measured" in compare.noise_line(None)
