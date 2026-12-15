@@ -48,6 +48,12 @@ def test_drone_model_has_its_sensors():
     lidar = sensors["lidar_3d"]
     assert lidar.get("type") in ("gpu_lidar", "lidar")
     assert lidar.find(".//vertical/samples").text.strip() == "32"
+    # A real lidar's range noise (the OS1 Rev7 datasheet's worst precision, 1 sigma): scan
+    # matching is compared on realistic scans, not on exact ones (docs/PLAN.md part 1, step 3).
+    noise = lidar.find("ray/noise")
+    assert noise is not None and noise.find("type").text.strip() == "gaussian"
+    assert float(noise.find("mean").text) == 0.0
+    assert float(noise.find("stddev").text) == 0.03
     assert "x500" in includes
     assert any("OakD-Lite" in i for i in includes)
     assert "model://optical_flow" in includes

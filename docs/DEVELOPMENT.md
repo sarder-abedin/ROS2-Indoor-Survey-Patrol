@@ -193,6 +193,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-15: the drone's 3D lidar has range noise: Gaussian, 3 cm (1 sigma), the Ouster OS1 Rev7
+  datasheet's worst precision (its best is 0.5 cm; Gazebo takes one value for all distances, so
+  the worst one, which errs on the hard side). The value comes from the datasheet as quoted by web
+  search; the PDF was not reachable from the build machine to check. Until now every range was
+  exact, so the step 3 results were a best case. `./run compare` measures the noise in each
+  recording (the first 20 scans, on the dock): a noise-free recording gives 0 cm. Recordings made
+  before this change stay noise-free. The rangefinder (PX4's height) and the rover's lidar have
+  no noise yet.
 - 2026-12-15: `./run compare` replays RTAB-Map in its own ROS domain (42; `SURVEY_COMPARE_DOMAIN`
   changes it). In runs 20261215_094443 and 20261215_120116 (gen1) the simulation still ran during
   the replay, in the same domain with the same names: RTAB-Map saw the live drone's transforms
@@ -601,9 +609,9 @@ Newest first:
 
 ### Next step
 
-1. Step 3 of docs/PLAN.md part 1: `./run setup` (the new packages), one run with
-   `./run SURVEY=1 RECORD_RAW=1`, then `./run compare`. It scores RTAB-Map and MOLA on the same
-   flight. Then the same in gen1 .. gen3.
+1. Step 3 of docs/PLAN.md part 1, with lidar noise: `./run setup` (the model changed), then one
+   recorded run in each of gen1 .. gen3 (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`), then
+   `./run stop` and `./run compare` on each. The line "lidar range noise" must say about 3 cm.
 2. Step 2: one run in each of gen1 .. gen3 (`./run WAREHOUSE=gen1 SURVEY=1`), then `./run mapcheck`
    and `./run timing` on each. gen2 starts facing north: it shows whether PX4 and SLAM agree on
    the heading.

@@ -122,10 +122,16 @@ What it shows, and what it does not:
 * MOLA meets every target with a quarter of a core. RTAB-Map meets the pose targets only with its
   loop closures, and it misses the load target: it needs 2.36 cores and still handles only 2.7 of
   the 10 scans a second, at real time, with nothing else running.
-* NOT shown: how they do with real sensor noise. The simulated lidar has no noise at all
-  (`models/x500_survey`: no `<noise>` in the gpu_lidar), so every scan is exact and scan matching
-  is easier than on a real drone. These errors are a lower bound. The IMU has noise (PX4's
-  x500_base model).
+* NOT shown: how they do with real sensor noise. The simulated lidar had no noise at all in this
+  run, so every scan was exact and scan matching was easier than on a real drone. These errors
+  are a lower bound. The IMU has noise (PX4's x500_base model).
+* Lidar noise added since (`models/x500_survey`, `<noise>` in the gpu_lidar): Gaussian, 3 cm
+  (1 sigma), the Ouster OS1 Rev7 datasheet's worst precision (best 0.5 cm). Gazebo uses one value
+  at every distance, so the worst one is taken: it errs on the hard side. The value comes from the
+  datasheet as quoted by web search; the PDF was not reachable to check. A real lidar has more
+  faults than this noise (glass, shiny surfaces, motion blur): not simulated. The method is chosen
+  on the runs with noise in gen1 .. gen3, not on this run. `./run compare` measures the noise in
+  each recording, so a run shows whether it had noise.
 * NOT shown: other warehouses (1.3 asks for the 3 development warehouses), and the take-off.
 * The RTAB-Map rows are NOT trustworthy: the simulation was still running during the replay, in the
   same ROS domain with the same topic and frame names. RTAB-Map saw the live drone's transforms

@@ -595,6 +595,10 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   "is not installed": run `./run setup` again. MOLA "not found in the rosbag": the topic is not in
   the recording (`ros2 bag info ~/survey_logs/latest/survey/raw`). RTAB-Map with no poses: look
   for "waiting for IMU" or TF errors in its log.
+- **"lidar range noise":** measured in the recording itself (the first 20 scans, while the drone
+  stands on its dock). About 3 cm: the model's noise reached the data. 0 cm: a recording made
+  before the noise was added, or the noise block did not load (check `./run setup` ran after the
+  change). Much more than 3 cm: the drone was not standing still in those scans.
 - **The simulation may still run:** the replay is in its own ROS domain (42), so it cannot mix
   with live topics. But the simulation takes processor time, and RTAB-Map then handles fewer
   scans. For fair processor numbers, stop it first (`./run stop`).
