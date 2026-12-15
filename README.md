@@ -9,9 +9,15 @@ assets, in the shortest order, and takes close-ups. The run ends with one HTML r
 Gazebo has no heat, leak or gauge needle. So a fault table in the warehouse's file decides which assets
 are suspect and what each close-up shows. Everything else (mapping, detection, navigation, the
 visit order) is real processing.
+
+# Gazebo view Rover + Drone + Indoor Warehouse
 <img width="1250" height="1087" alt="image" src="https://github.com/user-attachments/assets/b80273c2-e510-45f3-b026-a2f0e370dbd5" />
+
+# Rviz view with drone and rover sensors
 <img width="1903" height="1098" alt="image" src="https://github.com/user-attachments/assets/5ea5d505-09d4-4a73-a139-472281dd91d1" />
 
+# YOLO based warehouse asset detection
+<img width="1264" height="779" alt="image" src="https://github.com/user-attachments/assets/54a9b98b-9c8d-4dd5-9403-611f7a699ca1" />
 
 ## Requirements
 
