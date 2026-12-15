@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-15: `./run compare` replays RTAB-Map in its own ROS domain (42; `SURVEY_COMPARE_DOMAIN`
+  changes it). In runs 20261215_094443 and 20261215_120116 (gen1) the simulation still ran during
+  the replay, in the same domain with the same names: RTAB-Map saw the live drone's transforms
+  (millions of TF_OLD_DATA warnings) and the live bridge's cloud ("offering incompatible QoS"), and
+  in gen1 it gave no pose at all. The first RTAB-Map result is not trustworthy (docs/PLAN.md).
+  MOLA reads the file and was not affected. Also seen: RTAB-Map from apt has no libpointmatcher,
+  so `Icp/Strategy 1` falls back to 0.
 - 2026-12-15: first result of step 3 (run 20261215_094443, in docs/PLAN.md): MOLA 0.01 m median,
   0.02 m 95 %, 0.58 cores; RTAB-Map with loop closures 0.03 m, 0.14 m, but 2.36 cores and only
   2.7 of 10 scans a second. Both far better than today's 2D SLAM. The simulated lidar has no noise,
