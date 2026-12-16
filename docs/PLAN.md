@@ -63,10 +63,8 @@ Found by reading the code on 2026-12-16. Each gap is a design gap, not a value t
   (drivers in, the same nodes as today) and simulation (Gazebo, bridges, truth). Sensor mounts
   come from the robot description file (rule 9). Test: the robot launch runs from a recording
   with Gazebo stopped, and gives the same poses as in the live run.
-* **Step N (P2): two computers and a link that drops.** Each robot runs its own software, as on
-  its own computer; the drone's map goes to the rover as a file or a latched topic, sent again
-  after a link loss. Test: the link is cut during a run; each robot keeps its safe behaviour and
-  the run goes on when the link returns.
+* **Step N (P2): three computers and a link that drops.** See 0.7: what runs on the ground PC,
+  the drone and the rover, what crosses the Wi-Fi, and the test.
 * **Step B (P5): battery.** The mission watches PX4's battery state. It goes back to the dock
   with a reserve, and the next flight goes on from where the last one stopped (the map and the
   list of visited places are kept). Test: a simulated battery that allows half the building.
@@ -108,11 +106,56 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 
 ## 0.6 The order from here
 
-5a (gen2, gen3) -> S -> R (0.5) with L -> G3 (emergency stop, needed before any real test) ->
+5a (gen2, gen3) -> S (split by machine, 0.7) -> R (0.5) with L -> G3 (emergency stop, needed before any real test) ->
 H0 -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
 Steps S, N, B and F need no hardware, so they are done in simulation while the hardware is
 chosen. Step 10 (the held-back maps) stays as the last simulation test; X5 is the real one.
+
+## 0.7 Three machines: the ground PC, the drone, the rover
+
+The real system has three computers (the user, 2026-12-16): a ground control PC, the drone's
+onboard computer and the rover's onboard computer. They talk over Wi-Fi. Today every program
+runs on one PC (P2). Each program now gets one home:
+
+| Machine | Runs there | Why there |
+|---|---|---|
+| Drone | sensor drivers (3D lidar, camera); the link to PX4 (MAVROS); MOLA, `mola_frames`, `flat_map`, `drone_frames`, `slam_to_px4`; Nav2, explore_lite, `drone_pilot`, `survey_mission`; `survey_camera`, `survey_cloud`; the recording; collision monitor (G3); the lost-link and battery reactions (steps N, B, F) | It must fly, avoid and land safely with no link. The point clouds and pictures are too large to send live over Wi-Fi |
+| Rover | lidar driver; the link to PX4 (MAVROS); `wheel_odometry`, `scan_odometry`, the EKF; `map_server` and AMCL on the rover's map; Nav2, `rover_pilot`; the visit list, driven one goal after another; close-up pictures; collision monitor | The same: it must drive and stop safely with no link |
+| Ground PC | start and stop of the mission; the operator's view (RViz, QGroundControl); the shared map (`screening/shared_map.py`); the asset detection (YOLO, GPU) and the asset places; the visit order (OR-Tools); the report; the archive of every run | The heavy work that is not needed to move a robot, and the person who runs the mission |
+
+What goes over the Wi-Fi, and when:
+
+1. **Live, small:** each robot's state (position, `sure` / `unsure` / `lost`, battery, mission
+   step), the operator's commands (start, pause, return to the dock, stop), and the drone's flat
+   map at a low rate for the operator's view.
+2. **Files, after landing:** the drone's recording and pictures go to the ground PC. The ground
+   PC makes the rover's map and the asset list, and sends the rover's map file and the visit
+   list to the rover. A file is sent again until its checksum matches; a robot never starts on a
+   part of a file.
+3. **Never over the Wi-Fi:** raw point clouds and camera streams. They stay on the robot that
+   made them, and go to the ground PC as files.
+
+Clocks: the three computers keep one time (chrony, with the ground PC as the source), and each
+link to PX4 keeps its own time sync (MAVROS). Step 4's one clock becomes this on hardware.
+
+Changes to the code that this needs (none done yet):
+
+* The launch files and scripts are split by machine: `drone`, `rover`, `ground`, plus the
+  simulation adapters (step S). `./run` in simulation starts all three sets on one PC.
+* `mission.sh` is split: the screening and the report go to the ground PC; the dispatcher's
+  driving part goes to the rover, and the order is computed on the ground PC and sent as a
+  file.
+* ROS 2 across the three machines: the discovery that works over Wi-Fi with drop-outs is chosen
+  in step N (candidates: Fast DDS with a discovery server on the ground PC, or Zenoh; not tried
+  on Lyrical). Each robot keeps its own topics inside its namespace; only the small topics above
+  cross the link.
+
+Step N (rewritten): in simulation, each machine's set runs in its own network namespace on the
+user's PC, joined by a simulated Wi-Fi link that can add delay, lose packets and be cut
+(`tc netem`). Test: the link is cut while the drone flies and while the rover drives; each robot
+holds, lands or stops by itself, and the mission goes on when the link returns. A file sent
+during a cut arrives whole afterwards.
 
 # Part 1: design review, B, B4 and E
 
