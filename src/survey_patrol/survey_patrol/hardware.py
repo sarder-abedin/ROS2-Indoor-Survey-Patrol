@@ -36,7 +36,8 @@ def path():
 # What the code reads now (step S1: the drone). Each entry: a dotted path and its kind.
 REQUIRED = {
     "drone.body.width_with_props": "positive",
-    "drone.body.safety_margin": "not_negative",
+    "drone.body.position_margin": "not_negative",
+    "drone.body.keep_away": "not_negative",
     "drone.limits.speed": "positive",
     "drone.limits.yaw_rate": "positive",
     "drone.lidar_3d.mount": "mount",
@@ -197,20 +198,27 @@ def camera_lens(hw, robot):
 
 
 def robot_radius(hw, robot):
+    """Nav2's hard limit: the body (across the props) and the position error. Any room kept
+    beyond it is a cost (keep_away), not part of the limit: a robot that stopped close to a
+    shelf must still be able to plan its way out."""
     body = hw[robot]["body"]
-    return body["width_with_props"] / 2 + body["safety_margin"]
+    return body["width_with_props"] / 2 + body["position_margin"]
 
 
 def nav2_params(text, hw, robot):
     """A Nav2 settings file (YAML text) with the robot's size and limits from hardware.yaml:
-    the costmaps' robot_radius, the controller's top speeds. Other settings are kept."""
+    the costmaps' robot_radius and inflation_radius (robot_radius + keep_away), the controller's
+    top speeds. Other settings are kept."""
     params = yaml.safe_load(text)
     root = params["/**"]
     speed = float(hw[robot]["limits"]["speed"])
     turn = math.radians(float(hw[robot]["limits"]["yaw_rate"]))
+    radius = robot_radius(hw, robot)
     for costmap in ("local_costmap", "global_costmap"):
-        root[costmap][costmap]["ros__parameters"]["robot_radius"] = round(
-            robot_radius(hw, robot), 4)
+        costmap_params = root[costmap][costmap]["ros__parameters"]
+        costmap_params["robot_radius"] = round(radius, 4)
+        costmap_params["inflation_layer"]["inflation_radius"] = round(
+            radius + float(hw[robot]["body"]["keep_away"]), 4)
     follow = root["controller_server"]["ros__parameters"]["FollowPath"]
     follow["vx_max"] = speed
     follow["vx_min"] = max(float(follow["vx_min"]), -speed)

@@ -177,3 +177,14 @@ def test_the_simulator_starts_the_chosen_world_on_its_docks():
     assert os.path.join("generated", "gen2", "warehouse.sdf") in out
     d1 = next(d for d in spec_of("gen2")["docks"] if d["id"] == "D1")
     assert f"PX4_GZ_MODEL_POSE={d1['at'][0]:g},{d1['at'][1]:g},0,0,0,1.5708" in out
+
+
+def test_a_rack_is_hit_only_where_it_is_seen():
+    """Each rack part's collision is its visual: no wall the sensors cannot see."""
+    rack = {"id": "RX", "rect": [10.0, 5.0, 22.0, 7.4], "height_m": 6.0, "levels": 3}
+    link = ET.fromstring("\n".join(make_warehouse._rack_link(rack)))
+
+    def shapes(tag):
+        return sorted((e.get("name"), e.find("pose").text, e.find("geometry/box/size").text)
+                      for e in link.iter(tag))
+    assert shapes("collision") and shapes("collision") == shapes("visual")

@@ -13,6 +13,7 @@ Updated with every pull request.
 | 5a | MOLA flies the drone; flat_map makes its map | [x] | [ ] gen1 passed; gen2 and gen3 to do |
 | S1 | `hardware.yaml`: one hardware file for the simulation and the real robots | [x] drone part | [x] gen1, run 20261216_152127 |
 | C | Remove unused and unneeded code | [x] | [x] the same run |
+| W | Nav2's hard limit is the body (the room is a cost); racks collide as they are seen | [x] | [ ] gen1 |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [ ] | [ ] |
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [ ] | [ ] |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
@@ -42,6 +43,20 @@ Updated with every pull request.
 - [x] Your run: `./run WAREHOUSE=gen1 SURVEY=1` (20261216_152127): full survey, 110 pictures,
       landed; pictures 0.01 m median, 0.03 m 95 %; mapcheck GOOD, 96 % of the walls within 0.10 m
 - [ ] The rover's part: in step U (the simulation still uses the Aion R1 until then)
+
+## W in detail
+
+- [x] Rover: `nav2_rover.yaml` footprint = the r1_rover's 0.40 m square + 0.05 m; no
+      robot_radius; inflation 0.55 m; MPPI consider_footprint true
+- [x] Drone: `hardware.yaml` safety_margin replaced by position_margin (0.05 m, in the hard
+      limit) and keep_away (0.40 m, in the inflation only); same inflation as before (0.8 m)
+- [x] Warehouses: each rack part collides as it is seen (`make_warehouse.py`; worlds rebuilt)
+- [x] Tests: the rover's footprint and MPPI; the drone's inflation from hardware.yaml; a
+      rack's collisions equal its visuals
+- [x] The dispatcher's crash at its end (segmentation fault): it waits for its spin thread
+- [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=1`: the rover visits and drives back to its dock;
+      no segmentation fault at the end
+- [ ] The rover's footprint from `hardware.yaml`: in step U
 
 ## C in detail
 

@@ -179,7 +179,7 @@ What the dispatch's lines mean, and what to run next.
 
 | Line | Meaning | Next |
 |---|---|---|
-| `Start occupied` (error 205), "Nav2 says the rover stands in an obstacle at (x, y)" | Nav2's global costmap has an obstacle (cost 253 or more) where Nav2 thinks the rover is. Either the rover truly touches something, or its map position is wrong. The dispatcher clears the costmaps, then turns to the most open side and drives up to 0.5 m. | Compare with Gazebo: section 4. If "nearest hit" in the line is more than 1 m, nothing is near the rover: the map position is wrong. |
+| `Start occupied` (error 205), "Nav2 says the rover stands in an obstacle at (x, y)" | Nav2's global costmap has an obstacle (cost 253 or more) where Nav2 thinks the rover is. Either the rover truly touches something (its body, a 0.5 m square, overlaps an obstacle: Nav2's hard limit is the body since step W), or its map position is wrong. The dispatcher clears the costmaps, then turns to the most open side and drives up to 0.5 m. | Compare with Gazebo: section 4. If "nearest hit" in the line is more than 1 m, nothing is near the rover: the map position is wrong. |
 | `cost there now 255` (after "cleared 2 of 2 costmaps") | 255 = unknown: the clear worked, the cell is not yet seen again. 253 again: the obstacle came back at once. | - |
 | `turning N deg to the most open side (X m free; nearest hit Y m)` | The rover turns toward the side with the most free room (3.0 m = the most it measures). | Y under 0.3 m: something touches the rover. |
 | `no valid path found`, `Resulting plan has 0 poses in it` | The planner found no path from the rover's map position to the viewing place. | Section 4 (a wrong position gives this), then the place itself (too close to a machine). |

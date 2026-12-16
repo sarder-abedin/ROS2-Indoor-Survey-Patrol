@@ -194,3 +194,18 @@ def test_start_pose_error():
     metres, degrees = pose_error((0.313, 11.583, 0.0), (0.0, 12.0, 0.0))
     assert abs(metres - 0.521) < 0.001 and degrees == 0.0
     assert abs(pose_error((0, 0, math.pi - 0.01), (0, 0, -math.pi + 0.01))[1] - 1.146) < 0.01
+
+
+def test_nav2_hard_limit_is_the_rovers_body_and_the_room_is_a_cost():
+    # run 20261216_152127: robot_radius 0.3 (body and margin) touched a rack while the body
+    # was clear; the planner and the drive away then refused every way out
+    p = load("nav2_rover.yaml")["/**"]
+    for costmap in ("local_costmap", "global_costmap"):
+        params = p[costmap][costmap]["ros__parameters"]
+        assert "robot_radius" not in params
+        corners = yaml.safe_load(params["footprint"])
+        assert max(abs(c) for corner in corners for c in corner) <= 0.25   # body 0.2 + 0.05
+        assert params["inflation_layer"]["inflation_radius"] > 0.35       # beyond the corners
+    mppi = p["controller_server"]["ros__parameters"]["FollowPath"]
+    assert mppi["CostCritic"]["consider_footprint"] and \
+        mppi["TrajectoryValidator"]["consider_footprint"]

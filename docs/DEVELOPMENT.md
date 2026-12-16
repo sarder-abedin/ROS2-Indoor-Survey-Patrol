@@ -193,6 +193,15 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16, step W (docs/PLAN.md 0.4, P12): in run 20261216_152127 the rover stood still
+  for the whole dispatch and never went back to its dock. Its position was right (0.05 m); its
+  body was clear of rack RE, but Nav2's 0.3 m circle touched the rack (cost 253), so the planner
+  ("Start occupied") and the drive away ("Collision Ahead") refused every way out. Now Nav2's
+  hard limit is the body and 0.05 m: the rover's footprint (a 0.5 m square), the drone's prop
+  circle (hardware.yaml position_margin). The room beyond is the inflation cost only (rover
+  0.55 m; drone keep_away, inflation 0.8 m as before). MPPI checks the rover's footprint. The
+  simulated racks now collide part by part, as the sensors see them, not as one box 0.1 m
+  larger than the loads.
 - 2026-12-16: the dispatcher ended with a segmentation fault (exit 245) after writing its
   report: it destroyed its node while its spin thread could still be inside the executor. It now
   waits for that thread first. Not yet run on ROS here (no rclpy in the test container).
@@ -714,9 +723,9 @@ Newest first:
 
 ### Next step
 
-0. Step S1: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end; the
-   start prints "models built from .../hardware.yaml" and the guesses. It should behave as the
-   last gen1 run. Then step C (remove unused code).
+0. Step W: `git pull`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover visits the
+   suspicious assets and drives back to its dock; no "Start occupied" loop and no segmentation
+   fault at the end. Then step S2 (split the code by machine).
 1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then
    `./run WAREHOUSE=gen2 SURVEY=1` and `./run WAREHOUSE=gen3 SURVEY=1`, each to the end
    ("survey: the survey is done"), then `./run stop`, `./run timing` and

@@ -38,6 +38,7 @@ Found by reading the code on 2026-12-16. Each gap is a design gap, not a value t
 | P8 | All evaluation uses Gazebo's truth | `truth_check`, `mapcheck` | A real building has no truth. The results must be measured against reference points |
 | P9 | The asset detector is trained on Gazebo pictures only | `./run dataset` (E2) | Real pictures look different. The detector needs real pictures |
 | P10 | The rover finds its place with its own SLAM in long aisles | run 20261216_141307: slam_toolbox slid 1.5 m along an aisle while the wheels measured the speed right | Any building with long, plain corridors has this. slam_toolbox gave no sign that it was unsure |
+| P12 | Nav2's hard limit had the safety margin in it, and the simulated racks were hit where no sensor saw them | run 20261216_152127: the rover stopped with its body clear of a rack, but its 0.3 m circle touched the rack (cost 253). The planner ("Start occupied") and the drive away ("Collision Ahead") then refused every way out: no visit, no way back to the dock. Each rack collided as one box 0.1 m larger than the loads the lidars saw | Any robot can stop close to a shelf, in any building. A margin inside the hard limit turns "close" into "stuck". A real rack is hit only where it is |
 | P11 | The real hardware is not chosen or not written down | the models are the PX4 x500 and Aion R1 with Gazebo sensors | The simulated sensors (range, field of view, rate, noise, mass) must match the real ones, or the simulation proves nothing |
 
 ## 0.3 Rules added (they extend 1.2)
@@ -70,6 +71,20 @@ Found by reading the code on 2026-12-16. Each gap is a design gap, not a value t
   list of visited places are kept). Test: a simulated battery that allows half the building.
 * **Step F (P6): flight safety.** PX4's geofence around the building's map, the reaction to a
   lost link (hold, then land), a manual takeover switch, and the test cards of rule 12.
+* **Step W (P12, done 2026-12-16): the hard limit is the body; the room is a cost.**
+  - Nav2's collision shape is the robot's body and 0.05 m for the position error: the rover's
+    0.40 m square (a footprint), the drone's prop circle (robot_radius = width_with_props / 2 +
+    position_margin, from `hardware.yaml`).
+  - The room kept beyond the body is the inflation cost only: the rover's inflation_radius
+    0.55 m, the drone's robot_radius + keep_away (`hardware.yaml`). Nav2 keeps away from
+    shelves, but a robot that ends up close can still plan its way out.
+  - MPPI checks the rover's footprint (consider_footprint true): a square turns wider than a
+    circle of its half width.
+  - Hard stops by the real distance are the collision monitor's (step G3).
+  - Simulation: each rack part (upright, beam, load) collides as it is seen; no single box
+    around the rack.
+  - Test: your run where the rover stood still (gen1): the rover visits and drives back to its
+    dock. From step U, the rover's footprint comes from `hardware.yaml` (rover.body).
 * **Step X (P4, P7, P8, P9): real tests, in this order.** Each one only after the one before it
   passes:
   1. X1, sensors on the bench: the real drivers publish, the recordings play into the robot
@@ -106,7 +121,8 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 
 ## 0.6 The order from here
 
-5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> C (remove unused code) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
+5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> C (remove unused code) -> W (the hard limit is
+the body) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
 (0.5) with L -> G3 (emergency stop, needed before any real test) -> H0 (the drone's computer
 and lidar, 0.8) -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
@@ -239,7 +255,7 @@ Who reads it:
 
 | Reader | What it takes |
 |---|---|
-| The simulation | The Gazebo models are built from it before each run: sensor mounts, rates, fields of view, ranges, noise; later (step U) the rover's body and wheels. Today these numbers are written by hand in `models/*/model.sdf` |
+| The simulation | The Gazebo models are built from it before each run: sensor mounts, rates, fields of view, ranges, noise; later (step U) the rover's body and wheels (its Nav2 footprint too, step W). Today these numbers are written by hand in `models/*/model.sdf` |
 | The robot software | The sensor mounts (the TF tree), the lidar mount for MOLA, the robot's size for Nav2 and the safety checks, the speed limits. Today these are copied by hand into the launch files (`LIDAR_Z_M`, `SENSORS`, `lidar_x`) and into `nav2_*.yaml` |
 | The real robots only | Which driver to start for each sensor, and the serial ports |
 
