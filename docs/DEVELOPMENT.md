@@ -193,6 +193,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: docs/PLAN.md part 1: the system must work in any building and from any starting
+  point (the user's rule). New design gaps H1 .. H5 (one building type; fixed docks and a given
+  rover start; no "lost" check; the rover's 2D-only position; settings with no stated reason),
+  two new rules (6: no setting from a map or a start; 7: a robot that is not sure says so), and
+  four new steps after step 5: L (know when lost), R (the rover finds its place from any start),
+  2b (building families and random starts), K (every setting has a reason). New targets: Lost,
+  Any start, Any building. Step 10 now uses the held-back maps of every family. MOLA is the
+  method for step 5.
 - 2026-12-16: step 3's second result (gen2, run 20261216_100740, with lidar noise) is in
   docs/PLAN.md. The recording had 3.2 cm of range noise. Today's 2D SLAM jumped about 4.4 m in
   that flight (one rack row: two aisles look the same in a flat cut); on the same recording MOLA
@@ -639,12 +647,10 @@ Newest first:
 
 ### Next step
 
-1. The user decides the 3D method for step 5 (docs/PLAN.md step 3: proposal MOLA).
-2. Then step 4 (one clock) and step 5 (connect the method to the live drone).
-3. Checks that can run at any time, each adds a comparison: a recorded run in gen1 and gen3
+1. Step 4 of docs/PLAN.md part 1: one clock (every program on Gazebo's time).
+2. Then step 5 (MOLA on the drone), L, R, 2b, K, G1 .. G4, in that order.
+3. Checks that can run at any time: a recorded run in gen1 and gen3
    (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).
-4. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in a new
-   run (`grep -A1 "Check 2" ~/survey_logs/latest/map_rover.log`).
 
 ## Steps
 
