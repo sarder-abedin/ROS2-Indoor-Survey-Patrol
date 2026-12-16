@@ -193,6 +193,16 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: `./run compare` stops RTAB-Map's nodes always, also after Ctrl+C or an error, and
+  `./run stop` stops what a comparison left. `./run` refuses to start while such programs are
+  alive. Found in run 20261216_090311 (gen2): the drone took off and hovered, while the rover
+  surveyed. Every drone program warned TF_OLD_DATA for drone/base_link 250 times a second (the
+  IMU's rate) from the moment exploration started, and the drone's bridge saw a RELIABLE
+  subscriber on /drone/points (only RTAB-Map asks for that). So nodes of an earlier comparison
+  were most likely still alive: the launch runs in its own process group, Ctrl+C did not reach
+  it, and `./run stop` did not know RTAB-Map's program names. A left-over imu_to_tf, fed by the
+  live /drone/imu/raw (RECORD_RAW=1), gave drone/base_link a second parent. Not yet confirmed on
+  the user's computer (`pgrep`).
 - 2026-12-15: docs/PLAN.md part 1 has design gap G, obstacle avoidance. Today both robots avoid
   only what their 2D obstacle layer sees in one height band (the drone 1.5 to 2.3 m above its
   start, set from the barometer height; the rover at its lidar's height), and neither has an

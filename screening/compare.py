@@ -259,28 +259,46 @@ def run_rtabmap(raw_dir, out_dir, log, settle_s=5.0):
                                "compare_rtabmap.launch.py", f"out_dir:={out_dir}"],
                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                               env=replay_env())
-    time.sleep(settle_s)      # the nodes subscribe before the first message is played
-    overrides = os.path.join(out_dir, "qos_overrides.yaml")
-    with open(overrides, "w") as handle:
-        handle.write(qos_overrides())
-    play = subprocess.run(["ros2", "bag", "play", raw_dir, "--remap", "/drone/clock:=/clock",
-                           "--read-ahead-queue-size", "2000",
-                           "--qos-profile-overrides-path", overrides,
-                           "--topics"] + list(REPLAYED),
-                          stdout=log, stderr=subprocess.STDOUT, env=replay_env())
-    time.sleep(settle_s)      # the last scans are processed
-    os.killpg(launch.pid, signal.SIGINT)
     try:
-        cpu = child_cpu_timeout(launch, 30.0)
-    except TimeoutError:
-        os.killpg(launch.pid, signal.SIGKILL)
-        cpu = child_cpu(launch)
+        time.sleep(settle_s)  # the nodes subscribe before the first message is played
+        overrides = os.path.join(out_dir, "qos_overrides.yaml")
+        with open(overrides, "w") as handle:
+            handle.write(qos_overrides())
+        play = subprocess.run(["ros2", "bag", "play", raw_dir, "--remap", "/drone/clock:=/clock",
+                               "--read-ahead-queue-size", "2000",
+                               "--qos-profile-overrides-path", overrides,
+                               "--topics"] + list(REPLAYED),
+                              stdout=log, stderr=subprocess.STDOUT, env=replay_env())
+        time.sleep(settle_s)  # the last scans are processed
+    finally:
+        # Always, also on Ctrl+C or an error: the launch runs in its own process group
+        # (start_new_session), so Ctrl+C in the terminal does not reach it. Left alive, its nodes
+        # kept running after the comparison: in run 20261216_090311 (gen2) a left-over imu_to_tf
+        # gave the live drone a second parent for drone/base_link (TF_OLD_DATA 250 times a
+        # second) and the drone did not fly its survey.
+        cpu = stop_group(launch)
     if play.returncode != 0:
         raise RuntimeError(f"ros2 bag play failed ({play.returncode}); see {log.name}")
     odom = os.path.join(out_dir, "odom.tum")
     if not os.path.exists(odom) or os.path.getsize(odom) == 0:
         raise RuntimeError(f"RTAB-Map gave no odometry; see {log.name}")
     return cpu
+
+
+def stop_group(launch, limit_s=30.0):
+    """SIGINT to the launch's process group, SIGKILL after limit_s: its CPU seconds."""
+    try:
+        os.killpg(launch.pid, signal.SIGINT)
+    except ProcessLookupError:
+        pass
+    try:
+        return child_cpu_timeout(launch, limit_s)
+    except TimeoutError:
+        try:
+            os.killpg(launch.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return child_cpu(launch)
 
 
 def child_cpu_timeout(proc, limit_s):

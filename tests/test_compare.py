@@ -413,3 +413,48 @@ def test_noise_line_says_which_kind_of_recording():
     assert "noise-free" in compare.noise_line(0.0)
     assert "3.0 cm" in compare.noise_line(0.03) and "with lidar noise" in compare.noise_line(0.03)
     assert "not measured" in compare.noise_line(None)
+
+
+def test_an_interrupted_rtabmap_replay_leaves_no_node_alive(tmp_path):
+    """Run 20261216_090311 (gen2): a comparison stopped with Ctrl+C left RTAB-Map's nodes alive
+    (their own process group), and a left-over imu_to_tf gave the live drone a second parent
+    for drone/base_link: the drone did not fly its survey. The launch is now stopped always."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / "out"
+    out.mkdir()
+    pid_file = tmp_path / "launch.pid"
+    # ros2 stand-in: `launch` notes its pid and ignores nothing but SIGINT; `bag` is stopped
+    # by Ctrl+C (KeyboardInterrupt below, raised by the patched subprocess.run)
+    (bin_dir / "ros2").write_text(
+        "#!/bin/sh\nif [ \"$1\" = launch ]; then echo $$ > '%s'; "
+        "trap 'exit 0' INT; while true; do sleep 0.1; done; fi\n" % pid_file)
+    (bin_dir / "ros2").chmod(0o755)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    env = {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
+    with mock.patch.dict(os.environ, env), mock.patch.object(compare.subprocess, "run",
+                                                             interrupted):
+        with open(out / "log.txt", "w") as log:
+            try:
+                compare.run_rtabmap(str(raw), str(out), log, settle_s=0.3)
+            except KeyboardInterrupt:
+                pass
+            else:
+                raise AssertionError("the Ctrl+C must still reach the caller")
+    pid = int(pid_file.read_text())
+    assert not os.path.exists(f"/proc/{pid}") or open(f"/proc/{pid}/stat").read().split(
+        ")")[1].split()[0] == "Z"
+
+
+def test_stop_and_a_new_run_know_the_compare_programs():
+    """./run stop stops what ./run compare leaves; ./run refuses to start while it is alive."""
+    stop = open(os.path.join(REPO, "scripts", "stop.sh")).read()
+    session = open(os.path.join(REPO, "scripts", "session.sh")).read()
+    for name in ("imu_filter_madgwick_node", "rtabmap_util/imu_to_tf", "rtabmap_odom/icp_odometry",
+                 "rtabmap_slam/rtabmap", "mola-lidar-odometry-cli"):
+        assert name in stop and name in session
