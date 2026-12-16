@@ -18,8 +18,9 @@ for f in glob.glob(os.path.join(px4, "build/px4_sitl_default/rootfs/*/log/*/*.ul
 drone = None
 for _, f in sorted(logs, reverse=True)[:6]:
     u = ULog(f, ["vehicle_local_position"])
-    # SYS_AUTOSTART: 4xxx is a multicopter, 5xxxx a rover
-    if int(u.initial_parameters.get("SYS_AUTOSTART", 0)) < 50000:
+    # MAV_TYPE names the vehicle: 2 a quadcopter (the drone), 10 a ground rover
+    print("log %s: MAV_TYPE %s" % (f, u.initial_parameters.get("MAV_TYPE")))
+    if int(u.initial_parameters.get("MAV_TYPE", 0)) == 2:
         drone = f
         break
 if drone is None:
