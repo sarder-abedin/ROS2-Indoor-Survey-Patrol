@@ -35,6 +35,8 @@ setup(
             "start_pose = survey_patrol.start_pose:main",
             "imu_without_truth = survey_patrol.imu_without_truth:main",
             "pose_recorder = survey_patrol.pose_recorder:main",
+            "mola_frames = survey_patrol.mola_frames:main",
+            "flat_map = survey_patrol.flat_map:main",
         ],
     },
 )

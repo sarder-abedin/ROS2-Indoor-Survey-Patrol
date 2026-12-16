@@ -24,8 +24,6 @@ usage: ./run [what]
   ./run timing [RUN]    the last (or a given) run's picture timing (docs/PLAN.md part 1, step 1)
   ./run compare [RUN]   RTAB-Map and MOLA on a run's raw recording (./run RECORD_RAW=1), scored
                         against Gazebo's truth (docs/PLAN.md part 1, step 3)
-  ./run shadow [RUN]    MOLA in shadow against slam_toolbox on the last (or a given) flight,
-                        scored against Gazebo's truth (docs/PLAN.md part 1, step 5a)
   ./run setup           installs everything, once (safe to repeat)
   ./run doctor          checks the install and says what to fix
   ./run ci [jobs]       the local test suite (--list shows the jobs)
@@ -44,7 +42,6 @@ case "${1:-}" in
     shared)     shift; cd "$HERE"; exec "$S/ros.sh" python -m screening.shared_map "$@" ;;
     timing)     shift; cd "$HERE"; exec python3 -m screening.timing "$@" ;;
     compare)    shift; cd "$HERE"; exec "$S/ros.sh" python3 -m screening.compare "$@" ;;
-    shadow)     shift; cd "$HERE"; exec python3 -m screening.shadow "$@" ;;
     setup)      exec "$S/setup.sh" ;;
     doctor)     exec "$S/doctor.sh" ;;
     ci)         shift; exec "$S/ros.sh" python3 "$HERE/tools/ci_local.py" "$@" ;;

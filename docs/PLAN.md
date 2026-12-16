@@ -306,22 +306,38 @@ Test: the targets of 1.4 on the 3 development warehouses.
 Built in parts, each one checked in a run before the next. Each part changes one thing, so a
 failure points at that part:
 
-* **5a, shadow** (built 2026-12-16, not yet run): MOLA runs live beside slam_toolbox and controls
-  nothing. It gets only the drone's own sensors (`/drone/points`, `/drone/imu/raw` with Gazebo's
-  true orientation removed), with the lidar's and IMU's mounts as fixed numbers. The TF is not
-  used here, because it has PX4's tilt in it, and that would bring PX4's estimate back into MOLA
-  (the circle B3). Its pose lives in its own frames, `drone/mola_map -> drone/mola_base_link`.
-  A second truth_check writes its error to `drone_truth_mola.csv`. `./run shadow` scores both
-  methods on the same flight, up to a crash, if there is one. Test: MOLA meets the targets of
-  1.4 live, in gen1, gen2 and gen3, on the processor budget (at most 2 of 16 threads), with
-  Gazebo still at a real-time factor of 1.00. Unverified until the first run: mola_lidar_odometry's
-  launch file with these arguments on Lyrical (3.7.0); MOLA's map starts at the dock with
-  heading 0, as slam_toolbox's map does (truth_check assumes this for both).
-* **5b, PX4 on MOLA:** `slam_to_px4` sends MOLA's x, y, height and heading. The height then comes
+* **5a, MOLA flies the drone** (built 2026-12-16, not yet run). A shadow run, where MOLA only
+  watches, was built first and then dropped: it compares and controls nothing, and the project
+  builds only what the survey uses. Now:
+  * MOLA gets only the drone's own sensors: `/drone/points` and `/drone/imu/raw` (Gazebo's true
+    orientation removed). The lidar's and the IMU's mounts are fixed numbers, not read from the
+    TF: the TF has PX4's tilt in it, and that would bring PX4's estimate back into MOLA (B3).
+  * MOLA's pose, `drone/mola_map -> drone/mola_base_link`, becomes the drone's map position:
+    `mola_frames` publishes `drone/map -> drone/odom` so that `drone/map -> drone/base_link` is
+    MOLA's x, y and heading. Everything after it (slam_to_px4, Nav2, explore_lite, the survey)
+    reads the same frames as before. MOLA's height and tilt are not used yet (5b).
+  * `flat_map` makes the drone's 2D map, `/drone/map`, from the level lidar slice at MOLA's
+    pose. It is a standard log-odds occupancy grid; it does no scan matching, so it cannot move
+    the drone. This is item 3 in its simplest form (the slice, not a cut of MOLA's 3D map).
+  * slam_toolbox no longer runs on the drone (`config/slam_drone.yaml` is deleted). The rover
+    keeps it.
+  * The survey stops the flat map once landed (`flat_map/freeze`), as it paused slam_toolbox.
+  * The recording no longer has slam_toolbox's pose graph. MOLA's lidar odometry has no loop
+    closure, so no pose is corrected later; the shared map keeps each keyframe as taken.
+
+  Test: the drone flies a full survey in gen1, gen2 and gen3 with no crash; truth_check's
+  error (`drone_truth.csv`, `./run timing`) meets the targets of 1.4; MOLA uses at most 2 of 16
+  threads, and Gazebo stays at a real-time factor of 1.00. Not yet checked in a run: MOLA's live
+  launch with these arguments on Lyrical (3.7.0); that MOLA publishes its pose in the TF under
+  these frame names; that its map starts at the dock with heading 0 (truth_check assumes this);
+  how long a drift without loop closure grows over a 10-minute flight.
+* **5b, PX4 on MOLA's height:** `slam_to_px4` sends MOLA's height too. The height then comes
   from vision, no longer from the barometer (`EKF2_HGT_REF`), as in item 2.
-* **5c, the flat maps from MOLA:** the 2D map for Nav2 and explore_lite is cut from MOLA's 3D
-  map at the flying height. slam_toolbox leaves the drone.
-* **5d, the final poses:** the pictures and the shared map take MOLA's poses (item 4).
+* **5c, the flat map from MOLA's 3D map:** the 2D map for Nav2 and explore_lite is cut from
+  MOLA's 3D map over a height band, so objects above and below the slice are in it (item 3,
+  full form). Only if 5a's map misses obstacles that matter.
+* **5d, the final poses:** the pictures and the shared map take MOLA's poses (item 4). If the
+  drift of 5a is too large, a loop-closing step (MOLA's map tools) comes here.
 * **5e, lost:** item 5, together with step L.
 
 ### Step L (H3): a robot knows when it is lost

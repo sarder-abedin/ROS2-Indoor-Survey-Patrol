@@ -5,14 +5,14 @@
 # the servers the default navigate_to_pose behaviour tree needs (bt_navigator, planner_server,
 # controller_server, behavior_server and their costmaps), via ROS2-Gazebo-Simulation's
 # nav2_rover.yaml, every value unchanged except these:
-#   frames            drone/map (slam_toolbox), drone/odom, drone/base_link (robot_localization)
+#   frames            drone/map (MOLA, mola_frames), drone/odom, drone/base_link (robot_localization)
 #   odom_topic        /drone/odometry/filtered (robot_localization)
 #   FollowPath (MPPI) motion_model omni (mppi::OmniMotionModel: a multicopter moves sideways
 #                     too), vx_max 0.5, vx_min -0.3, vy_max 0.3, wz_max 0.6, visualize false
 #                     (slow: room to stop, and the 7 Hz lidar sees the wall in time);
 #                     min_y_velocity_threshold 0.001 (the sample's 0.5 is for a robot that cannot
 #                     move sideways)
-#   global costmap    the drone's map (/drone/map, slam_toolbox) as the static layer, plus what
+#   global costmap    the drone's map (/drone/map, flat_map) as the static layer, plus what
 #                     the slice sees (/drone/scan); planner allow_unknown true: a goal may be
 #                     where the map is still empty (the map grows as the drone flies there)
 #   local costmap     an 8 m x 8 m window of the slice's obstacles

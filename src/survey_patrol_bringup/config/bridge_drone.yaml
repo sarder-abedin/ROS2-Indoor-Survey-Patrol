@@ -5,7 +5,7 @@
 #
 # qos_profile SENSOR_DATA: best-effort, as sensor topics should be (a reliable subscriber never
 # gets them; `ros2 topic hz` adapts by itself). frame_id: every frame starts with the robot's id,
-# so the two robots' frames never clash (Nav2 and slam_toolbox get them later).
+# so the two robots' frames never clash (Nav2 and the SLAM get them later).
 # lazy: true on the images: nothing is converted while nobody listens (they are big).
 # Where the gz topic names come from: models/x500_survey/model.sdf (its header).
 - ros_topic_name: "drone/points"

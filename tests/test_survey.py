@@ -41,8 +41,8 @@ def test_survey_full_order():
     assert run_survey(s)[0] == []
     s.pilot("landed")
     actions, lines = run_survey(s, 10.0)
-    # landed: the drone's SLAM takes no more scans, then the map waits for SLAM's last update
-    assert actions == ["pause_slam"] and s.state == "settling"
+    # landed: the drone's flat map takes no more scans, then the map waits for its last update
+    assert actions == ["freeze_map"] and s.state == "settling"
     assert run_survey(s, 15.9)[0] == []
     assert run_survey(s, 16.0)[0] == ["save_map"] and s.state == "saving_map"
     s.map_saved(True, "/x/survey/map.yaml")
@@ -175,7 +175,7 @@ def test_survey_ends_when_the_drone_never_reports_landed():
     assert run_survey(s, 100.0)[0] == ["go_dock", "go_dock", "land"]
     assert run_survey(s, 189.0)[0] == []
     actions, lines = run_survey(s, 190.0)
-    assert actions == ["pause_slam"] and any("did not report 'landed'" in line for line in lines)
+    assert actions == ["freeze_map"] and any("did not report 'landed'" in line for line in lines)
     assert run_survey(s, 196.0)[0] == ["save_map"]
     s.map_saved(False, "m.yaml")
     actions, lines = run_survey(s, 197.0)

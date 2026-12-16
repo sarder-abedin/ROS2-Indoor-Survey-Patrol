@@ -3,17 +3,18 @@
   in   explore/status        explore_lite_msgs/ExploreStatus  explore_lite: "exploration_complete"
                              when no unmapped edge is left (or every one failed)
        pilot/state           std_msgs/String  drone_pilot: flying, landing, landed, ...
-       map                   nav_msgs/OccupancyGrid  slam_toolbox's map: how much is known
+       map                   nav_msgs/OccupancyGrid  the flat map (the drone: flat_map; the rover:
+                             slam_toolbox): how much is known
        survey/camera_pose    one per survey picture (survey_camera): counted
   out  survey/events         std_msgs/String  the story, one line per event (the scenario tab)
        explore/resume        std_msgs/Bool  false: explore_lite stops (time is up)
   calls
        map_saver/save_map    nav2_msgs/SaveMap  Nav2's map_saver: <out_dir>/map.yaml + map.pgm
        navigate_to_pose      nav2_msgs/NavigateToPose  back to the dock: (0, 0) in the map, where
-                             the drone started (slam_toolbox's map starts at the drone)
+                             the robot started (its map starts at the robot)
        land                  std_srvs/Trigger  the pilot lands the drone
-       slam_toolbox/pause_new_measurements  slam_toolbox/Pause  landed: SLAM takes no more
-                             scans (the service toggles; it is called once, only here)
+       flat_map/freeze       std_srvs/Trigger  landed (the drone): the flat map takes no more
+                             scans; on the dock the lidar slice sees the floor and the rover
 
 When the survey is over this node ends; launch/drone_survey.launch.py then stops the survey's
 other parts, and rosbag2 closes the recording.
@@ -46,7 +47,6 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
-from slam_toolbox.srv import Pause
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
@@ -82,7 +82,7 @@ class SurveyMission(Node):
         self.create_subscription(PoseStamped, "survey/camera_pose", self.on_picture, 10)
         self.saver = self.create_client(SaveMap, "map_saver/save_map")
         self.lander = self.create_client(Trigger, "land")
-        self.slam_pause = self.create_client(Pause, "slam_toolbox/pause_new_measurements")
+        self.map_freeze = self.create_client(Trigger, "flat_map/freeze")
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.pictures = 0
         self.finished = False
@@ -196,15 +196,15 @@ class SurveyMission(Node):
 
         sent.add_done_callback(accepted)
 
-    def do_pause_slam(self):
-        if not self.slam_pause.wait_for_service(timeout_sec=5.0):
-            self.get_logger().error("slam_toolbox's pause_new_measurements service is not there: "
-                                    "its SLAM keeps taking scans on the dock")
+    def do_freeze_map(self):
+        if not self.map_freeze.wait_for_service(timeout_sec=5.0):
+            self.get_logger().error("flat_map's freeze service is not there: the flat map keeps "
+                                    "taking scans on the dock (the slam_drone part)")
             return
-        future = self.slam_pause.call_async(Pause.Request())
+        future = self.map_freeze.call_async(Trigger.Request())
         future.add_done_callback(lambda f: self.get_logger().info(
-            "slam_toolbox takes no more scans" if f.result() is not None and f.result().status
-            else "slam_toolbox did NOT confirm the pause"))
+            "the flat map takes no more scans" if f.result() is not None and f.result().success
+            else "flat_map did NOT confirm the freeze"))
 
     def do_land(self):
         if not self.lander.wait_for_service(timeout_sec=5.0):

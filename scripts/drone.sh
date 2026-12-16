@@ -19,8 +19,7 @@ case "$WHAT" in
     slam)   cmd=(ros2 launch survey_patrol_bringup drone_slam.launch.py "height_m:=$HEIGHT"
                  "truth_model:=$(cfg vehicle drone gz_model)"
                  "truth_origin:=$(cfg vehicle drone pose)" "truth_csv:=$LOG/drone_truth.csv"
-                 "truth_stamped_csv:=$LOG/drone_truth_sim.csv"
-                 "mola_truth_csv:=$LOG/drone_truth_mola.csv") ;;
+                 "truth_stamped_csv:=$LOG/drone_truth_sim.csv") ;;
     flight) cmd=(ros2 launch survey_patrol_bringup drone_flight.launch.py "height_m:=$HEIGHT") ;;
     survey) cmd=(ros2 launch survey_patrol_bringup drone_survey.launch.py "out_dir:=$OUT"
                  "timeout_min:=${SURVEY_TIMEOUT_MIN:-30}"

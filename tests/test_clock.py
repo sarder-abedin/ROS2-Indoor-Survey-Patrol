@@ -36,7 +36,7 @@ def test_no_config_turns_gazebos_time_off():
     for path in glob.glob(os.path.join(BRINGUP, "config", "*.yaml")):
         text = open(path).read()
         assert not re.search(r"use_sim_time:\s*false", text, re.I), os.path.basename(path)
-    for name in ("ekf_drone.yaml", "ekf_rover.yaml", "slam_drone.yaml", "slam_rover.yaml"):
+    for name in ("ekf_drone.yaml", "ekf_rover.yaml", "slam_rover.yaml"):
         doc = yaml.safe_load(open(os.path.join(BRINGUP, "config", name)))
         values = [p["ros__parameters"]["use_sim_time"] for p in doc.values()
                   if "use_sim_time" in p.get("ros__parameters", {})]

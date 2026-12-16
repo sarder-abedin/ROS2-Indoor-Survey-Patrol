@@ -1,35 +1,34 @@
-"""The drone's map and position without GPS (step 2): the `slam_drone` part of the drone tab.
+"""The drone's map and position without GPS: the `slam_drone` part of the drone tab.
 
     ros2 launch survey_patrol_bringup drone_slam.launch.py height_m:=2.0
 
-The chain, all in the namespace /drone, every frame starting with drone/:
+The chain, all in the namespace /drone, every frame starting with drone/ (docs/PLAN.md part 1,
+step 5a: MOLA gives the position, slam_toolbox is gone from the drone):
 
-  /drone/points (3D lidar, Gazebo)
-    -> drone_frames (survey_patrol)        stamps it now; drone/base_link -> drone/lidar3d_link
-                                           from PX4's height and tilt
-    -> pointcloud_to_laserscan             a level slice at the flying height: /drone/scan
-    -> slam_toolbox (online async)         the map /drone/map and drone/map -> drone/odom
+  /drone/imu/gz (Gazebo's IMU)
+    -> imu_without_truth (survey_patrol)   /drone/imu/raw: Gazebo's true orientation removed
+  /drone/points (3D lidar) + /drone/imu/raw
+    -> MOLA lidar odometry                 drone/mola_map -> drone/mola_base_link, the drone's
+       (mola_lidar_odometry's launch)      pose in 3D from its own sensors only. The lidar's and
+                                           the IMU's mounts are fixed numbers, not read from the
+                                           TF: that has PX4's tilt in it, and PX4's estimate
+                                           would reach MOLA (the circle B3)
   /drone/mavros/local_position/odom (PX4's velocity and turn rate)
     -> robot_localization (ekf_node)       drone/odom -> drone/base_link, /drone/odometry/filtered
+  MOLA's pose + the odometry
+    -> mola_frames (survey_patrol)         drone/map -> drone/odom: drone/map -> drone/base_link
+                                           is MOLA's pose on the floor
+  /drone/points
+    -> drone_frames (survey_patrol)        drone/base_link -> drone/lidar3d_link from PX4's
+                                           height and tilt (the slice only)
+    -> pointcloud_to_laserscan             a level slice at the flying height: /drone/scan
+    -> flat_map (survey_patrol)            the map /drone/map, each scan at MOLA's pose
   drone/map -> drone/base_link
     -> slam_to_px4 (survey_patrol)         /drone/mavros/vision_pose/pose: PX4 fuses it
                                            (EKF2_EV_CTRL 9); /drone/slam/px4_agrees
   /drone/truth/pose (Gazebo) + the TF
-    -> truth_check (survey_patrol)         diagnosis only (docs/PLAN.md phase 0): the SLAM
-                                           pose's error against Gazebo's, in truth_csv
-
-MOLA in shadow (docs/PLAN.md part 1, step 5a): it runs beside slam_toolbox and controls nothing.
-  /drone/imu/gz (Gazebo's IMU)
-    -> imu_without_truth (survey_patrol)   /drone/imu/raw: Gazebo's true orientation removed
-  /drone/points + /drone/imu/raw
-    -> MOLA lidar odometry                 drone/mola_map -> drone/mola_base_link, its own tree:
-       (mola_lidar_odometry's launch)      the lidar and IMU poses are fixed numbers, not read
-                                           from the TF (that has PX4's tilt in it, so PX4's
-                                           estimate would reach MOLA: the circle B3)
-    -> truth_check_mola (survey_patrol)    MOLA's error against Gazebo's, in mola_truth_csv
-
-slam_toolbox is a lifecycle node: scripts/slam_activate.sh configures and activates it and keeps
-asking until it is active (a lost request left a drone without a map in ROS2-Gazebo-Simulation).
+    -> truth_check (survey_patrol)         diagnosis only (docs/PLAN.md phase 0): the pose's
+                                           error against Gazebo's, in truth_csv
 """
 
 import math
@@ -37,10 +36,10 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
-                            OpaqueFunction, SetEnvironmentVariable)
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
+                            SetEnvironmentVariable)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch_ros.actions import LifecycleNode, Node
+from launch_ros.actions import Node
 from survey_patrol import sim_clock
 
 NS = "drone"
@@ -69,7 +68,8 @@ def slice_params(height_m):
     }
 
 
-# MOLA (step 5a). The frames: its own tree, apart from slam_toolbox's, while it is in shadow.
+# MOLA (step 5a). Its own frames: mola_frames turns its pose into drone/map -> drone/odom, on
+# the floor (drone/base_link is level and on the floor; MOLA's pose has height and tilt).
 MOLA_MAP_FRAME = f"{NS}/mola_map"
 MOLA_BASE_FRAME = f"{NS}/mola_base_link"
 # The lidar's mount above base_link (models/x500_survey/model.sdf, lidar3d_link: 0 0 0.30) and the
@@ -127,25 +127,17 @@ def _nodes(context):
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node",
              namespace=NS, output="screen",
              parameters=[os.path.join(config, "ekf_drone.yaml")]),
-        LifecycleNode(package="slam_toolbox", executable="async_slam_toolbox_node",
-                      name="slam_toolbox", namespace=NS, output="screen",
-                      parameters=[os.path.join(config, "slam_drone.yaml")]),
-        ExecuteProcess(cmd=["bash", os.path.join(share, "scripts", "slam_activate.sh"), NS],
-                       name="slam_activate", output="screen"),
         Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
         Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
-             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"], "source": "SLAM",
+             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"], "source": "MOLA",
                           "stamped_csv": cfg["truth_stamped_csv"],
                           "warn_m": 0.3, **truth_origin(cfg["truth_origin"])}]),
         Node(package="survey_patrol", executable="imu_without_truth", namespace=NS,
              output="screen"),
         *mola_actions(),
-        Node(package="survey_patrol", executable="truth_check", name="truth_check_mola",
-             namespace=NS, output="screen",
-             parameters=[{"model": cfg["truth_model"], "csv": cfg["mola_truth_csv"],
-                          "source": "MOLA", "map_frame": MOLA_MAP_FRAME,
-                          "base_frame": MOLA_BASE_FRAME,
-                          "warn_m": 0.3, **truth_origin(cfg["truth_origin"])}]),
+        Node(package="survey_patrol", executable="mola_frames", namespace=NS, output="screen",
+             parameters=[{"mola_map_frame": MOLA_MAP_FRAME, "mola_base_frame": MOLA_BASE_FRAME}]),
+        Node(package="survey_patrol", executable="flat_map", namespace=NS, output="screen"),
     ]
 
 
@@ -160,9 +152,6 @@ def generate_launch_description():
                               description="the map's origin in Gazebo's world (truth_check)"),
         DeclareLaunchArgument("truth_csv", default_value="",
                               description="truth_check's CSV file; empty: none"),
-        DeclareLaunchArgument("mola_truth_csv", default_value="",
-                              description="MOLA's error against Gazebo's pose (step 5a); "
-                                          "empty: none"),
         DeclareLaunchArgument("truth_stamped_csv", default_value="",
                               description="every true pose with Gazebo's time (truth_check, "
                                           "the picture timing); empty: none"),

@@ -49,6 +49,10 @@
   <exec_depend>imu_filter_madgwick</exec_depend>
   <exec_depend>mola_lidar_odometry</exec_depend>
   <exec_depend>mola_input_rosbag2</exec_depend>
+  <!-- the drone's position in flight (step 5a): MOLA's live launch runs mola-cli
+       (mola_launcher) with the ROS 2 bridge (mola_bridge_ros2) -->
+  <exec_depend>mola_launcher</exec_depend>
+  <exec_depend>mola_bridge_ros2</exec_depend>
   <exec_depend>survey_patrol</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

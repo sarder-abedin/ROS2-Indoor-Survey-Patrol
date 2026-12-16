@@ -1,5 +1,5 @@
 # robot_localization's settings for the drone (launch/drone_slam.launch.py): the drone's odometry,
-# drone/odom -> drone/base_link, which slam_toolbox corrects (drone/map -> drone/odom) and Nav2
+# drone/odom -> drone/base_link, which MOLA corrects (drone/map -> drone/odom, mola_frames) and Nav2
 # reads (/drone/odometry/filtered).
 #
 # From robot_localization 3.11.0's sample params/ekf.yaml. What changed, and why:
@@ -11,7 +11,7 @@
 #                       (/drone/mavros/local_position/odom: its twist is in the body frame,
 #                       MAVROS 2.17.0 local_position.cpp). Only the velocities are fused, never
 #                       PX4's position: PX4's position follows the SLAM pose we send it, so
-#                       fusing it would feed slam_toolbox its own answer.
+#                       fusing it would feed the SLAM its own answer.
 #                       MAVROS's child frame is set to drone/base_link (launch/vehicle_link.
 #                       launch.py), so no transform is needed.
 #   print_diagnostics false, debug false.

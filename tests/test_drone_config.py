@@ -32,15 +32,6 @@ def launch_module(name):
     return module
 
 
-def test_slam_toolbox_frames_and_map_name():
-    p = load("slam_drone.yaml")["/**"]["ros__parameters"]
-    assert (p["odom_frame"], p["map_frame"], p["base_frame"]) == (
-        "drone/odom", "drone/map", "drone/base_link")
-    assert p["scan_topic"] == "/drone/scan"
-    assert p["map_name"] == "/drone/map"           # lesson 5: not the absolute /map
-    assert p["mode"] == "mapping"
-
-
 def test_odometry_fuses_only_velocities():
     p = load("ekf_drone.yaml")["/**"]["ros__parameters"]
     assert p["two_d_mode"] is True
