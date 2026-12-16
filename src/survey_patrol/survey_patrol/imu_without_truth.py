@@ -6,10 +6,11 @@
                  -1, ROS's sign for "this IMU gives no orientation" (sensor_msgs/Imu). Gyro,
                  accelerometer and the Gazebo time stamp stay as they are.
 
-Only for the raw recording (docs/PLAN.md part 1, step 3): the 3D methods compared there must get
+For the 3D method (MOLA, docs/PLAN.md part 1, step 5) and the raw recording (step 3): they must get
 what a real drone would give them, so no method can use the truth by accident.
 """
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Imu
@@ -33,6 +34,8 @@ class ImuWithoutTruth(Node):
         self.create_timer(30.0, self.report)
 
     def on_imu(self, msg):
+        if not self.context.ok():
+            return    # shutting down: a callback after Ctrl-C must not publish (it raised)
         self.count += 1
         self.pub.publish(without_truth(msg))
 
@@ -45,7 +48,7 @@ def main(args=None):
     node = ImuWithoutTruth()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

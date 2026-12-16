@@ -13,7 +13,7 @@
                                                     (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
 * with record_raw:=true only (docs/PLAN.md part 1, step 3):
-  imu_without_truth (survey_patrol)                 the IMU without Gazebo's true orientation
+  (/drone/imu/raw, the IMU without Gazebo's true orientation: the slam_drone part)
   rosbag2, a second recording                       the raw sensors into <out_dir>/raw (MCAP,
                                                     zstd): RAW_RECORDED. ./run compare replays
                                                     it through the 3D methods.
@@ -118,9 +118,8 @@ def _nodes(context):
                                         "floor_m2": floor_m2(warehouse_yaml(context, share))}])
     raw = []
     if is_true(context.launch_configurations["record_raw"]):
-        raw = [Node(package="survey_patrol", executable="imu_without_truth", namespace=NS,
-                    output="screen", parameters=[common]),
-               ExecuteProcess(cmd=raw_bag_command(out_dir), name="raw_bag", output="screen")]
+        # /drone/imu/raw comes from the slam_drone part (imu_without_truth, for MOLA too)
+        raw = [ExecuteProcess(cmd=raw_bag_command(out_dir), name="raw_bag", output="screen")]
     return [
         Node(package="explore_lite", executable="explore", name="explore_node", namespace=NS,
              output="screen", parameters=[explore_params()]),

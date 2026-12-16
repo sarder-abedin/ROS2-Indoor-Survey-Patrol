@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step 5a of docs/PLAN.md part 1, MOLA in shadow. The slam_drone part also starts
+  imu_without_truth (always now, not only with RECORD_RAW), MOLA's lidar odometry
+  (mola_lidar_odometry's ros2-lidar-odometry.launch.py: no GUI, fixed sensor mounts, its own
+  frames drone/mola_map -> drone/mola_base_link) and a second truth_check (truth_check_mola,
+  drone_truth_mola.csv). MOLA controls nothing yet. `./run shadow` scores MOLA and slam_toolbox
+  on the same flight. truth_check takes the frames it compares (map_frame, base_frame).
+  imu_without_truth no longer crashes at Ctrl-C ("publisher's context is invalid").
 - 2026-12-16: step 4's first run (20261216_104334, gen1): the one clock works (PX4 gets every
   SLAM pose 21 to 29 ms after its moment, on both robots). The drone struck two racks (146 s and
   152 s Gazebo time) after slam_toolbox's heading went 11 deg wrong and its position 0.8 m
@@ -661,8 +668,11 @@ Newest first:
 
 ### Next step
 
-1. Step 5: MOLA on the drone (being built). Step 4 is checked (docs/PLAN.md step 4); only
-   `./run timing` on a step-4 run is still to see ("one clock").
+1. Step 5a check: `git pull`, `./run setup` (it builds the workspace), then
+   `./run WAREHOUSE=gen1 SURVEY=1`. The slam_drone part must show MOLA starting and
+   truth_check_mola's lines ("MOLA error ... m"). After the survey: `./run stop`, then
+   `./run shadow` and `./run timing` ("one clock", still open from step 4). Then the same in gen2
+   and gen3. Also look at the processor load (`top`): mola-cli at most 2 of 16 threads.
 2. Then L, R, 2b, K, G1 .. G4, in that order.
 3. Checks that can run at any time: a recorded run in gen1 and gen3
    (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).

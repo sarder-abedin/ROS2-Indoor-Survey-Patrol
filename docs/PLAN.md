@@ -303,6 +303,27 @@ What:
 
 Test: the targets of 1.4 on the 3 development warehouses.
 
+Built in parts, each one checked in a run before the next. Each part changes one thing, so a
+failure points at that part:
+
+* **5a, shadow** (built 2026-12-16, not yet run): MOLA runs live beside slam_toolbox and controls
+  nothing. It gets only the drone's own sensors (`/drone/points`, `/drone/imu/raw` with Gazebo's
+  true orientation removed), with the lidar's and IMU's mounts as fixed numbers. The TF is not
+  used here, because it has PX4's tilt in it, and that would bring PX4's estimate back into MOLA
+  (the circle B3). Its pose lives in its own frames, `drone/mola_map -> drone/mola_base_link`.
+  A second truth_check writes its error to `drone_truth_mola.csv`. `./run shadow` scores both
+  methods on the same flight, up to a crash, if there is one. Test: MOLA meets the targets of
+  1.4 live, in gen1, gen2 and gen3, on the processor budget (at most 2 of 16 threads), with
+  Gazebo still at a real-time factor of 1.00. Unverified until the first run: mola_lidar_odometry's
+  launch file with these arguments on Lyrical (3.7.0); MOLA's map starts at the dock with
+  heading 0, as slam_toolbox's map does (truth_check assumes this for both).
+* **5b, PX4 on MOLA:** `slam_to_px4` sends MOLA's x, y, height and heading. The height then comes
+  from vision, no longer from the barometer (`EKF2_HGT_REF`), as in item 2.
+* **5c, the flat maps from MOLA:** the 2D map for Nav2 and explore_lite is cut from MOLA's 3D
+  map at the flying height. slam_toolbox leaves the drone.
+* **5d, the final poses:** the pictures and the shared map take MOLA's poses (item 4).
+* **5e, lost:** item 5, together with step L.
+
 ### Step L (H3): a robot knows when it is lost
 
 What: each robot measures, all the time, how well what it sees fits its map, and how sure its

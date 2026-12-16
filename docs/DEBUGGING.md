@@ -603,6 +603,12 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   every 51 s was seen on both robots in run 20261216_104334 with no effect: what counts is the
   pose's age at PX4, `.venv-px4/bin/python tools/px4why.py external/PX4-Autopilot FROM TO`
   ("SLAM age at PX4 ms"; steady 20 to 30 ms is right; jumps or a negative age are wrong).
+- **MOLA in shadow (step 5a) gives no pose.** truth_check_mola then says nothing, or "no
+  transform". Check, in the slam_drone part's log: MOLA's process (`mola-cli`) is up; `ros2 topic
+  hz /drone/imu/raw` and `/drone/points` show a rate; `ros2 run tf2_ros tf2_echo drone/mola_map
+  drone/mola_base_link` shows a pose. A pose that runs away at the start: the lidar's mount height
+  (LIDAR_POSE_Z, 0.30 m) or the IMU topic is wrong. MOLA controls nothing in 5a: the drone flies
+  on slam_toolbox, as before.
 - **The drone tilts hard, falls, "Imbalanced propeller", "Attitude failure".** A strike, or bad
   control? `.venv/bin/python tools/near_solid.py RUN FROM TO` gives the true gap to the nearest
   solid: near 0.5 m (the propeller tips) just before the tilt is a strike. Then compare the true
