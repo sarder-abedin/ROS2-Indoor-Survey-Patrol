@@ -600,7 +600,15 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   /drone/slam_toolbox use_sim_time` (or any node) must say True. A node on the computer's clock
   shows transforms "from the future" or "earlier than all the data in the transform cache" all
   the time, or its timers never fire while /clock is missing. MAVROS: "TM: Time jump detected"
-  once at the start is normal; repeated, its time sync does not fit Gazebo's clock.
+  every 51 s was seen on both robots in run 20261216_104334 with no effect: what counts is the
+  pose's age at PX4, `.venv-px4/bin/python tools/px4why.py external/PX4-Autopilot FROM TO`
+  ("SLAM age at PX4 ms"; steady 20 to 30 ms is right; jumps or a negative age are wrong).
+- **The drone tilts hard, falls, "Imbalanced propeller", "Attitude failure".** A strike, or bad
+  control? `.venv/bin/python tools/near_solid.py RUN FROM TO` gives the true gap to the nearest
+  solid: near 0.5 m (the propeller tips) just before the tilt is a strike. Then compare the true
+  and the SLAM position in drone_truth.csv: a position error of the size of the gap that was
+  lost means the drone flew on a wrong position (run 20261216_104334: 0.8 m, after slam_toolbox's
+  heading went 11 deg wrong).
 - **`rover.sh: line N: [: : integer expected`** (fixed 2026-12-16): the survey's time limit was
   empty, because bash cannot compute with `SURVEY_TIMEOUT_MIN=30.0`. The wait then had no time
   limit. After `git pull` the line must not come back.
