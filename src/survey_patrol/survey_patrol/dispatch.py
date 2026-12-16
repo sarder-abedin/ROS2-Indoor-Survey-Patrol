@@ -12,6 +12,7 @@ The ROS node dispatcher.py only moves messages in and out of these functions.
   rover drives at one speed, so the shortest round trip is also the quickest.
 * start_blocked / start_of: Nav2's "Start occupied" answer (the cell under the rover is marked
   as an obstacle), which its default tree does not recover from (see dispatcher.py unstick).
+* escape_move: a way out checked against the rover's real body and the lidar (unstick).
 """
 
 import math
@@ -200,38 +201,53 @@ def start_of(why):
     return (float(found.group(1)), float(found.group(2))) if found else None
 
 
-def freest_heading(ranges, angle_min, increment, sector_rad=math.radians(25),
-                   step_rad=math.radians(10), far_m=3.0):
-    """(heading rad, room m): the direction in the 2D lidar's view with the most free room: the
-    centre of the sector (+- sector_rad) whose nearest hit is farthest away. No hit (inf) counts
-    as far_m; NaN and -inf are left out. 0 rad is straight ahead, positive is to the left. None
-    when the scan is empty. Used to free a rover that Nav2 calls "occupied" (run 20261207_145040:
-    the nearest hits were 0.32 m away on the front left, and a turn of 180 deg was refused)."""
-    n = len(ranges)
-    if n == 0 or increment <= 0:
-        return None
-    angle_max = angle_min + increment * (n - 1)
-    best = None
-    a = angle_min + sector_rad
-    while a <= angle_max - sector_rad + 1e-9:
-        lo = max(0, int(round((a - sector_rad - angle_min) / increment)))
-        hi = min(n - 1, int(round((a + sector_rad - angle_min) / increment)))
-        values = [min(r, far_m) if r != math.inf else far_m
-                  for r in ranges[lo:hi + 1] if not math.isnan(r) and r > 0]
-        room = min(values) if values else 0.0
-        if best is None or room > best[1] + 1e-6:
-            best = (a, room)
-        a += step_rad
-    return best
+def escape_move(ranges, angle_min, increment, lidar_x, half_length, half_width,
+                clearance_m=0.03, max_m=0.5, min_m=0.1, step_rad=math.radians(10)):
+    """A way out for a rover that Nav2 will not move (it calls the rover's place an obstacle):
+    (turn rad, distance m, turn_is_free), or None when no move is safe.
 
-
-def nearest_hit(ranges, angle_min, increment, lidar_x=0.1):
-    """The distance of the nearest lidar hit from the rover's centre (the lidar is lidar_x m ahead
-    of it), or None."""
-    near = None
+    It is checked against the rover's REAL body (half_length x half_width, no margin) and the
+    lidar's points, not against Nav2's footprint: that footprint has a margin, and a rover whose
+    footprint already touches an obstacle is refused every move by Nav2's own checks (run
+    20261216_154343: the 0.5 m square overlapped a wall end by one map cell, the 0.4 m body was
+    clear; the path follower and the backup both refused).
+      turn: on the spot, only when no point is within the body's corners (+ clearance_m), else
+            0. 0 rad is straight ahead, positive to the left.
+      distance: the farthest the body can drive straight on (up to max_m) with clearance_m to
+            every point. Only headings the lidar sees are tried (an unseen side is not free).
+    The rover drives forward only."""
+    points, valid = [], 0
     for i, r in enumerate(ranges):
-        if math.isfinite(r) and r > 0:
+        if r == math.inf:
+            valid += 1                                   # a beam with no hit: free that way
+        elif math.isfinite(r) and r > 0:
+            valid += 1
             a = angle_min + i * increment
-            d = math.hypot(lidar_x + r * math.cos(a), r * math.sin(a))
-            near = d if near is None else min(near, d)
-    return near
+            points.append((lidar_x + r * math.cos(a), r * math.sin(a)))
+    if not valid or increment <= 0:
+        return None                                      # no usable scan: nothing is known
+    corner = math.hypot(half_length, half_width) + clearance_m
+    turn_free = all(math.hypot(x, y) > corner for x, y in points)
+    seen_lo = angle_min + math.radians(20)
+    seen_hi = angle_min + increment * (len(ranges) - 1) - math.radians(20)
+    headings = [0.0]
+    if turn_free:
+        h = -math.pi
+        while h <= math.pi:
+            if seen_lo <= h <= seen_hi:
+                headings.append(h)
+            h += step_rad
+    best = None
+    for h in headings:
+        c, s_ = math.cos(h), math.sin(h)
+        room = max_m
+        for x, y in points:
+            u, v = x * c + y * s_, -x * s_ + y * c          # the point, seen along heading h
+            if abs(v) <= half_width + clearance_m and u >= -half_length:
+                room = min(room, u - half_length - clearance_m)
+        if best is None or room > best[1] + 1e-6 or (
+                abs(room - best[1]) <= 1e-6 and abs(h) < abs(best[0])):
+            best = (h, room)
+    if best is None or best[1] < min_m:
+        return None
+    return best[0], best[1], turn_free

@@ -54,6 +54,10 @@ Updated with every pull request.
 - [x] Tests: the rover's footprint and MPPI; the drone's inflation from hardware.yaml; a
       rack's collisions equal its visuals
 - [x] The dispatcher's crash at its end (segmentation fault): it waits for its spin thread
+- [x] Run 20261216_154343: 2 of 3 visits done, no "Start occupied" loop, no crash; the rover
+      stopped next to a wall end on its way back ("Controller patience exceeded")
+- [x] The way out after any failed goal: `dispatch.escape_move` checks a short move against
+      the real body and the lidar; Nav2's checks off for that move only
 - [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=1`: the rover visits and drives back to its dock;
       no segmentation fault at the end
 - [ ] The rover's footprint from `hardware.yaml`: in step U

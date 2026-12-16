@@ -260,27 +260,49 @@ def test_truth_check_is_started_and_bridged():
     assert "truth_origin:=$(cfg vehicle drone pose)" in rover
 
 
-def test_freest_heading_points_away_from_the_near_hits():
-    # run 20261207_145040: 1080 beams from -135 deg, hits 0.32 m away at 26..36 deg (front left)
-    inc = math.radians(270) / 1079
-    a0 = math.radians(-135)
+def _scan_of_wall(distance_m, direction_deg, n=1080, fov_deg=270.0, lidar_x=0.1):
+    """A 2D scan (lidar 0.1 m ahead of the rover's centre) of a straight wall distance_m from
+    the rover's centre, in direction_deg (0 ahead, positive left)."""
+    a0, inc = math.radians(-fov_deg / 2), math.radians(fov_deg) / (n - 1)
+    d = math.radians(direction_deg)
+    nx, ny = math.cos(d), math.sin(d)
     ranges = []
-    for i in range(1080):
-        deg = math.degrees(a0 + i * inc)
-        ranges.append(0.32 if 20 <= deg <= 40 else (1.0 if deg > 40 else math.inf))
-    heading, room = dispatch.freest_heading(ranges, a0, inc)
-    assert math.degrees(heading) < -10 and room == pytest.approx(3.0)   # to the right: free
-    near = dispatch.nearest_hit(ranges, a0, inc)
-    assert 0.38 < near < 0.42                    # 0.32 m from the lidar, 0.1 m ahead of centre
-    assert dispatch.freest_heading([], 0.0, 0.1) is None
-    assert dispatch.nearest_hit([math.inf, math.nan], 0.0, 0.1) is None
-    assert dispatch.freest_heading([math.nan] * 100, 0.0, 0.05)[1] == 0.0
+    for i in range(n):
+        a = a0 + i * inc
+        ux, uy = math.cos(a), math.sin(a)
+        along = ux * nx + uy * ny
+        gap = distance_m - lidar_x * nx                  # the wall seen from the lidar
+        ranges.append(gap / along if along > 1e-6 and gap / along < 20 else math.inf)
+    return ranges, a0, inc
+
+
+def test_escape_turns_away_from_a_wall_its_footprint_touches():
+    # run 20261216_154343: a wall 0.33 m from the centre, ahead-left at 60 deg; the 0.5 m
+    # square (Nav2's footprint) touched it, the 0.4 m body did not
+    ranges, a0, inc = _scan_of_wall(0.33, 60)
+    heading, distance, turn_free = dispatch.escape_move(ranges, a0, inc, 0.1, 0.2, 0.2)
+    assert turn_free and math.degrees(heading) < -20 and distance == pytest.approx(0.5)
+
+
+def test_escape_drives_straight_when_a_turn_would_hit():
+    # a wall 0.30 m to the left: inside the corners, so no turn; straight on is free
+    ranges, a0, inc = _scan_of_wall(0.30, 90)
+    heading, distance, turn_free = dispatch.escape_move(ranges, a0, inc, 0.1, 0.2, 0.2)
+    assert not turn_free and heading == 0.0 and distance == pytest.approx(0.5)
+
+
+def test_escape_refuses_when_no_move_is_safe():
+    ranges, a0, inc = _scan_of_wall(0.28, 0)            # a wall just ahead, too near to turn
+    assert dispatch.escape_move(ranges, a0, inc, 0.1, 0.2, 0.2) is None
+    assert dispatch.escape_move([math.nan] * 50, 0.0, 0.05, 0.1, 0.2, 0.2) is None
+    free = dispatch.escape_move([math.inf] * 50, -1.0, 0.04, 0.1, 0.2, 0.2)
+    assert free[0] == 0.0 and free[1] == pytest.approx(0.5)
 
 
 def test_dispatcher_turns_to_the_open_side():
     text = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
                              "dispatcher.py")).read()
-    assert "dispatch.freest_heading(" in text and "disable_collision_checks" in text
+    assert "dispatch.escape_move(" in text and "disable_collision_checks" in text
     assert "turn.target_yaw = math.pi" not in text
 
 
