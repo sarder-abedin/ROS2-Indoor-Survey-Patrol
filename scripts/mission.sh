@@ -35,7 +35,7 @@ fi
 if [ "${SURVEY:-0}" = 1 ]; then
     say "mission: waiting for the survey to end (the drone tab) ..."
     SECONDS=0
-    limit=$(( (${SURVEY_TIMEOUT_MIN%.*} + 30) * 60 ))
+    limit=$(awk -v m="${SURVEY_TIMEOUT_MIN:-30}" 'BEGIN { printf "%d", (m + 30) * 60 }')
     until [ -f "$survey/map.yaml" ] && [ -f "$survey/bag/metadata.yaml" ]; do
         if [ "$SECONDS" -ge "$limit" ]; then
             say "mission: no finished survey after $limit s: stopped (look at the survey_drone lines)"

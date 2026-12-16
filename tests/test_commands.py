@@ -5,6 +5,8 @@ import signal
 import subprocess
 import time
 
+import pytest
+
 from conftest import REPO, run
 
 
@@ -205,3 +207,25 @@ def test_waiting_parts_give_up_when_sim_stopped(sandbox, tmp_path):
                                                  WAIT_TIMEOUT_S="20"))
     assert done.returncode == 1
     assert "simulator stopped" in done.stderr
+
+
+def _wait_limit_lines():
+    """The line of each script that sets how long it waits for the survey (seconds)."""
+    import re
+    for name, var in (("rover.sh", "LIMIT"), ("mission.sh", "limit")):
+        text = open(os.path.join(REPO, "scripts", name)).read()
+        match = re.search(rf"^\s*{var}=.*SURVEY_TIMEOUT_MIN.*$", text, re.M)
+        assert match, f"{name}: no {var}= line with SURVEY_TIMEOUT_MIN"
+        yield name, var, match.group(0).strip()
+
+
+@pytest.mark.parametrize("minutes, seconds", [("30.0", 3600), ("30", 3600), ("12.5", 2550)])
+def test_the_survey_wait_limit_reads_the_settings_value(minutes, seconds):
+    # settings.py exports SURVEY_TIMEOUT_MIN=30.0; bash's $(( )) cannot read a fraction and left
+    # the limit empty ("[: : integer expected" every 5 s in the rover's tab: no time limit).
+    for name, var, line in _wait_limit_lines():
+        out = subprocess.run(["bash", "-c", f'set -eo pipefail; {line}; echo "${var}"'],
+                             env={"PATH": "/usr/bin:/bin", "SURVEY_TIMEOUT_MIN": minutes},
+                             capture_output=True, text=True)
+        assert out.returncode == 0 and out.stderr == "", (name, out.stderr)
+        assert out.stdout.strip() == str(seconds), (name, out.stdout)

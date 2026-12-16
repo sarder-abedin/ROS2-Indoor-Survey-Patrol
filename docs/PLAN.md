@@ -115,7 +115,7 @@ system. Then run each candidate on the same recordings, with no flight change:
 Both are in the Lyrical release list. Score: the pose error against the truth (median, 95 %,
 largest, height), jumps above 0.5 m, processor load. Choose on the 3 development warehouses.
 
-Status: built; first result on one recording (run 20261215_094443, warehouse `warehouse`, 603 s
+Status: built; two results (below). First result on one recording (run 20261215_094443, warehouse `warehouse`, 603 s
 of survey, 6006 lidar scans). Each method starts on the true pose; the error is what it adds.
 
 | Result | Horizontal median / 95 % / largest | Height 95 % | Heading 95 % | Jumps | Poses a second | Cores |
@@ -153,6 +153,33 @@ What it shows, and what it does not:
   example as written.
 * The optimized path of RTAB-Map (`rtabmap-final`) was scored wrongly in this run: RTAB-Map's
   mapPath gives all poses one time stamp. Fixed: each node now gets its own time (`info`).
+
+* **Second result, gen2 with lidar noise** (run 20261216_100740; 100 s of survey, then both
+  robots stopped early). `./run compare` measured 3.2 cm of range noise in the recording (the
+  model sets 3.0 cm). In this flight today's 2D SLAM jumped about 4.4 m, the distance between two
+  rack rows (4.43 m in gen2), between 40 and 70 s after the start of the survey: two aisles look
+  the same in a flat cut (gap C5). The rover's 2D SLAM jumped about 4 m in the same way.
+
+  | Result (gen2, noise) | Horizontal median / 95 % / largest | Height 95 % | Heading 95 % | Jumps | Poses a second | Cores |
+  |---|---|---|---|---|---|---|
+  | MOLA lidar odometry | 0.01 / 0.02 / 0.03 m | 0.01 m | 0.1 deg | 0 | 10.0 | 0.56 |
+  | RTAB-Map lidar odometry | 0.01 / 0.07 / 0.08 m | 0.22 m | 0.1 deg | 0 | 3.4 | 1.89 |
+  | RTAB-Map with loop closures | 0.01 / 0.02 / 0.04 m | 0.02 m | 0.1 deg | 0 | 3.4 | (same) |
+  | Today's 2D SLAM, live, same flight | about 4.4 m after the jump | | | 1 (4.4 m) | | |
+
+  What it shows: on the same recording, with noise, neither 3D method was fooled by the
+  look-alike aisles. A 3D scan sees the racks' shelves, the roof and the ends of the aisles; the
+  flat cut sees only two straight walls. MOLA again meets every target with about half a core.
+  RTAB-Map (replayed this time in its own ROS domain, with nothing else running) meets the pose
+  targets with its loop closures, at 1.89 cores and only 3.4 of 10 scans a second.
+  What it does NOT show: a long flight (100 s only), gen1 and gen3, loop closure in MOLA (its
+  lidar odometry has none; this flight was too short to drift). These stay open for step 5's
+  tests and step 9.
+* **Proposal (2026-12-16; the user decides): MOLA** for step 5, on the two results above. Reasons: it meets every
+  target in both runs, it takes every scan, and it needs a quarter of the processor RTAB-Map
+  needs. RTAB-Map stays as the second choice if MOLA drifts in long flights (it has loop
+  closures). The remaining gen1 and gen3 recordings become a check, not a condition: steps 4 and
+  5 can start now, and each later run with `RECORD_RAW=1` adds a comparison.
 
 * **The recording** (`./run RECORD_RAW=1`): the survey also records `survey/raw` (MCAP, zstd):
   the 3D lidar cloud (`/drone/points`, Gazebo's time), the IMU (`/drone/imu/raw`), Gazebo's clock

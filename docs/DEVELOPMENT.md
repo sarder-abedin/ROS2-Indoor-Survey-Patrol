@@ -193,6 +193,19 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step 3's second result (gen2, run 20261216_100740, with lidar noise) is in
+  docs/PLAN.md. The recording had 3.2 cm of range noise. Today's 2D SLAM jumped about 4.4 m in
+  that flight (one rack row: two aisles look the same in a flat cut); on the same recording MOLA
+  and RTAB-Map had no jump and errors of 1 to 4 cm (median 0.01 m). Proposal: MOLA for step 5
+  (every target met, 0.56 cores; RTAB-Map 1.89 cores and 3.4 of 10 scans a second). The user
+  decides.
+- 2026-12-16: the rover's tab printed `rover.sh: line 133: [: : integer expected` every 5 s while
+  it waited for the surveys. Cause: settings.py exports `SURVEY_TIMEOUT_MIN=30.0`; bash's `$(( ))`
+  cannot read a fraction, so the time limit was empty and the wait had no limit. mission.sh cut
+  the fraction off (12.5 min became 12). Both now compute it with awk. A test runs each script's
+  line with 30.0, 30 and 12.5.
+- 2026-12-16: `./run compare` no longer warns "invalid value encountered in subtract" while it
+  measures the lidar noise (beams out of range are left out before the subtraction).
 - 2026-12-16: `./run compare` stops RTAB-Map's nodes always, also after Ctrl+C or an error, and
   `./run stop` stops what a comparison left. `./run` refuses to start while such programs are
   alive. Found in run 20261216_090311 (gen2): the drone took off and hovered, while the rover
@@ -626,13 +639,11 @@ Newest first:
 
 ### Next step
 
-1. Step 3 of docs/PLAN.md part 1, with lidar noise: `./run setup` (the model changed), then one
-   recorded run in each of gen1 .. gen3 (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`), then
-   `./run stop` and `./run compare` on each. The line "lidar range noise" must say about 3 cm.
-2. Step 2: one run in each of gen1 .. gen3 (`./run WAREHOUSE=gen1 SURVEY=1`), then `./run mapcheck`
-   and `./run timing` on each. gen2 starts facing north: it shows whether PX4 and SLAM agree on
-   the heading.
-3. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in the new
+1. The user decides the 3D method for step 5 (docs/PLAN.md step 3: proposal MOLA).
+2. Then step 4 (one clock) and step 5 (connect the method to the live drone).
+3. Checks that can run at any time, each adds a comparison: a recorded run in gen1 and gen3
+   (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).
+4. Still open from PR #50: check 1 on run 20261208_152130 (`./run shared`), check 2 in a new
    run (`grep -A1 "Check 2" ~/survey_logs/latest/map_rover.log`).
 
 ## Steps
