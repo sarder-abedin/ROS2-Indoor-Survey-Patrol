@@ -241,7 +241,27 @@ PX4 SITL and MAVROS with Gazebo's time; check first.
 
 Test: the timing part of step 1 falls to the size of one camera frame or less.
 
-Status: built, not yet run (2026-12-16).
+Status: built; first run 2026-12-16 (run 20261216_104334, gen1, SURVEY=1). Works: "sim: clock
+arriving", "8 of 8", both MAVROS links, PX4 uses SLAM on both robots, the rover surveyed. The
+drone crashed at 147 s and 153 s (Gazebo time), but NOT because of step 4:
+
+* PX4's own log (`tools/px4why.py`): every SLAM pose reached PX4 21 to 29 ms after its moment,
+  steady on both robots; PX4 accepted every pose until the crash. So MAVROS's time conversion on
+  Gazebo's clock works. MAVROS logs "TM: Time jump detected" every 51.1 s on both robots; it had
+  no effect on the pose times (cause not known; watched).
+* The chain (`drone_truth.csv`, `tools/near_solid.py`): at 127 s slam_toolbox's heading went 11
+  deg wrong, and its position about 0.8 m sideways (design gaps B1, C5: the 2D slice). PX4 flew
+  on it, as it must. Nav2 kept its gap to the racks in the wrong position: the true gap to rack
+  RB fell to 0.47 m at 146.4 s (the propeller tips reach about 0.5 m), the drone bounced off (31
+  deg tilt, 2.9 m/s). At 152.4 s it struck rack RC (gap 0.36 m), fell to the floor and turned
+  over. Our check ("PX4 has not followed the SLAM pose for 10 s") landed it at 162 s: too late,
+  and blind to this case, as PX4 and SLAM agreed until the strike.
+* What fixes it: step 5 (a 3D method; MOLA held the heading within 0.1 deg on the recorded gen2
+  flight), step L (a scan that no longer fits the map says "unsure" before the drone flies on a
+  wrong position), G1 (a gap kept to what the lidar sees now, in the drone's own frame, whatever
+  the position).
+
+Still to check: `./run timing` on a run with step 4 must say "one clock".
 
 * `scripts/clock.sh` (a new part in the sim tab): ONE ros_gz_bridge for Gazebo's clock, from
   `/world/<world>/clock` to `/clock`. One only: two publishers of `/clock` can deliver an older

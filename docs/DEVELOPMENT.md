@@ -193,6 +193,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step 4's first run (20261216_104334, gen1): the one clock works (PX4 gets every
+  SLAM pose 21 to 29 ms after its moment, on both robots). The drone struck two racks (146 s and
+  152 s Gazebo time) after slam_toolbox's heading went 11 deg wrong and its position 0.8 m
+  sideways: the known 2D-slice weakness (B1, C5), fixed by steps 5, L and G1. Two diagnosis aids:
+  `tools/px4why.py` (PX4's log: its heading against the SLAM heading, the pose's age at PX4,
+  EKF2's test ratios, resets, failsafes; run with `.venv-px4/bin/python`) and
+  `tools/near_solid.py` (Gazebo's true pose, tilt and gap to the nearest true solid). Details:
+  docs/PLAN.md step 4.
 - 2026-12-16: step 4 of docs/PLAN.md part 1, one clock: every node runs on Gazebo's time. A new
   part `clock` (scripts/clock.sh) brings Gazebo's clock to /clock; every launch file sets
   use_sim_time (survey_patrol/sim_clock.py); the configs, MAVROS, the two `ros2 run` commands and
@@ -653,11 +661,9 @@ Newest first:
 
 ### Next step
 
-1. Step 4 check: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1`. The scenario tab
-   must say "sim: clock arriving (/clock)" and "everything is up: 8 of 8"; the drone and the rover
-   must survey as before. Then `./run stop` and `./run timing`: its first line must say "one
-   clock". The checks in DEBUGGING.md ("One clock") say where to look if not.
-2. Then step 5 (MOLA on the drone), L, R, 2b, K, G1 .. G4, in that order.
+1. Step 5: MOLA on the drone (being built). Step 4 is checked (docs/PLAN.md step 4); only
+   `./run timing` on a step-4 run is still to see ("one clock").
+2. Then L, R, 2b, K, G1 .. G4, in that order.
 3. Checks that can run at any time: a recorded run in gen1 and gen3
    (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).
 
