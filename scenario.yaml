@@ -41,8 +41,8 @@ warehouse: warehouse
 final_test: false
 
 # true: the drone also records its raw sensors (3D lidar, IMU without its true orientation,
-# Gazebo's clock and true pose) into survey/raw, for `./run compare` (docs/PLAN.md part 1,
-# step 3). Up to about 3 GB for a 10-minute survey (an estimate), so it is off unless asked:
+# Gazebo's clock and true pose) into survey/raw, to replay into the drone's software without
+# Gazebo (docs/PLAN.md step S2). Up to about 3 GB for a 10-minute survey (an estimate), so it is off unless asked:
 # ./run RECORD_RAW=1
 record_raw: false
 

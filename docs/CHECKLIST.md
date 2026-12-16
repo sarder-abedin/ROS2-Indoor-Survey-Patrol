@@ -12,7 +12,7 @@ Updated with every pull request.
 | 4 | One clock (Gazebo's time everywhere) | [x] | [x] |
 | 5a | MOLA flies the drone; flat_map makes its map | [x] | [ ] gen1 passed; gen2 and gen3 to do |
 | S1 | `hardware.yaml`: one hardware file for the simulation and the real robots | [x] drone part | [ ] |
-| C | Remove unused and unneeded code | [ ] | [ ] |
+| C | Remove unused and unneeded code | [x] | [ ] |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [ ] | [ ] |
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [ ] | [ ] |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
@@ -41,6 +41,17 @@ Updated with every pull request.
       typed in the drone's launch files
 - [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=1` as before (the same values, so the same result)
 - [ ] The rover's part: in step U (the simulation still uses the Aion R1 until then)
+
+## C in detail
+
+- [x] Removed: `./run compare`, `screening/compare.py`, `compare_rtabmap.launch.py`,
+      `pose_recorder`, their tests and dependencies (RTAB-Map, IMU filter, offline MOLA)
+- [x] Removed: `tools/px4why.py`, `tools/near_solid.py`, `screening/assets.pinhole` (a copy)
+- [x] Checked: every node, launch file, config file and module left is used by a run, a
+      `./run` command or a test
+- [ ] Your run: as for S1 (`./run setup` again: the package list changed)
+- Later, when their replacement exists: the rover's own SLAM survey (`rover_slam`,
+  `rover_survey`, step R), the Aion R1 model and the rover's PX4 (step U)
 
 ## What you can measure on the real robots
 

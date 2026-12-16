@@ -12,11 +12,11 @@
                                                     map, with its origin: /drone/survey/cloud
                                                     (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
-* with record_raw:=true only (docs/PLAN.md part 1, step 3):
+* with record_raw:=true only:
   (/drone/imu/raw, the IMU without Gazebo's true orientation: the slam_drone part)
   rosbag2, a second recording                       the raw sensors into <out_dir>/raw (MCAP,
-                                                    zstd): RAW_RECORDED. ./run compare replays
-                                                    it through the 3D methods.
+                                                    zstd): RAW_RECORDED. Step S2 replays it into
+                                                    the drone's software with no Gazebo.
 * survey_mission (survey_patrol)                    the order: explore, save the map, back to the
                                                     dock, land. When it ends, this launch ends,
                                                     and rosbag2 closes the recording.
@@ -83,7 +83,7 @@ def warehouse_yaml(context, share):
     return given or os.path.join(share, "worlds", "warehouse.yaml")
 
 
-# The raw recording (record_raw:=true): what a 3D method needs, as the sensors gave it, in Gazebo's
+# The raw recording (record_raw:=true): what MOLA needs, as the sensors gave it, in Gazebo's
 # time: the lidar cloud in drone/lidar3d_link, the IMU without its true orientation, Gazebo's clock
 # (the replay plays it as /clock), and the true pose (for the score only; no method reads it).
 # About 5 MB/s before compression (an estimate: 16384 points of about 32 bytes, 10 a second).

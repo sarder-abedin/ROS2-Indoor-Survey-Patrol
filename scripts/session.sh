@@ -78,14 +78,6 @@ if [ -z "${DRY_RUN:-}" ]; then
         echo "Run ./run stop (it stops them), then ./run again." >&2
         exit 1
     fi
-    # Nodes of an earlier ./run compare use the drone's frame names (drone/base_link): left alive,
-    # they give the live drone a second position (run 20261216_090311: the drone did not fly).
-    if old="$(pgrep -a -f 'compare_rtabmap\.launch|imu_filter_madgwick_node|rtabmap_util/imu_to_tf|rtabmap_odom/icp_odometry|rtabmap_slam/rtabmap|mola-lidar-odometry-cli')"; then
-        echo "Programs of an earlier ./run compare are still alive. Nothing was started:" >&2
-        echo "$old" | cut -c1-160 >&2
-        echo "Run ./run stop (it stops them), then ./run again." >&2
-        exit 1
-    fi
 fi
 
 LOG_DIR="${SURVEY_LOG_DIR:-$HOME/survey_logs/$(date +%Y%m%d_%H%M%S)}"

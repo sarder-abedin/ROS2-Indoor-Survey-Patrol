@@ -35,12 +35,6 @@ def quaternion_rpy(roll, pitch, yaw):
             cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
 
 
-def pinhole(width, height, hfov):
-    """(fx, fy, cx, cy) of Gazebo's ideal camera: square pixels, the centre in the middle."""
-    fx = (width / 2.0) / math.tan(hfov / 2.0)
-    return fx, fx, width / 2.0, height / 2.0
-
-
 def ray(u, v, k):
     """The view direction of picture point (u, v) in the camera frame, with x = 1."""
     fx, fy, cx, cy = k

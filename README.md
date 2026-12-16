@@ -63,7 +63,6 @@ bottom. To stop everything:
 | `./run mapcheck [MAP]` | How well a saved survey map matches the true warehouse (shift, bend, where). |
 | `./run shared [RUN]` | Builds a run's shared map (drone + rover) again, from its recording. |
 | `./run timing [RUN]` | How much of each picture's pose error comes from timing, and how much from SLAM. |
-| `./run compare [RUN]` | RTAB-Map and MOLA on a run's raw recording (`./run RECORD_RAW=1`), scored against the truth. |
 | `./run shell` | A terminal with ROS 2 and the workspace loaded. |
 | `./run dataset` | Makes the training pictures in Gazebo (step 4). |
 | `./run train` | Trains the YOLO detector on them (step 4). |

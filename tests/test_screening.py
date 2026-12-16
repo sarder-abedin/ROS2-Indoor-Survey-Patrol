@@ -12,6 +12,7 @@ import make_warehouse
 from screening import assets as geo
 from screening import dataset
 from screening import screen
+from survey_patrol.survey import intrinsics
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TRUTH = os.path.join(REPO, "src", "survey_patrol_bringup", "maps", "warehouse_assets.yaml")
@@ -28,7 +29,7 @@ def test_quaternion_turns_like_yaw_and_pitch():
 
 
 def test_picture_point_to_map():
-    k = geo.pinhole(1920, 1080, 1.204)
+    k = intrinsics(1920, 1080, 1.204)
     assert abs(k[0] - 1397.2) < 0.1          # the IMX214's focal length in pixels
     level = geo.quaternion_rpy(0, 0, 0)
     # the centre of the picture, 5 m away: straight ahead of the camera
@@ -42,7 +43,7 @@ def test_picture_point_to_map():
 
 
 def test_depth_of_a_box_prefers_the_object_over_the_wall_behind():
-    k, k_d = geo.pinhole(1920, 1080, 1.204), geo.pinhole(640, 480, 1.274)
+    k, k_d = intrinsics(1920, 1080, 1.204), intrinsics(640, 480, 1.274)
     depth = [[9.0] * 640 for _ in range(480)]            # a wall at 9 m
     for v in range(200, 280):
         for u in range(280, 360):

@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step C (remove unused code). Gone: `./run compare` with `screening/compare.py`,
+  `compare_rtabmap.launch.py`, the `pose_recorder` node and their tests (the comparison chose
+  MOLA in step 3; nothing in the survey uses it); the RTAB-Map, IMU-filter and offline-MOLA
+  dependencies; the start and stop guards for the comparison's programs; `tools/px4why.py` and
+  `tools/near_solid.py` (one-off diagnosis of run 20261216_104334); `screening/assets.pinhole`
+  (the same as `survey_patrol/survey.intrinsics`). `./run RECORD_RAW=1` stays: step S2 replays
+  its recording into the drone's software without Gazebo.
 - 2026-12-16: step S1 (docs/PLAN.md 0.9): `hardware.yaml` is read. `survey_patrol/hardware.py`
   checks it; `./run` builds the drone's Gazebo model from it (`models/x500_survey/model.sdf.in`;
   `model.sdf` is now made, not stored) and prints the values still a guess. The drone's launch

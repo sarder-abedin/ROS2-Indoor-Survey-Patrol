@@ -12,12 +12,6 @@ LOGS="${SURVEY_LOGS_ROOT:-$HOME/survey_logs}/latest"
 # lines hold no path of ours, only the namespace that ros2 launch gives them)
 LEFT='px4_sitl_default/bin/px4|gz sim|gz-sim|mavros_node|parameter_bridge|lib/survey_patrol/'
 LEFT+='|__ns:=/(drone|rover)( |$)'
-# and what ./run compare starts (screening/compare.py): RTAB-Map's nodes, the IMU filter and MOLA.
-# Their command lines hold neither a path of ours nor a namespace. A comparison stopped with
-# Ctrl+C left them alive before compare.py stopped them itself, and a left-over imu_to_tf gave
-# the live drone a second parent for drone/base_link (run 20261216_090311).
-LEFT+='|compare_rtabmap\.launch|imu_filter_madgwick_node|rtabmap_util/imu_to_tf'
-LEFT+='|rtabmap_odom/icp_odometry|rtabmap_slam/rtabmap|mola-lidar-odometry-cli'
 
 if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD RUN: tmux -L $SOCKET kill-server"
