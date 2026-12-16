@@ -106,8 +106,9 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 
 ## 0.6 The order from here
 
-5a (gen2, gen3) -> S (split by machine, 0.7) -> R (0.5) with L -> G3 (emergency stop, needed before any real test) ->
-H0 -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
+5a (gen2, gen3) -> S (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
+(0.5) with L -> G3 (emergency stop, needed before any real test) -> H0 (the drone's computer
+and lidar, 0.8) -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
 Steps S, N, B and F need no hardware, so they are done in simulation while the hardware is
 chosen. Step 10 (the held-back maps) stays as the last simulation test; X5 is the real one.
@@ -156,6 +157,68 @@ user's PC, joined by a simulated Wi-Fi link that can add delay, lose packets and
 (`tc netem`). Test: the link is cut while the drone flies and while the rover drives; each robot
 holds, lands or stops by itself, and the mission goes on when the link returns. A file sent
 during a cut arrives whole afterwards.
+
+## 0.8 The hardware (step H0, the user's list of 2026-12-16)
+
+| Machine | The user's choice | What it means for the design |
+|---|---|---|
+| Rover | Waveshare UGV Rover | See below: it is not a PX4 rover |
+| Drone | Holybro (X500 V2 now), may change | PX4 stays; the onboard computer and the 3D lidar are still to choose |
+| Ground PC | Linux or Mac | Linux for the ROS 2 part; a Mac only for viewing |
+
+Facts found (web search, 2026-12-16; the Waveshare site could not be opened from here, so the
+datasheet and the wiki are not read yet):
+
+* **UGV Rover:** 6 wheels, 4 of them driven (skid steering). An ESP32 board runs the wheel
+  speed control; the host computer is a Raspberry Pi 4B or 5 (a Jetson Orin Nano in another
+  kit). IMU ICM20948 and a battery voltage sensor (INA219) on the driver board (named for the
+  UGV02 board; to confirm for this kit). The ROS 2 kit has a D500 360 deg 2D lidar and an
+  OAK-D Lite depth camera. Weight 1874 g without the pan-tilt, 2190 g with it. Waveshare's
+  software is for ROS 2 Humble on Debian Bookworm. Not found: the top speed, the encoders, the
+  battery size and the run time, the lidar's height above the floor.
+* **X500 V2:** about 18 min hover with no payload (5000 mAh); payload about 1 kg (Holybro's
+  docs) or 1.5 kg (the product page; the two disagree). It has mounts for a Raspberry Pi 4 or a
+  Jetson Nano. Frame 500 mm between motors, so about 0.75 m across the propellers (to measure):
+  it needs aisles wider than that plus a margin, and propeller guards indoors.
+
+What changes in the design:
+
+1. **The rover has no PX4.** Today's simulated rover is the Aion R1, driven through PX4 and
+   MAVROS (`rover_pilot.py`, `vehicle_link.launch.py`, `slam_to_px4` on the rover). The
+   UGV Rover takes speed commands on its ESP32. So: the rover's path becomes the standard one,
+   Nav2 -> `cmd_vel` -> a driver for the ESP32 -> the wheels; the wheel odometry and the IMU
+   come from that driver. In simulation the rover becomes a model of the UGV Rover (6 wheels,
+   skid steering, its mass and size, a D500-like lidar at its real height), driven by Gazebo's
+   diff-drive plugin on `cmd_vel`, with no PX4 at all. This removes the rover's PX4 and MAVROS
+   from the simulation, which also makes it simpler.
+2. **The ESP32 driver.** Either Waveshare's own ROS 2 driver, or a small node of this project
+   that speaks the ESP32's serial protocol. Chosen after reading Waveshare's code and wiki
+   (not read yet): the one that works on this project's ROS 2 (Lyrical) with the least code.
+3. **One ROS 2 version on all three machines.** Waveshare's image is Humble; this project is
+   Lyrical. Two versions on one network is not a supported setup. The plan: Lyrical on the
+   rover's Raspberry Pi 5 (Ubuntu for the Pi). To check: the Lyrical packages for arm64 that
+   the rover needs (Nav2, AMCL, robot_localization), and the D500's driver on Lyrical.
+4. **Skid steering slides in turns.** The wheel odometry is wrong in turns (already seen in
+   simulation, DEVELOPMENT.md: a turn on the spot moved the rover 3.1 m while the wheels said
+   0.07 m/s). The IMU gives the heading; the lidar odometry and AMCL correct the position. This
+   is part of step R's test.
+5. **The rover is small.** Its lidar sees only a low band. Low objects (pallet edges, forks)
+   are seen; table tops and shelf edges above it are not (G3/G4). Its camera views the assets
+   from low down; the close-up places must suit that height.
+6. **The drone's computer and lidar are open decisions.** They must carry MOLA, Nav2, the
+   recording and the camera, inside the payload, and leave a useful flight time. Candidates to
+   compare on weight, power, and MOLA's load on recordings: a Jetson Orin NX or Nano, or a
+   Raspberry Pi 5 (likely too slow for MOLA at 10 Hz, to measure); a light 3D lidar with an
+   IMU and per-point time, such as the Livox Mid-360 (265 g, a common choice for indoor drones;
+   MOLA has an example for it). The flight time with this payload is measured, not assumed
+   (step B).
+7. **The ground PC runs Linux** (Ubuntu with Lyrical) for the shared map, YOLO and the
+   mission. A Mac can show the operator's view (Foxglove or QGroundControl) but does not run
+   the ROS 2 part: ROS 2 on macOS is not a main platform.
+
+Order: these change step S (split by machine) and step R (the rover). The UGV Rover model in
+simulation comes before step R, so that R is tested on the real rover's size, lidar and
+steering.
 
 # Part 1: design review, B, B4 and E
 
