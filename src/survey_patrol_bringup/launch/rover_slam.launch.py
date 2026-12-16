@@ -18,6 +18,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import ExecuteProcess
 from launch_ros.actions import LifecycleNode
+from survey_patrol import sim_clock
 
 NS = "rover"
 
@@ -25,6 +26,7 @@ NS = "rover"
 def generate_launch_description():
     share = get_package_share_directory("survey_patrol_bringup")
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         LifecycleNode(package="slam_toolbox", executable="async_slam_toolbox_node",
                       name="slam_toolbox", namespace=NS, output="screen",
                       parameters=[os.path.join(share, "config", "slam_rover.yaml")]),

@@ -23,7 +23,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterFile
-from survey_patrol import nav2_container
+from survey_patrol import nav2_container, sim_clock
 
 NS = "rover"
 
@@ -31,11 +31,11 @@ NS = "rover"
 def generate_launch_description():
     share = get_package_share_directory("survey_patrol_bringup")
     params = ParameterFile(os.path.join(share, "config", "nav2_rover.yaml"), allow_substs=True)
-    common = {"use_sim_time": False}
+    common = dict(sim_clock.PARAMS)
     nodes = [nav2_container.container(NS, params, common)]
     # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)
     nodes.append(Node(package="survey_patrol", executable="nav2_watch", namespace=NS,
                       output="screen"))
     nodes.append(Node(package="survey_patrol", executable="rover_pilot", namespace=NS,
                       output="screen"))
-    return LaunchDescription(nodes)
+    return LaunchDescription([sim_clock.launch_action()] + nodes)  # Gazebo's time (step 4)

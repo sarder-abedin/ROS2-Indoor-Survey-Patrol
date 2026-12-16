@@ -595,6 +595,12 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   "is not installed": run `./run setup` again. MOLA "not found in the rosbag": the topic is not in
   the recording (`ros2 bag info ~/survey_logs/latest/survey/raw`). RTAB-Map with no poses: look
   for "waiting for IMU" or TF errors in its log.
+- **One clock (step 4): a node on the wrong clock.** Since step 4 every node uses Gazebo's time.
+  `ros2 topic hz /clock` must show a rate (the `clock` part in the sim tab). `ros2 param get
+  /drone/slam_toolbox use_sim_time` (or any node) must say True. A node on the computer's clock
+  shows transforms "from the future" or "earlier than all the data in the transform cache" all
+  the time, or its timers never fire while /clock is missing. MAVROS: "TM: Time jump detected"
+  once at the start is normal; repeated, its time sync does not fit Gazebo's clock.
 - **`rover.sh: line N: [: : integer expected`** (fixed 2026-12-16): the survey's time limit was
   empty, because bash cannot compute with `SURVEY_TIMEOUT_MIN=30.0`. The wait then had no time
   limit. After `git pull` the line must not come back.

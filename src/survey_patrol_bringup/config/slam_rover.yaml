@@ -26,7 +26,7 @@
     scan_topic: /rover/localization/scan
     map_name: /rover/map
     use_lifecycle_manager: false
-    use_sim_time: false
+    use_sim_time: true   # Gazebo's time (docs/PLAN.md part 1, step 4)
     use_map_saver: true
     mode: mapping #localization
 

@@ -113,3 +113,12 @@ def test_main_reads_a_run_folder(tmp_path):
 def test_main_says_what_is_missing(tmp_path, capsys):
     assert timing.main([str(tmp_path)]) == 2
     assert "picture_timing.csv is missing" in capsys.readouterr().err
+
+
+def test_one_clock_is_named_after_step_4():
+    # since step 4 the nodes run on Gazebo's time: the "wall" columns are Gazebo's time too
+    rows = [{"wall": t, "sim": t} for t in (10.0, 20.0, 30.0)]
+    assert timing.one_clock(rows)
+    assert not timing.one_clock([{"wall": 1.79e9 + t, "sim": t} for t in (10.0, 20.0)])
+    assert "one clock" in timing.report([], 1.0, 0, True)[0]
+    assert "x this computer's clock" in timing.report([], 1.0, 0, False)[0]

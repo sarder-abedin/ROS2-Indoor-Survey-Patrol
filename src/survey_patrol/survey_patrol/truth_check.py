@@ -173,7 +173,9 @@ def main(args=None):
             metres, rad = error(self.truth, amcl)
             self.worst = max(self.worst, metres)
             if self.out is not None:
-                self.out.write(f"{time.time():.2f},{self.truth[0]:.3f},{self.truth[1]:.3f},"
+                # the node's clock: Gazebo's time since step 4, as every stamp in the run
+                t_now = self.get_clock().now().nanoseconds * 1e-9
+                self.out.write(f"{t_now:.2f},{self.truth[0]:.3f},{self.truth[1]:.3f},"
                                f"{self.truth[2]:.3f},{amcl[0]:.3f},{amcl[1]:.3f},"
                                f"{amcl[2]:.3f},{metres:.3f},{math.degrees(rad):.1f},"
                                f"{self.true_speed:.3f},{self.wheel_speed:.3f},"

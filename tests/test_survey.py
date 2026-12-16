@@ -134,7 +134,7 @@ def test_survey_launch_helpers():
     p = module.explore_params()
     assert p["robot_base_frame"] == "drone/base_link"
     assert p["costmap_topic"] == "global_costmap/costmap"     # relative: /drone/global_costmap/...
-    assert p["return_to_init"] is False and p["use_sim_time"] is False
+    assert p["return_to_init"] is False and p["use_sim_time"] is True   # Gazebo's time (step 4)
     world = os.path.join(REPO, "src", "survey_patrol_bringup", "worlds", "warehouse.yaml")
     assert module.floor_m2(world) == 1200.0
     cmd = module.bag_command("/tmp/run/survey")

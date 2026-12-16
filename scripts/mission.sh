@@ -22,7 +22,7 @@ else
     survey="$(cfg survey_folder "$map")"
 fi
 read -r x y yaw < <(cfg rover_start)
-dispatch=(ros2 run survey_patrol dispatcher --ros-args -r __ns:=/rover
+dispatch=(ros2 run survey_patrol dispatcher --ros-args -r __ns:=/rover -p use_sim_time:=true
           -p "assets:=$survey/assets.yaml" -p "out_dir:=$LOG/dispatch"
           -p "start_x:=$x" -p "start_y:=$y" -p "start_yaw:=$yaw")
 if [ -n "${DRY_RUN:-}" ]; then

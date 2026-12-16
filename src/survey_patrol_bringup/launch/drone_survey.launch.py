@@ -35,6 +35,7 @@ from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, Op
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
+from survey_patrol import sim_clock
 
 NS = "drone"
 # What rosbag2 records: everything survey_camera gives per picture, the story, the lidar
@@ -64,7 +65,7 @@ def explore_params():
         "transform_tolerance": 0.3,
         "min_frontier_size": 0.75,
         "return_to_init": False,
-        "use_sim_time": False,
+        "use_sim_time": sim_clock.USE_SIM_TIME,
     }
 
 
@@ -92,7 +93,7 @@ RAW_RECORDED = ["points", "imu/raw", "clock", "truth/pose"]
 def raw_bag_command(out_dir):
     # zstd_fast: rosbag2_storage_mcap's preset that compresses each chunk (zstd, fast level)
     return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "raw"), "-s", "mcap",
-            "--storage-preset-profile", "zstd_fast",
+            "--use-sim-time", "--storage-preset-profile", "zstd_fast",
             "--topics"] + [f"/{NS}/{t}" for t in RAW_RECORDED]
 
 
@@ -101,15 +102,16 @@ def is_true(text):
 
 
 def bag_command(out_dir):
+    # --use-sim-time: each message's record time is Gazebo's too, as its stamp (step 4)
     return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap",
-            "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
+            "--use-sim-time", "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
 
 
 def _nodes(context):
     out_dir = os.path.expanduser(context.launch_configurations["out_dir"])
     timeout = float(context.launch_configurations["timeout_min"])
     share = get_package_share_directory("survey_patrol_bringup")
-    common = {"use_sim_time": False}
+    common = dict(sim_clock.PARAMS)
     mission = Node(package="survey_patrol", executable="survey_mission", namespace=NS,
                    output="screen",
                    parameters=[common, {"out_dir": out_dir, "timeout_min": timeout,
@@ -144,6 +146,7 @@ def _nodes(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         DeclareLaunchArgument("out_dir", default_value="~/survey_logs/latest/survey",
                               description="where the map and the recording go"),
         DeclareLaunchArgument("timeout_min", default_value="30",

@@ -16,9 +16,11 @@ and splits the error P - Tc into
   SLAM     P - Tp: how far the pose was from the truth at its own moment.
 The height and the tilt are compared at the moment the picture was taken.
 
-The SLAM pose and PX4's message carry this computer's time, the pictures and the truth Gazebo's.
-Each row has both clocks at the moment it was written; a straight line through all rows (sim =
-a * wall + b; a is the real-time factor) turns this computer's time into Gazebo's.
+Before step 4 (docs/PLAN.md part 1) the SLAM pose and PX4's message carried this computer's time,
+the pictures and the truth Gazebo's. Each row has both clocks at the moment it was written; a
+straight line through all rows (sim = a * wall + b; a is the real-time factor) turns the nodes'
+time into Gazebo's. Since step 4 the nodes run on Gazebo's time: the line is then sim = wall
+(a = 1, b = 0), and the report says "one clock".
 
 Truth is used only to score (docs/PLAN.md 1.2): nothing here changes the robots.
 Standard library only, so the tests run without ROS.
@@ -143,9 +145,17 @@ def stats(values):
     return quantile(values, 0.5), quantile(values, 0.95), max(values) if values else math.nan
 
 
-def report(pictures, rtf, rows_in):
+def one_clock(rows):
+    """True when the nodes ran on Gazebo's time (step 4): the fit is sim = wall."""
+    fit = clock_fit(rows)
+    return fit is not None and abs(fit[0] - 1.0) < 1e-3 and abs(fit[1]) < 0.5
+
+
+def report(pictures, rtf, rows_in, one=False):
     lines = [f"timing: {len(pictures)} of {rows_in} pictures scored (the others have no true pose"
-             f" within {TRUTH_GAP_S:g} s); Gazebo ran at {rtf:.2f} x this computer's clock"]
+             f" within {TRUTH_GAP_S:g} s); "
+             + ("one clock: the nodes ran on Gazebo's time (step 4)" if one
+                else f"Gazebo ran at {rtf:.2f} x this computer's clock")]
     if not pictures:
         return lines
 
@@ -212,7 +222,7 @@ def main(argv=None):
             return 2
     rows = read_csv(timing)
     pictures, rtf = analyse(rows, read_truth(truth))
-    lines = report(pictures, rtf, len(rows))
+    lines = report(pictures, rtf, len(rows), one_clock(rows))
     out_dir = os.path.join(run, "survey")
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "timing.txt"), "w") as f:

@@ -21,6 +21,7 @@ import rclpy
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import JointState
 
 from survey_patrol.drive import wheel_twist, wheels_still
@@ -59,7 +60,10 @@ class WheelOdometry(Node):
                                           f"(names: {list(msg.name)}, {len(msg.velocity)} "
                                           "velocities): no wheel odometry")
             return
-        now = self.get_clock().now()
+        # the joint states' own stamp: when Gazebo measured the wheels (one clock, step 4)
+        now = Time.from_msg(msg.header.stamp)
+        if now.nanoseconds == 0:
+            now = self.get_clock().now()
         if self.last_ns is not None and now.nanoseconds - self.last_ns < self.min_period_ns:
             return
         self.last_ns = now.nanoseconds

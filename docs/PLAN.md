@@ -241,6 +241,32 @@ PX4 SITL and MAVROS with Gazebo's time; check first.
 
 Test: the timing part of step 1 falls to the size of one camera frame or less.
 
+Status: built, not yet run (2026-12-16).
+
+* `scripts/clock.sh` (a new part in the sim tab): ONE ros_gz_bridge for Gazebo's clock, from
+  `/world/<world>/clock` to `/clock`. One only: two publishers of `/clock` can deliver an older
+  time after a newer one, and a node that sees time go back clears its transforms.
+* `survey_patrol/sim_clock.py`: `USE_SIM_TIME = True` in one place. Every launch file starts with
+  its `SetParameter(use_sim_time)`, which reaches every node it starts (Nav2's container, MAVROS's
+  included launch, slam_toolbox, robot_localization, AMCL, explore_lite, our nodes). MAVROS's
+  config also gets it for `/**`. The four configs that said `use_sim_time: false` say true. The
+  two `ros2 run` commands that stamp messages (the dispatcher, start_pose) pass
+  `-p use_sim_time:=true`. Both recordings use `ros2 bag record --use-sim-time`.
+* The sensors' own stamps are kept: `rover_scan` and `drone_frames` no longer put the arrival time
+  on each scan; `wheel_odometry` takes the joint states' stamp. `truth_check` and
+  `survey_mission` write the node's clock (Gazebo's time) in their files, not the computer's, so
+  the truth rows and the message stamps are on one clock.
+* `readiness` waits for the clock too ("sim: clock arriving (/clock)"; 8 checks, not 7).
+* `./run timing` says "one clock" when the nodes ran on Gazebo's time.
+* What does not change: the robots' behaviour, the maps, the tools' files. Runs from before keep
+  working with the tools: their times are all on the computer's clock.
+* `tests/test_clock.py` fails when a launch file, a config, a script or a node goes back to the
+  computer's clock (checked: 8 of its 9 tests fail on the code before this step).
+
+Unverified until the first run: MAVROS with `use_sim_time` (it turns PX4's times into ROS times;
+PX4 SITL runs on Gazebo's clock, so it should fit); `ros2 bag record --use-sim-time` on Lyrical;
+that SetParameter reaches the nodes of MAVROS's XML launch file (its config sets it as well).
+
 ### Step 5 (B): connect the chosen 3D method
 
 What:

@@ -19,7 +19,7 @@ def test_everything_up_once_links_and_rates_are_in():
     lines = r.take_lines()
     assert "drone: link to PX4 up" in lines
     assert any(ln.startswith("drone: 3D lidar at 10.0 Hz") for ln in lines)
-    assert lines[-1].startswith("everything is up: 7 of 7")
+    assert lines[-1].startswith("everything is up: 8 of 8")
     assert r.all_up and r.waiting_for() == []
 
 

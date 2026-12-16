@@ -31,6 +31,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
+from survey_patrol import sim_clock
 
 
 def robot_config(px4_config_path, robot_id):
@@ -42,6 +43,8 @@ def robot_config(px4_config_path, robot_id):
                                "tf.child_frame_id": f"{robot_id}/base_link"},
         "/**/imu": {"frame_id": f"{robot_id}/base_link"},
     }
+    # every MAVROS node on Gazebo's time (docs/PLAN.md part 1, step 4)
+    frames["/**"] = dict(sim_clock.PARAMS)
     for node, values in frames.items():
         config.setdefault(node, {}).setdefault("ros__parameters", {}).update(values)
     return yaml.safe_dump(config, sort_keys=False)
@@ -83,4 +86,5 @@ def generate_launch_description():
             default_value=os.path.join(ours, "config", "mavros_pluginlists.yaml"),
             description="the MAVROS plugins to load"),
     ]
-    return LaunchDescription(args + [OpaqueFunction(function=_mavros)])
+    # MAVROS on Gazebo's time (step 4): it turns PX4's times into ROS times
+    return LaunchDescription(args + [sim_clock.launch_action(), OpaqueFunction(function=_mavros)])
