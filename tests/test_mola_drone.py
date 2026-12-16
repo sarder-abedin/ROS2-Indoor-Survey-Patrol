@@ -39,10 +39,12 @@ def test_mola_gets_only_the_drones_own_sensors_and_its_own_frames():
 
 
 def test_the_lidar_mount_matches_the_model():
-    sdf = read("src", "survey_patrol_bringup", "models", "x500_survey", "model.sdf")
+    from survey_patrol import hardware
+    template = read("src", "survey_patrol_bringup", "models", "x500_survey", "model.sdf.in")
+    sdf = hardware.drone_sdf(hardware.load(), template)
     link = sdf[sdf.index('<link name="lidar3d_link">'):]
     pose = link[link.index("<pose"):link.index("</pose>")]
-    assert pose.split(">")[1].split()[:3] == ["0", "0", "0.30"]
+    assert [float(v) for v in pose.split(">")[1].split()[:3]] == [0.0, 0.0, 0.30]
 
 
 def test_the_drones_slam_part_is_mola_and_flat_map_not_slam_toolbox():

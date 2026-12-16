@@ -25,6 +25,7 @@ Frames and topics as in the flight (launch/drone_flight.launch.py): namespace /d
 drone/..., /tf not remapped.
 """
 
+import math
 import os
 
 import yaml
@@ -35,7 +36,7 @@ from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, Op
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
-from survey_patrol import sim_clock
+from survey_patrol import hardware, sim_clock
 
 NS = "drone"
 # What rosbag2 records: everything survey_camera gives per picture, the story and the lidar
@@ -106,6 +107,16 @@ def bag_command(out_dir):
             "--use-sim-time", "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
 
 
+def camera_params(hw):
+    """survey_camera's camera, from hardware.yaml."""
+    cam = hw[NS]["camera"]
+    return {"camera_xyz": hardware.camera_lens(hw, NS),
+            "colour_width": cam["width"], "colour_height": cam["height"],
+            "colour_hfov": math.radians(cam["horizontal_fov"]),
+            "depth_width": cam["depth_width"], "depth_height": cam["depth_height"],
+            "depth_hfov": math.radians(cam["depth_horizontal_fov"])}
+
+
 def _nodes(context):
     out_dir = os.path.expanduser(context.launch_configurations["out_dir"])
     timeout = float(context.launch_configurations["timeout_min"])
@@ -130,7 +141,8 @@ def _nodes(context):
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                                   "node_names": ["map_saver"]}]),
         Node(package="survey_patrol", executable="survey_camera", namespace=NS, output="screen",
-             parameters=[common, {"timing_csv": context.launch_configurations["timing_csv"]}]),
+             parameters=[common, camera_params(hardware.load()),
+                         {"timing_csv": context.launch_configurations["timing_csv"]}]),
         Node(package="survey_patrol", executable="survey_cloud", namespace=NS, output="screen",
              parameters=[common]),
         ExecuteProcess(cmd=bag_command(out_dir), name="survey_bag", output="screen"),

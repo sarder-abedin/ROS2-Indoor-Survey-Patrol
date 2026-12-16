@@ -106,7 +106,7 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 
 ## 0.6 The order from here
 
-5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
+5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> C (remove unused code) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
 (0.5) with L -> G3 (emergency stop, needed before any real test) -> H0 (the drone's computer
 and lidar, 0.8) -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
@@ -271,8 +271,18 @@ Step S is now in two parts:
 Step U then becomes: the rover section of `hardware.yaml` (already the UGV Rover) gets its
 Gazebo model, built from the same values.
 
-A first draft of `hardware.yaml` is in the repository (2026-12-16). The code does not read it
-yet; S1 connects it.
+S1 as built (2026-12-16, not yet run in Gazebo): `survey_patrol/hardware.py` reads and checks
+`hardware.yaml` and lists the guesses. `./run` builds the drone's Gazebo model from it
+(`models/x500_survey/model.sdf.in` -> `model.sdf`, `settings.py models`). The drone's launch
+files take from it the lidar's mount (MOLA, drone_frames), the lidar's rate, beams and range
+(the slice), the camera's lens place, picture sizes and fields of view (survey_camera), and
+Nav2's robot_radius and top speeds. Only a lidar straight above base_link is accepted for now:
+MOLA gets only its height. The rover's section is read from step U on.
+
+After S1 comes step C (the user, 2026-12-16): remove code that is not used or not needed.
+Each removal is checked first: nothing in the run, the tests or the docs uses it.
+
+The implementation checklist is in `docs/CHECKLIST.md`.
 
 # Part 1: design review, B, B4 and E
 

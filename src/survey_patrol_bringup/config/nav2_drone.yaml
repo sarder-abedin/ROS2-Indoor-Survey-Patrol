@@ -1,6 +1,11 @@
 # Nav2's settings for the drone (launch/drone_flight.launch.py): it flies at a fixed height, so to
 # Nav2 it is a holonomic ground robot on the drone's own map.
 #
+# FROM hardware.yaml (drone_flight.launch.py writes a copy with them, docs/PLAN.md 0.9): the
+# costmaps' robot_radius (width_with_props / 2 + safety_margin) and FollowPath's vx_max, wz_max
+# (limits.speed, limits.yaw_rate); vx_min and vy_max are cut to limits.speed. The numbers below
+# for these are overwritten.
+#
 # Nav2 1.5.3's sample nav2_bringup/params/nav2_params.yaml (the release for ROS 2 Lyrical), only
 # the servers the default navigate_to_pose behaviour tree needs (bt_navigator, planner_server,
 # controller_server, behavior_server and their costmaps), via ROS2-Gazebo-Simulation's

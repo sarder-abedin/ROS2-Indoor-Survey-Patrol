@@ -37,7 +37,13 @@ def test_world_has_floor_texture_and_docks():
 
 
 def model(name):
-    root = ET.parse(os.path.join(BRINGUP, "models", name, "model.sdf")).getroot()
+    folder = os.path.join(BRINGUP, "models", name)
+    if os.path.isfile(os.path.join(folder, "model.sdf.in")):     # built from hardware.yaml
+        from survey_patrol import hardware
+        template = open(os.path.join(folder, "model.sdf.in")).read()
+        root = ET.fromstring(hardware.drone_sdf(hardware.load(), template))
+    else:
+        root = ET.parse(os.path.join(folder, "model.sdf")).getroot()
     sensors = {s.get("name"): s for s in root.iter("sensor")}
     includes = {i.find("uri").text.strip() for i in root.iter("include")}
     return root, sensors, includes

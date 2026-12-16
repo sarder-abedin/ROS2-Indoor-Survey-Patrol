@@ -193,6 +193,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step S1 (docs/PLAN.md 0.9): `hardware.yaml` is read. `survey_patrol/hardware.py`
+  checks it; `./run` builds the drone's Gazebo model from it (`models/x500_survey/model.sdf.in`;
+  `model.sdf` is now made, not stored) and prints the values still a guess. The drone's launch
+  files take the lidar mount, rate, beams and range, the camera, and Nav2's size and speeds from
+  it. The values are today's, so a run should behave as before. Checklist: `docs/CHECKLIST.md`.
 - 2026-12-16: the goal is now real robots in real buildings (docs/PLAN.md part 0). The plan
   lists the gaps between today's design and real hardware (P1 to P11: sim-only parts in the
   robot launch, one computer, mounts from the Gazebo model, no battery, no flight safety
@@ -694,6 +699,9 @@ Newest first:
 
 ### Next step
 
+0. Step S1: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end; the
+   start prints "models built from .../hardware.yaml" and the guesses. It should behave as the
+   last gen1 run. Then step C (remove unused code).
 1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then
    `./run WAREHOUSE=gen2 SURVEY=1` and `./run WAREHOUSE=gen3 SURVEY=1`, each to the end
    ("survey: the survey is done"), then `./run stop`, `./run timing` and

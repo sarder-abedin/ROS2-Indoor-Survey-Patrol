@@ -40,6 +40,8 @@ if ! settings="$(python3 "$S/settings.py" env "$@")"; then
 fi
 eval "$settings"
 python3 "$S/settings.py" check >/dev/null || { echo "Nothing was started." >&2; exit 2; }
+# the Gazebo models from hardware.yaml (docs/PLAN.md 0.9); it lists the values still a guess
+python3 "$S/settings.py" models || { echo "Nothing was started." >&2; exit 2; }
 
 if [ -z "${DRY_RUN:-}" ]; then
     if ! command -v tmux >/dev/null 2>&1; then

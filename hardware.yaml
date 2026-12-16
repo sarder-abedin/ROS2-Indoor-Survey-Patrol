@@ -14,9 +14,9 @@
 # the robot's base_link (the centre of the body, at the bottom of the body for the rover, at the
 # centre of the frame for the drone), then roll, pitch, yaw in degrees.
 #
-# STATUS (2026-12-16): a draft. The code does not read this file yet; step S1 connects it.
-# The drone values are today's simulated x500. The rover values are the Waveshare UGV Rover;
-# the simulation still uses the Aion R1 until step U.
+# STATUS (2026-12-16, step S1): the drone section is read by the simulation (the Gazebo model)
+# and by the robot software (sensor mounts, Nav2's size and speeds). The rover section is the
+# Waveshare UGV Rover; it is read from step U on (until then the simulation uses the Aion R1).
 
 drone:
   name: Holybro X500 V2                     # choice (the user, 2026-12-16; may change)
@@ -26,12 +26,13 @@ drone:
     real_port: serial:///dev/ttyTHS1:921600 # guess: the onboard computer's serial port to PX4
   body:
     motor_to_motor: 0.50                    # datasheet (X500: 500 mm wheelbase)
-    width_with_props: 0.75                  # guess: measure across the propeller tips
+    width_with_props: 0.70                  # guess: measure across the propeller tips
+    safety_margin: 0.10                     # choice: the planner keeps this much more room
     height: 0.30                            # guess: measure, landing gear to the top of the lidar
     mass: 2.0                               # guess: weigh it with the battery and all sensors
   limits:
     speed: 0.5                              # choice: slow indoors (today's Nav2 vx_max)
-    yaw_rate: 34                            # choice: 0.6 rad/s (today's Nav2 wz_max)
+    yaw_rate: 34.4                          # choice: 0.6 rad/s (today's Nav2 wz_max)
     flight_height: 2.0                      # choice: the survey height (scenario.yaml has it too)
     battery_reserve: 0.30                   # choice: go back to the dock below 30 %
   computer:
@@ -51,16 +52,21 @@ drone:
   camera:
     model: Luxonis OAK-D Lite               # choice (today's simulated camera)
     mount: [0.12, 0.03, 0.242, 0, 0, 0]     # guess: today's simulated mount
+    lens_offset: [0.01233, -0.03, 0.01878]  # datasheet: the colour lens in the camera body (as in
+                                            # PX4's OakD-Lite model)
     width: 1920                             # datasheet (to confirm against the real driver)
     height: 1080
     horizontal_fov: 69                      # datasheet: colour camera
     rate: 30
-    depth: true
+    depth_width: 640                        # datasheet: the stereo depth picture
+    depth_height: 480
+    depth_horizontal_fov: 73                # datasheet
   rangefinder_down:
     mount: [0.0, 0.0, -0.05, 0, 90, 0]      # guess: today's simulated mount
     range: [0.1, 40.0]
   optical_flow:
-    mount: [0.03, 0.0, -0.10, 0, 90, 0]     # guess: today's simulated mount
+    mount: [0.03, 0.0, -0.10, 0, 0, 0]      # guess: today's simulated mount (PX4's optical_flow
+                                            # model turns its camera down itself)
 
 rover:
   name: Waveshare UGV Rover                 # choice (the user, 2026-12-16)
