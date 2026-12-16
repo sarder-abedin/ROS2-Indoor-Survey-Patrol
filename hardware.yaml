@@ -27,7 +27,11 @@ drone:
   body:
     motor_to_motor: 0.50                    # datasheet (X500: 500 mm wheelbase)
     width_with_props: 0.70                  # guess: measure across the propeller tips
-    safety_margin: 0.10                     # choice: the planner keeps this much more room
+    position_margin: 0.05                   # choice: for the position error; with the props it
+                                            # is Nav2's hard limit (robot_radius)
+    keep_away: 0.40                         # choice: Nav2 keeps this much further away, as a
+                                            # cost only (inflation), so a drone that ends up
+                                            # close can still plan its way out
     height: 0.30                            # guess: measure, landing gear to the top of the lidar
     mass: 2.0                               # guess: weigh it with the battery and all sensors
   limits:

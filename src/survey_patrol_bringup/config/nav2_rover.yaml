@@ -14,8 +14,15 @@
 #                     (the sample's value for a robot that cannot move sideways)
 #   costmaps          the saved map (/rover/map, map_server) as the static layer, plus the
 #                     rover's 2D lidar (/rover/localization/scan, survey_patrol's rover_scan);
-#                     robot_radius 0.3 (the r1_rover is about 0.45 m x 0.33 m);
-#                     inflation_radius 0.55
+#                     footprint: the r1_rover's body (a 0.40 m square: its base box, and its
+#                     wheels reach 0.20 m to each side) and 0.05 m for the position error.
+#                     This is the hard limit: a cell under it with an obstacle is a collision.
+#                     inflation_radius 0.55 keeps the rover further away, as a cost only.
+#                     Why not a robot_radius with the margin in it (0.3 before): the rover
+#                     stopped where its body was clear but the larger circle touched a rack;
+#                     then the planner ("Start occupied") and the drive away ("Collision
+#                     Ahead") refused every way out (run 20261216_152127). From step U the
+#                     footprint comes from hardware.yaml (rover.body)
 #   planner           allow_unknown false: the rover drives only where free floor was seen.
 #                     During its survey (docs/PLAN.md option B) survey_mission sets it true:
 #                     explore_lite's goals lie on the edge of unknown space
@@ -209,7 +216,7 @@
         TrajectoryValidator:
           plugin: mppi::DefaultOptimalTrajectoryValidator
           collision_lookahead_time: 2.0
-          consider_footprint: false
+          consider_footprint: true
         critics:
         - ConstraintCritic
         - CostCritic
@@ -244,7 +251,7 @@
           cost_weight: 3.81
           near_collision_cost: 253
           critical_cost: 300.0
-          consider_footprint: false
+          consider_footprint: true
           collision_cost: 1000000.0
           near_goal_distance: 1.0
           trajectory_point_step: 2
@@ -333,7 +340,7 @@
         width: 8
         height: 8
         resolution: 0.05
-        robot_radius: 0.3
+        footprint: "[[0.25, 0.25], [0.25, -0.25], [-0.25, -0.25], [-0.25, 0.25]]"
         plugins:
         - obstacle_layer
         - inflation_layer
@@ -364,7 +371,7 @@
         publish_frequency: 1.0
         global_frame: rover/map
         robot_base_frame: rover/base_link
-        robot_radius: 0.3
+        footprint: "[[0.25, 0.25], [0.25, -0.25], [-0.25, -0.25], [-0.25, 0.25]]"
         resolution: 0.1
         track_unknown_space: true
         plugins:

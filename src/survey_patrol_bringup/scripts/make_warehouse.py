@@ -194,18 +194,26 @@ def _link(solid, indent="      "):
     return out
 
 
-def _box_visual(name, box, color, indent):
+def _box_part(name, box, color, indent):
+    """One box that is seen and hit alike: a visual (what the lidars and cameras see) and a
+    collision of the same size (what the robots bump into)."""
     cx, cy, cz = ((box[0] + box[3]) / 2, (box[1] + box[4]) / 2, (box[2] + box[5]) / 2)
     sx, sy, sz = (box[3] - box[0], box[4] - box[1], box[5] - box[2])
-    return (f'{indent}<visual name="{name}"><pose>{r3(cx)} {r3(cy)} {r3(cz)} 0 0 0</pose>'
-            f"<geometry><box><size>{r3(sx)} {r3(sy)} {r3(sz)}</size></box></geometry><material>"
+    place = (f"<pose>{r3(cx)} {r3(cy)} {r3(cz)} 0 0 0</pose>"
+             f"<geometry><box><size>{r3(sx)} {r3(sy)} {r3(sz)}</size></box></geometry>")
+    return (f'{indent}<visual name="{name}">{place}<material>'
             f"<ambient>{_color(color)}</ambient><diffuse>{_color(color)}</diffuse></material>"
-            "</visual>")
+            f'</visual><collision name="{name}">{place}</collision>')
 
 
 def _rack_link(rack, indent="      "):
-    """A rack: one collision box, and uprights, beams and pallet loads to look at. Its bays run
-    along its longer side (y, or x when the rack is longer in x)."""
+    """A rack: uprights, beams and pallet loads, each seen and hit alike. Its bays run along its
+    longer side (y, or x when the rack is longer in x).
+
+    Why each part collides, and not one box around the rack: the sensors see the parts, so one
+    box 0.1 m larger than the loads was a wall no sensor saw (a rover that drove up to the loads
+    it saw was 0.02 m from this unseen wall, run 20261216_152127). In a real building, what is
+    seen is what is hit."""
     x0, y0, x1, y1 = (float(v) for v in rack["rect"])
     height, levels = float(rack["height_m"]), int(rack["levels"])
     along_y = (y1 - y0) >= (x1 - x0)
@@ -214,10 +222,7 @@ def _rack_link(rack, indent="      "):
     def box(aa, ab, ca, cb, za, zb):
         """(along, across) -> a world box."""
         return (ca, aa, za, cb, ab, zb) if along_y else (aa, ca, za, ab, cb, zb)
-    out = [f'{indent}<link name="{rack["id"]}">', f"{indent}  <pose>0 0 0 0 0 0</pose>",
-           f'{indent}  <collision name="collision"><pose>{r3((x0 + x1) / 2)} {r3((y0 + y1) / 2)} '
-           f"{r3(height / 2)} 0 0 0</pose><geometry><box><size>{r3(x1 - x0)} {r3(y1 - y0)} "
-           f"{r3(height)}</size></box></geometry></collision>"]
+    out = [f'{indent}<link name="{rack["id"]}">', f"{indent}  <pose>0 0 0 0 0 0</pose>"]
     bays = max(1, round((a1 - a0) / 2.7))
     bay = (a1 - a0) / bays
     orange, blue = (0.95, 0.45, 0.05), (0.15, 0.3, 0.65)
@@ -227,23 +232,23 @@ def _rack_link(rack, indent="      "):
         aa, ab = (a, a + 0.1) if i < bays else (a - 0.1, a)
         for ca, cb in ((c0, c0 + 0.1), (c1 - 0.1, c1)):
             k += 1
-            out.append(_box_visual(f"upright_{k}", box(aa, ab, ca, cb, 0, height), orange,
-                                   indent + "  "))
+            out.append(_box_part(f"upright_{k}", box(aa, ab, ca, cb, 0, height), orange,
+                                 indent + "  "))
     for lv in range(1, levels + 1):
         z = height * lv / levels
         for ca, cb in ((c0, c0 + 0.08), (c1 - 0.08, c1)):
             k += 1
-            out.append(_box_visual(f"beam_{k}", box(a0, a1, ca, cb, z - 0.12, z), blue,
-                                   indent + "  "))
+            out.append(_box_part(f"beam_{k}", box(a0, a1, ca, cb, z - 0.12, z), blue,
+                                 indent + "  "))
     browns = ((0.62, 0.45, 0.25), (0.55, 0.4, 0.22), (0.7, 0.55, 0.32), (0.8, 0.78, 0.72))
     for i in range(bays):
         for lv in range(levels):
             zb = height * lv / levels + (0.0 if lv == 0 else 0.02)
             zt = height * (lv + 1) / levels - 0.3
             k += 1
-            out.append(_box_visual(f"load_{k}", box(a0 + i * bay + 0.15, a0 + (i + 1) * bay - 0.15,
-                                                    c0 + 0.1, c1 - 0.1, zb, zt),
-                                   browns[(i + lv) % 4], indent + "  "))
+            out.append(_box_part(f"load_{k}", box(a0 + i * bay + 0.15, a0 + (i + 1) * bay - 0.15,
+                                                  c0 + 0.1, c1 - 0.1, zb, zt),
+                                 browns[(i + lv) % 4], indent + "  "))
     out.append(f"{indent}</link>")
     return out
 

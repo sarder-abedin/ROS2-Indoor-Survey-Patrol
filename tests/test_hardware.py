@@ -104,13 +104,15 @@ def test_the_launch_files_take_the_mounts_from_the_file(tmp_path, monkeypatch):
 
 def test_nav2_gets_the_drones_size_and_limits(tmp_path, monkeypatch):
     changed(tmp_path, monkeypatch, lambda hw: (
-        hw["drone"]["body"].update(width_with_props=1.0, safety_margin=0.2),
+        hw["drone"]["body"].update(width_with_props=1.0, position_margin=0.2, keep_away=0.3),
         hw["drone"]["limits"].update(speed=0.2, yaw_rate=45)))
     text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
                              "nav2_drone.yaml")).read()
     root = yaml.safe_load(hardware.nav2_params(text, hardware.load(), "drone"))["/**"]
     for costmap in ("local_costmap", "global_costmap"):
-        assert root[costmap][costmap]["ros__parameters"]["robot_radius"] == pytest.approx(0.7)
+        params = root[costmap][costmap]["ros__parameters"]
+        assert params["robot_radius"] == pytest.approx(0.7)
+        assert params["inflation_layer"]["inflation_radius"] == pytest.approx(1.0)
     follow = root["controller_server"]["ros__parameters"]["FollowPath"]
     assert follow["vx_max"] == 0.2 and follow["vy_max"] == 0.2 and follow["vx_min"] == -0.2
     assert follow["wz_max"] == pytest.approx(math.pi / 4, abs=1e-4)

@@ -75,3 +75,12 @@ def test_a_small_offset_with_one_local_error_is_good(tmp_path):
         return np.where((x > 30) & (y > 20), x + 0.4, x), y
     result, verdict = run(write_map(tmp_path, "local", move))
     assert verdict.startswith("GOOD") and "local error" in verdict
+
+
+def test_no_argument_takes_the_newest_run_whatever_its_warehouse(tmp_path):
+    run = tmp_path / "20261216_152127"
+    (run / "survey").mkdir(parents=True)
+    (run / "survey" / "map.yaml").write_text("image: map.pgm\n")
+    (run / "warehouse.txt").write_text("gen1\n")
+    (tmp_path / "latest").symlink_to(run)
+    assert map_check.resolve_map(None, str(tmp_path)) == str(run / "survey" / "map.yaml")
