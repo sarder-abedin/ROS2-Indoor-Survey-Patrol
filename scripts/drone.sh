@@ -45,15 +45,16 @@ if [ "$WHAT" = flight ]; then
             exit 1
         fi
     done
-    # Nav2's global costmap needs drone/map (slam_toolbox, once active): it gives up after its
-    # transform timeout, and the lifecycle manager then aborts all of Nav2 (seen in a run where
-    # slam_toolbox took 90 s to switch on).
-    echo "Waiting for the drone's map (/drone/map: slam_toolbox is active) ..."
+    # Nav2's global costmap needs drone/map (flat_map, after its first scan): it gives up after
+    # its transform timeout, and the lifecycle manager then aborts all of Nav2 (seen in a run
+    # where the map took 90 s to come).
+    echo "Waiting for the drone's map (/drone/map: flat_map has its first scan) ..."
     until timeout 10 ros2 topic echo --once /drone/map --field info.resolution \
             --qos-durability transient_local --qos-reliability reliable >/dev/null 2>&1; do
         if [ "$SECONDS" -ge "${ODOM_WAIT_S:-300}" ]; then
             echo "No map after ${ODOM_WAIT_S:-300} s: Nav2 is not started. Look at the" \
-                 "slam_drone lines (slam_activate says why slam_toolbox is not active)." >&2
+                 "slam_drone lines: drone_frames (\"PX4's pose arrived\"), mola_frames" \
+                 "(\"MOLA's pose arrived\") and flat_map (\"scans in the map\")." >&2
             exit 1
         fi
     done

@@ -306,7 +306,14 @@ Test: the targets of 1.4 on the 3 development warehouses.
 Built in parts, each one checked in a run before the next. Each part changes one thing, so a
 failure points at that part:
 
-* **5a, MOLA flies the drone** (built 2026-12-16, not yet run). A shadow run, where MOLA only
+* **5a, MOLA flies the drone** (built 2026-12-16; gen1 passed in run 20261216_140256: a full
+  survey, 82 pictures, landed on the dock, no crash; at the pictures 0.02 m median, 0.04 m 95 %,
+  heading 0.7 deg 95 %; worst of the flight 0.20 m; `./run mapcheck` GOOD, 90 % of the walls
+  within 0.09 m; floor known 75 %. Still to do: gen2 and gen3, and MOLA's processor load. The
+  run before it, 20261216_134751, sat on the dock: drone_frames and slam_to_px4 got no message
+  from MAVROS although matched, a startup race below this project's code (cause unknown; the
+  next run was fine). Both nodes now say so after 10 s and make the subscription again
+  (`survey_patrol/silent_topic.py`).) A shadow run, where MOLA only
   watches, was built first and then dropped: it compares and controls nothing, and the project
   builds only what the survey uses. Now:
   * MOLA gets only the drone's own sensors: `/drone/points` and `/drone/imu/raw` (Gazebo's true
