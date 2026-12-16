@@ -21,6 +21,7 @@ lookup here is easier to see in the log.
 """
 
 import math
+import time
 
 import rclpy
 from geometry_msgs.msg import PoseStamped
@@ -31,6 +32,7 @@ from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from survey_patrol.flight import Agreement, yaw_of
+from survey_patrol.silent_topic import SilentTopic
 
 
 class SlamToPx4(Node):
@@ -50,8 +52,11 @@ class SlamToPx4(Node):
         self.listener = TransformListener(self.buffer, self)
         self.vision = self.create_publisher(PoseStamped, "mavros/vision_pose/pose", 10)
         self.agree_pub = self.create_publisher(Bool, "slam/px4_agrees", 10)
-        self.create_subscription(PoseStamped, "mavros/local_position/pose", self.on_px4,
-                                 qos_profile_sensor_data)
+        self.prefix = prefix
+        self.px4_sub = self.create_subscription(PoseStamped, "mavros/local_position/pose",
+                                                self.on_px4, qos_profile_sensor_data)
+        self.px4_silence = SilentTopic(time.monotonic())
+        self.create_timer(2.0, self.watch_px4)
         self.create_timer(1.0 / max(1.0, rate), self.send)
         self.create_timer(0.5, self.publish_agreement)
         self.create_timer(10.0, self.report)
@@ -89,6 +94,7 @@ class SlamToPx4(Node):
         self.sent += 1
 
     def on_px4(self, msg):
+        self.px4_silence.got()
         self.px4_seen = self.now()
         if self.slam is not None:
             p = msg.pose
@@ -120,6 +126,19 @@ class SlamToPx4(Node):
         sx, sy, syaw = self.slam
         return (f"PX4 ({px:.2f}, {py:.2f}) {math.degrees(pyaw):.0f} deg, "
                 f"SLAM ({sx:.2f}, {sy:.2f}) {math.degrees(syaw):.0f} deg")
+
+    def watch_px4(self):
+        topic = f"/{self.prefix}/mavros/local_position/pose"
+        if not self.px4_silence.check(time.monotonic(), self.count_publishers(topic)):
+            return
+        self.get_logger().error(
+            f"{topic} has a publisher, but no message reached this node in "
+            f"{time.monotonic() - self.px4_silence.start:.0f} s (a ROS 2 startup race, run "
+            "20261216_134751): making the subscription again. If this repeats: ./run stop, "
+            "then ./run")
+        self.destroy_subscription(self.px4_sub)
+        self.px4_sub = self.create_subscription(PoseStamped, "mavros/local_position/pose",
+                                                self.on_px4, qos_profile_sensor_data)
 
     def report(self):
         if self.slam is None:

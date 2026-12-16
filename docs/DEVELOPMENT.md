@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step 5a's first full run (20261216_140256, gen1) passed: the drone surveyed on
+  MOLA's position, landed and saved its map; 0.02 m median and 0.04 m 95 % at the pictures,
+  mapcheck GOOD. The run before it sat on the dock (a ROS 2 startup race: drone_frames and
+  slam_to_px4 matched to MAVROS but got nothing). New: `survey_patrol/silent_topic.py`; both
+  nodes now log an error after 10 s of silence from a topic that has a publisher, and make the
+  subscription again. scripts/drone.sh's wait for the map names flat_map, no longer
+  slam_toolbox.
 - 2026-12-16: step 5a of docs/PLAN.md part 1: MOLA gives the drone its position, and
   slam_toolbox no longer runs on the drone (the rover keeps it). The slam_drone part starts
   imu_without_truth (always now), MOLA's lidar odometry (mola_lidar_odometry's
@@ -673,13 +680,11 @@ Newest first:
 
 ### Next step
 
-1. Step 5a check: `git pull`, `./run setup` (it installs MOLA's ROS 2 parts and builds the
-   workspace), then `./run WAREHOUSE=gen1 SURVEY=1`. The slam_drone part must show
-   "MOLA's pose arrived" (mola_frames), then flat_map's lines ("... scans in the map"), then
-   truth_check's "SLAM error ... m". The drone takes off only after MOLA's first pose. Watch
-   for a crash; after the survey: `./run stop`, `./run timing` ("one clock", still open from
-   step 4) and `./run mapcheck ~/survey_logs/latest/survey/map.yaml`. Then gen2 and gen3. Also
-   look at the processor load (`top`): mola-cli at most 2 of 16 threads.
+1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then
+   `./run WAREHOUSE=gen2 SURVEY=1` and `./run WAREHOUSE=gen3 SURVEY=1`, each to the end
+   ("survey: the survey is done"), then `./run stop`, `./run timing` and
+   `./run mapcheck ~/survey_logs/latest/survey/map.yaml`. Once in each flight: `top`, mola-cli at
+   most 200 % (2 of 16 threads).
 2. Then L, R, 2b, K, G1 .. G4, in that order.
 3. Checks that can run at any time: a recorded run in gen1 and gen3
    (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).

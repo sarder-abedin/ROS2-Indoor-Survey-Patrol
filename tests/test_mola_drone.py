@@ -180,3 +180,26 @@ def test_one_stray_hit_is_cleared_by_later_passes():
     for _ in range(4):
         m.add_scan((0.0, 0.0, 0.0), [0.0], [6.0], 0.3, 30.0)
     assert _cell(m, 3.0, 0.0) == 0 and _cell(m, 6.0, 0.0) == 100
+
+
+# --- the startup race of run 20261216_134751: never silent again -------------------------------
+
+def test_silent_topic_speaks_only_when_a_publisher_sends_nothing():
+    from survey_patrol.silent_topic import SilentTopic
+    s = SilentTopic(start_s=100.0, limit_s=10.0, repeat_s=30.0)
+    assert not s.check(105.0, publishers=1)            # too early
+    assert not s.check(115.0, publishers=0)            # nobody publishes: nothing to say
+    assert s.check(111.0, publishers=1)                # the race
+    assert not s.check(120.0, publishers=1)            # not every tick
+    assert s.check(141.0, publishers=1)                # again after repeat_s
+    s.got()
+    assert not s.check(500.0, publishers=1)            # a message came: all is well
+
+
+def test_both_px4_readers_watch_for_the_race():
+    for name, callback in (("drone_frames.py", "self.on_pose"), ("slam_to_px4.py", "self.on_px4")):
+        text = read("src", "survey_patrol", "survey_patrol", name)
+        assert "self.px4_silence.got()" in text and "def watch_px4" in text, name
+        body = text[text.index("def watch_px4"):]
+        assert "self.destroy_subscription(self.px4_sub)" in body, name
+        assert callback in body, name
