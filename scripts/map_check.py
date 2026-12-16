@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """./run mapcheck [MAP]: how well a saved survey map matches the true warehouse.
 
-    ./run mapcheck                  the newest saved map (as the rover's rover_map: latest)
+    ./run mapcheck                  the newest run's drone map (~/survey_logs/latest), in
+                                    whatever warehouse it ran
     ./run mapcheck ~/survey_logs/<run>              that run's survey/map.yaml
     ./run mapcheck path/to/map.yaml
     ./run mapcheck ~/survey_logs/<run>/survey/shared/rover_map.yaml   the rover's layer of the
@@ -255,8 +256,13 @@ def report(result):
     return "\n".join(lines)
 
 
-def resolve_map(arg):
+def resolve_map(arg, logs_root=None):
     if arg is None:
+        # the newest run's map, whatever warehouse it ran in (the check reads the run's own
+        # warehouse.txt); scenario.yaml's warehouse may be another (./run WAREHOUSE=gen1)
+        latest = os.path.join(logs_root or settings.LOGS_ROOT, "latest", "survey", "map.yaml")
+        if os.path.isfile(latest):
+            return os.path.realpath(latest)
         return settings.rover_map(settings.load())
     path = os.path.abspath(os.path.expanduser(arg))
     if os.path.isdir(path):

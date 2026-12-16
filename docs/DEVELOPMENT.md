@@ -193,6 +193,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: steps S1 and C passed in gen1 (run 20261216_152127): the drone surveyed on the
+  model built from `hardware.yaml`, 110 pictures, 0.01 m median and 0.03 m 95 % at the
+  pictures, `./run mapcheck` GOOD (96 % of the walls within 0.10 m). `./run mapcheck` with no
+  map now takes the newest run's map in whatever warehouse it ran (it looked only in
+  scenario.yaml's warehouse, so after `./run WAREHOUSE=gen1` it found nothing).
 - 2026-12-16: step C (remove unused code). Gone: `./run compare` with `screening/compare.py`,
   `compare_rtabmap.launch.py`, the `pose_recorder` node and their tests (the comparison chose
   MOLA in step 3; nothing in the survey uses it); the RTAB-Map, IMU-filter and offline-MOLA

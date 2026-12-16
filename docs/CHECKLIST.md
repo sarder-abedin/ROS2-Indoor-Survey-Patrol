@@ -11,8 +11,8 @@ Updated with every pull request.
 | 3 | Compare two 3D methods on recordings (MOLA chosen) | [x] | [x] |
 | 4 | One clock (Gazebo's time everywhere) | [x] | [x] |
 | 5a | MOLA flies the drone; flat_map makes its map | [x] | [ ] gen1 passed; gen2 and gen3 to do |
-| S1 | `hardware.yaml`: one hardware file for the simulation and the real robots | [x] drone part | [ ] |
-| C | Remove unused and unneeded code | [x] | [ ] |
+| S1 | `hardware.yaml`: one hardware file for the simulation and the real robots | [x] drone part | [x] gen1, run 20261216_152127 |
+| C | Remove unused and unneeded code | [x] | [x] the same run |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [ ] | [ ] |
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [ ] | [ ] |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
@@ -39,7 +39,8 @@ Updated with every pull request.
 - [x] Nav2 (drone): robot radius and top speeds
 - [x] Tests: a changed value moves the sensor in the model and in the launch files; no mount
       typed in the drone's launch files
-- [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=1` as before (the same values, so the same result)
+- [x] Your run: `./run WAREHOUSE=gen1 SURVEY=1` (20261216_152127): full survey, 110 pictures,
+      landed; pictures 0.01 m median, 0.03 m 95 %; mapcheck GOOD, 96 % of the walls within 0.10 m
 - [ ] The rover's part: in step U (the simulation still uses the Aion R1 until then)
 
 ## C in detail
@@ -49,7 +50,7 @@ Updated with every pull request.
 - [x] Removed: `tools/px4why.py`, `tools/near_solid.py`, `screening/assets.pinhole` (a copy)
 - [x] Checked: every node, launch file, config file and module left is used by a run, a
       `./run` command or a test
-- [ ] Your run: as for S1 (`./run setup` again: the package list changed)
+- [x] Your run: as for S1
 - Later, when their replacement exists: the rover's own SLAM survey (`rover_slam`,
   `rover_survey`, step R), the Aion R1 model and the rover's PX4 (step U)
 
