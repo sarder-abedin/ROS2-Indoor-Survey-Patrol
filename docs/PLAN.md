@@ -81,6 +81,12 @@ Found by reading the code on 2026-12-16. Each gap is a design gap, not a value t
   - MPPI checks the rover's footprint (consider_footprint true): a square turns wider than a
     circle of its half width.
   - Hard stops by the real distance are the collision monitor's (step G3).
+  - A robot can still end with its footprint touching an obstacle (it moves with error; run
+    20261216_154343: the 0.5 m square overlapped a wall end by one map cell, the 0.4 m body was
+    clear, and the path follower and the backup refused every move). After any failed goal the
+    dispatcher moves it out: a short, slow move checked against the real body (no margin) and
+    the live lidar, with Nav2's own checks off for that move only. If no move is safe, it stays
+    and says so.
   - Simulation: each rack part (upright, beam, load) collides as it is seen; no single box
     around the rack.
   - Test: your run where the rover stood still (gen1): the rover visits and drives back to its

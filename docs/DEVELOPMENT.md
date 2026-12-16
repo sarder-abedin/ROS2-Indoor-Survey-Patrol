@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16, step W, second part: in run 20261216_154343 the rover visited two of three assets
+  and ended with no crash, but stopped next to a wall end on its way back ("Controller patience
+  exceeded"): its 0.5 m footprint overlapped the wall by one map cell while its 0.4 m body was
+  clear, so the path follower and the backup refused every move, and the dispatcher only
+  handled "Start occupied". Now after any failed goal the dispatcher moves the rover out with
+  `dispatch.escape_move`: a short, slow move checked against the real body and the lidar, with
+  Nav2's own checks off for that move only.
 - 2026-12-16, step W (docs/PLAN.md 0.4, P12): in run 20261216_152127 the rover stood still
   for the whole dispatch and never went back to its dock. Its position was right (0.05 m); its
   body was clear of rack RE, but Nav2's 0.3 m circle touched the rack (cost 253), so the planner
