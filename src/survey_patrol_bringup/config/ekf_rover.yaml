@@ -41,7 +41,7 @@
     permit_corrected_publication: false
     publish_acceleration: false
     publish_tf: true
-    use_sim_time: false
+    use_sim_time: true   # Gazebo's time (docs/PLAN.md part 1, step 4)
     map_frame: rover/map
     odom_frame: rover/odom
     base_link_frame: rover/base_link

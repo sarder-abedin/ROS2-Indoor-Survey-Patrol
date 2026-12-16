@@ -127,7 +127,8 @@ class SurveyMission(Node):
         t, r = tf.transform.translation, tf.transform.rotation
         self.last_pose = (t.x, t.y, yaw_of(r))
         if self.track is not None and self.survey.state != "done":
-            self.track.write(f"{time.time():.2f},{t.x:.3f},{t.y:.3f},{self.last_pose[2]:.4f}\n")
+            stamp = self.get_clock().now().nanoseconds * 1e-9   # Gazebo's time (step 4)
+            self.track.write(f"{stamp:.2f},{t.x:.3f},{t.y:.3f},{self.last_pose[2]:.4f}\n")
 
     def set_unknown(self):
         """GridBased.allow_unknown of the planner as wanted (retried until it is set)."""

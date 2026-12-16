@@ -40,6 +40,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
+from survey_patrol import sim_clock
 
 NS = "rover"
 # Where the sensors sit on the rover (models/r1_rover_survey/model.sdf): x y z in metres
@@ -93,6 +94,7 @@ def _nodes(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         DeclareLaunchArgument("x", default_value="0.0", description="the start in the map, m"),
         DeclareLaunchArgument("y", default_value="0.0", description="the start in the map, m"),
         DeclareLaunchArgument("yaw", default_value="0.0", description="the start heading, rad"),

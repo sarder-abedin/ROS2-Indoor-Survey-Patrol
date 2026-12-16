@@ -29,6 +29,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction
 from launch_ros.actions import LifecycleNode, Node
+from survey_patrol import sim_clock
 
 NS = "drone"
 # The slice: from SLICE_BELOW_M under the flying height to SLICE_ABOVE_M over it. Its lower part
@@ -52,7 +53,7 @@ def slice_params(height_m):
         "range_min": 0.3,
         "range_max": 30.0,
         "use_inf": True,
-        "use_sim_time": False,
+        "use_sim_time": sim_clock.USE_SIM_TIME,
     }
 
 
@@ -91,6 +92,7 @@ def _nodes(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         DeclareLaunchArgument("height_m", default_value="2.0",
                               description="the flying height above the start (m): the slice"),
         DeclareLaunchArgument("truth_model", default_value="x500_survey_1",

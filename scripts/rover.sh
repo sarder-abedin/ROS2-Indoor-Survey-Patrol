@@ -116,7 +116,7 @@ case "$WHAT" in
             mkdir -p "$OUT"
             # the anchor (docs/PLAN.md, section 3): SLAM's map starts where the odometry is, so
             # the odometry is set to the dock first (it may have crept since the start)
-            anchor=(ros2 run survey_patrol start_pose --ros-args -r __ns:=/rover
+            anchor=(ros2 run survey_patrol start_pose --ros-args -r __ns:=/rover -p use_sim_time:=true
                     -p "x:=$x" -p "y:=$y" -p "yaw:=$yaw")
             echo "Setting the rover's odometry to its dock (x $x m, y $y m, heading $yaw rad) ..."
             "${anchor[@]}" || echo "The odometry was NOT set to the dock: the rover's map may" \

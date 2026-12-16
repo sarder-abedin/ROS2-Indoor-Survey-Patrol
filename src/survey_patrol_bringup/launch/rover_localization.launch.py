@@ -22,6 +22,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
+from survey_patrol import sim_clock
 
 NS = "rover"
 
@@ -39,7 +40,7 @@ def _nodes(context):
     config = os.path.join(get_package_share_directory("survey_patrol_bringup"), "config")
     nav2 = os.path.join(config, "nav2_rover.yaml")
     map_params, pose_params = localization_params(map_yaml, x, y, yaw)
-    common = {"use_sim_time": False}
+    common = dict(sim_clock.PARAMS)
     return [
         Node(package="nav2_map_server", executable="map_server", name="map_server", namespace=NS,
              output="screen", parameters=[nav2, map_params, common]),
@@ -54,6 +55,7 @@ def _nodes(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         DeclareLaunchArgument("map", description="the saved map's yaml"),
         DeclareLaunchArgument("x", default_value="0.0", description="the start in the map, m"),
         DeclareLaunchArgument("y", default_value="0.0", description="the start in the map, m"),

@@ -5,7 +5,7 @@ slice out of it (step 2).
        mavros/local_position/pose  geometry_msgs/PoseStamped  PX4's height and tilt
   out  /tf                         <id>/base_link -> <id>/lidar3d_link: the lidar's height above
                                    the start and the drone's roll and pitch
-       slam/points                 the same cloud, stamped now, in <id>/lidar3d_link
+       slam/points                 the same cloud, with its own stamp, in <id>/lidar3d_link
 
 Why: <id>/base_link (robot_localization, two_d_mode) is level and at the start's height: x, y and
 heading only. The lidar tilts with the drone. With this transform, pointcloud_to_laserscan
@@ -13,9 +13,11 @@ heading only. The lidar tilts with the drone. With this transform, pointcloud_to
 whatever the tilt: a 2D lidar on a tilting drone put the floor into the map in
 ROS2-Gazebo-Simulation.
 
-Why the new stamp: Gazebo stamps its clouds with simulation time; MAVROS, robot_localization and
-slam_toolbox use the computer's clock. The cloud gets the time it arrived, and the transform the
-same time, so a lookup never waits. (The simulation runs at about real time.)
+The stamp: the cloud keeps Gazebo's stamp (the moment it was taken), and the transform gets the
+same stamp, so a lookup at the cloud's time finds it. Since step 4 (docs/PLAN.md part 1) every
+node uses Gazebo's time (survey_patrol/sim_clock.py); before, the cloud got the time it arrived.
+The tilt is PX4's latest, not the one at the cloud's moment: at most one PX4 message (about
+20 ms) apart.
 
 Glue only: the slice is pointcloud_to_laserscan's, the map slam_toolbox's.
 """
@@ -67,7 +69,7 @@ class DroneFrames(Node):
     def on_cloud(self, msg):
         if self.pose is None:
             return
-        stamp = self.get_clock().now().to_msg()
+        stamp = msg.header.stamp
         roll, pitch = roll_pitch_of(self.pose.orientation)
         t = TransformStamped()
         t.header.stamp = stamp
@@ -79,7 +81,6 @@ class DroneFrames(Node):
         q = t.transform.rotation
         q.x, q.y, q.z, q.w = _quaternion(roll, pitch)
         self.tf.sendTransform(t)
-        msg.header.stamp = stamp
         msg.header.frame_id = self.lidar
         self.pub.publish(msg)
         self.clouds += 1

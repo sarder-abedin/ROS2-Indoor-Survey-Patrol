@@ -106,6 +106,8 @@ fi
 # The parts: "tab|part|command". Every command but sim's waits for the simulator first.
 WAIT="$S/wait_for_sim.sh &&"
 PARTS=("sim|sim|$S/sim.sh")
+# Gazebo's clock on /clock: every node runs on it (docs/PLAN.md part 1, step 4)
+PARTS+=("sim|clock|$WAIT $S/clock.sh")
 while read -r id; do
     [ -z "$id" ] && continue
     PARTS+=("$id|bridge_$id|$WAIT $S/bridge.sh $id" "$id|link_$id|$WAIT $S/link.sh $id")

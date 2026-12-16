@@ -25,7 +25,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterFile
-from survey_patrol import nav2_container
+from survey_patrol import nav2_container, sim_clock
 
 NS = "drone"
 
@@ -36,7 +36,7 @@ def _nodes(context):
     share = get_package_share_directory("survey_patrol_bringup")
     # $(find-pkg-share ...) in the file (bt_navigator's behaviour trees) needs substitution
     params = ParameterFile(os.path.join(share, "config", "nav2_drone.yaml"), allow_substs=True)
-    common = {"use_sim_time": False}
+    common = dict(sim_clock.PARAMS)
     nodes = [nav2_container.container(NS, params, common)]
     # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)
     nodes.append(Node(package="survey_patrol", executable="nav2_watch", namespace=NS,
@@ -49,6 +49,7 @@ def _nodes(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         DeclareLaunchArgument("height_m", default_value="2.0",
                               description="the flying height above the start (m)"),
         DeclareLaunchArgument("auto_takeoff", default_value="true",

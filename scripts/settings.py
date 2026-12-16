@@ -13,6 +13,7 @@
     settings.py warehouse <key>        a path of the chosen warehouse: source (its description),
                                        sdf, dataset_sdf, docks, assets; world_dir: sdf's folder
     settings.py check                  check everything; exit 1 with the reason
+    settings.py world                  Gazebo's world name (its clock: /world/<name>/clock)
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
 capitals: as an argument (./run HEADLESS=1, checked: a typo is refused) or in the environment
@@ -362,6 +363,7 @@ def main(argv=None):
     e.add_argument("overrides", nargs="*")
     sub.add_parser("ids")
     sub.add_parser("check")
+    sub.add_parser("world")
     sub.add_parser("rover_map")
     sub.add_parser("rover_start")
     w = sub.add_parser("warehouse")
@@ -396,6 +398,8 @@ def main(argv=None):
             else:
                 raise SettingsError(f"no warehouse path {args.key!r} (have: world_dir, "
                                     f"{', '.join(sorted(paths))}).")
+        elif args.cmd == "world":
+            print(WORLD)
         elif args.cmd == "check":
             robots = ", ".join(f"{v.id} ({v.model} on {v.dock})" for v in fleet.values())
             print(f"settings ok: warehouse {settings['warehouse']}; {robots}; "

@@ -26,9 +26,18 @@ warehouse. So the system was fitted to the runs we saw. The faults came from the
 | G4 | No emergency stop: nothing stops a robot when something is very close | no `nav2_collision_monitor` in any config | Only the planner and the path follower avoid obstacles; if they are late, nothing else acts |
 | G5 | The drone goes only around obstacles, never over or under them | `nav2_drone.yaml`: a 2D planner | It cannot pass a low obstacle by climbing |
 | G6 | How close the robots come to solid objects is not measured | no check | Nobody knows if a run had a near miss |
+| H1 | Every test building is the same kind: a rectangle with racks and a partition wall | `make_layouts.py` | Nothing shows how the robots do in corridors, empty halls, rows of identical rooms, L or U shapes, small or cluttered spaces |
+| H2 | The robots must start on fixed docks, and the rover is told where its dock is in the drone's map | `scenario.yaml`, `settings.py rover_start`, `start_place` (looks only within 3 m of that point) | A robot that starts elsewhere has a map that does not line up with the other's; nothing detects it |
+| H3 | A robot does not know when it is lost | no check of how well a scan fits the map | In gen2 (run 20261216_100740) both robots jumped about 4 m and went on as if nothing happened |
+| H4 | The rover finds its place with a flat 2D lidar only | `rover_slam.launch.py`, AMCL | In gen2 it jumped one rack row (4 m): two aisles look the same at one height. Step 5 helps only the drone |
+| H5 | Settings are not tied to a reason; some were chosen after looking at one run | every `config/*.yaml` | Nobody can say whether a value fits another building or another start |
 
 G (obstacle avoidance) was added on 2026-12-15, after the user asked whether the robots avoid
 obstacles. Its steps come after step 5, because they need the 3D method of step 5.
+
+H (any building, any start) was added on 2026-12-16, after the user asked that the system works
+in any map, any layout, and from any starting point, with no fix that fits only the maps seen.
+Its steps L, R, 2b and K come after step 5, in that order, and before G.
 
 The rest of the review (A: how the work is done, C: the rover, D: the map, F: checks that need
 the truth) waits until these are done. A2 (more than one warehouse) is needed now, in a small
@@ -42,11 +51,21 @@ form: section 1.3.
    The pass or fail is on the held-back warehouses, which are used for nothing else.
 4. **Gazebo's truth only scores.** No setting is chosen by looking at one run's truth.
 5. **Ready-made, tested methods** before own code.
+6. **No setting comes from a map or a start position.** Each setting has a stated reason from the
+   robot or the sensor (its size, speed, range, noise, rate), or from the task. A value that is
+   right only for one building or one start is a fault, even when the tests pass.
+7. **A robot that is not sure says so and acts safely.** It never goes on with a position it
+   cannot trust.
 
 ## 1.3 The steps, in order
 
 Each step is one pull request. After each step: a summary of what was done, and the test the user
 runs.
+
+The order (2026-12-16): 1, 2, 3 (done) -> 4 one clock -> 5 the 3D method on the drone (MOLA,
+step 3) -> L know when lost -> R the rover's place from any start -> 2b building families and
+random starts -> K every setting has a reason -> G1 .. G4 obstacle avoidance -> 6 .. 9 -> 10
+the final test on the held-back maps of every family.
 
 ### Step 1 (B4): measure the picture timing error
 
@@ -175,7 +194,7 @@ What it shows, and what it does not:
   What it does NOT show: a long flight (100 s only), gen1 and gen3, loop closure in MOLA (its
   lidar odometry has none; this flight was too short to drift). These stay open for step 5's
   tests and step 9.
-* **Proposal (2026-12-16; the user decides): MOLA** for step 5, on the two results above. Reasons: it meets every
+* **Decision (2026-12-16, the user agreed): MOLA** for step 5, on the two results above. Reasons: it meets every
   target in both runs, it takes every scan, and it needs a quarter of the processor RTAB-Map
   needs. RTAB-Map stays as the second choice if MOLA drifts in long flights (it has loop
   closures). The remaining gen1 and gen3 recordings become a check, not a condition: steps 4 and
@@ -222,6 +241,32 @@ PX4 SITL and MAVROS with Gazebo's time; check first.
 
 Test: the timing part of step 1 falls to the size of one camera frame or less.
 
+Status: built, not yet run (2026-12-16).
+
+* `scripts/clock.sh` (a new part in the sim tab): ONE ros_gz_bridge for Gazebo's clock, from
+  `/world/<world>/clock` to `/clock`. One only: two publishers of `/clock` can deliver an older
+  time after a newer one, and a node that sees time go back clears its transforms.
+* `survey_patrol/sim_clock.py`: `USE_SIM_TIME = True` in one place. Every launch file starts with
+  its `SetParameter(use_sim_time)`, which reaches every node it starts (Nav2's container, MAVROS's
+  included launch, slam_toolbox, robot_localization, AMCL, explore_lite, our nodes). MAVROS's
+  config also gets it for `/**`. The four configs that said `use_sim_time: false` say true. The
+  two `ros2 run` commands that stamp messages (the dispatcher, start_pose) pass
+  `-p use_sim_time:=true`. Both recordings use `ros2 bag record --use-sim-time`.
+* The sensors' own stamps are kept: `rover_scan` and `drone_frames` no longer put the arrival time
+  on each scan; `wheel_odometry` takes the joint states' stamp. `truth_check` and
+  `survey_mission` write the node's clock (Gazebo's time) in their files, not the computer's, so
+  the truth rows and the message stamps are on one clock.
+* `readiness` waits for the clock too ("sim: clock arriving (/clock)"; 8 checks, not 7).
+* `./run timing` says "one clock" when the nodes ran on Gazebo's time.
+* What does not change: the robots' behaviour, the maps, the tools' files. Runs from before keep
+  working with the tools: their times are all on the computer's clock.
+* `tests/test_clock.py` fails when a launch file, a config, a script or a node goes back to the
+  computer's clock (checked: 8 of its 9 tests fail on the code before this step).
+
+Unverified until the first run: MAVROS with `use_sim_time` (it turns PX4's times into ROS times;
+PX4 SITL runs on Gazebo's clock, so it should fit); `ros2 bag record --use-sim-time` on Lyrical;
+that SetParameter reaches the nodes of MAVROS's XML launch file (its config sets it as well).
+
 ### Step 5 (B): connect the chosen 3D method
 
 What:
@@ -237,6 +282,79 @@ What:
 5. When SLAM loses its place: PX4 holds on optical flow and the rangefinder, then lands. Tested.
 
 Test: the targets of 1.4 on the 3 development warehouses.
+
+### Step L (H3): a robot knows when it is lost
+
+What: each robot measures, all the time, how well what it sees fits its map, and how sure its
+position method is:
+
+1. The drone: the 3D method's own match quality (MOLA's ICP quality, from step 5).
+2. The rover: how many lidar beams end on the map's walls (as `start_place` measures it now, but
+   at every scan), and the spread of AMCL's particles.
+3. Three states, published for every program to read: `sure`, `unsure`, `lost`. The limits come
+   from the sensor's noise and the robot's size (rule 6), not from a run.
+4. The reaction: `unsure`: slow down and stop taking new goals. `lost`: stop (the rover) or hold
+   and then land (the drone, on optical flow and the rangefinder); no picture and no map update
+   counts while lost. The robot then tries to find its place again (step R); when it cannot, it
+   says so in the mission log.
+
+Test: forced failures in the development warehouses: the robot is moved in Gazebo (kidnapped),
+the lidar is blocked for 5 s, the robot is put in a look-alike aisle. Each time the state goes
+to `lost` within 2 s, and the robot does not move on with a wrong position. Today's gen2 jump is
+the first case: replayed from its recording, it must be flagged.
+
+### Step R (H2, H4): the rover finds its place, from any start, in any layout
+
+What:
+
+1. No start position is given to the rover. It finds its place on the drone's map by itself:
+   global localization on the whole map, not a search within 3 m of a given point. Candidate
+   ready-made methods (rule 5): AMCL's global start (particles over the whole map), and
+   scan-to-map matching over the whole map (for example slam_toolbox's localization mode, or
+   a 3D match against the drone's 3D map). Chosen by a comparison on recordings, as in step 3.
+2. When several places fit equally well (look-alike aisles), the rover keeps all of them and
+   drives a short way to look, until one fits clearly better. It never picks one at random.
+3. Until it is sure (step L), the rover does not join the shared map and takes no goals; it
+   reports "position unknown".
+4. The drone: its map starts where it takes off, wherever that is; nothing in the drone uses a
+   given dock position. The landing place is found from the map (the place it took off from).
+5. The rover's own position while it drives: the 2D lidar alone jumped in gen2. The options
+   are a match against the drone's 3D map at the rover's height band, the wheel odometry and the
+   IMU as a check against sudden jumps, or a sensor that sees more (a 3D lidar or a depth
+   camera). Decided by a comparison on recordings.
+
+Test: in each development warehouse, the rover starts at random places that it is not told
+(other walls, the middle of the floor, another room), 5 starts each. Each time it either finds its
+true place within 0.25 m and 2 deg, or says "position unknown"; it never goes on with a wrong
+place. Then the survey works as from the dock.
+
+### Step 2b (H1, H2): building families and random starts
+
+What: the generator makes more kinds of building, each with development and held-back maps:
+
+1. the warehouse of today (racks);
+2. long corridors with flat walls and few features;
+3. a very large empty hall, where the walls are near the lidar's range;
+4. rows of identical rooms;
+5. L-shaped and U-shaped buildings;
+6. small and cluttered spaces.
+
+Each building also gets random starting places for each robot: not on one wall, not 4 m apart,
+not facing one way. The robots get no hint of them. Each map passes the generator's checks (the
+robots can reach every asset). The held-back maps of every family are used only by step 10.
+
+Test: the whole run (survey, shared map, assets) in one development map of each family, from
+random starts. Where a family fails, the failure is measured first (rule 1), then fixed for that
+kind of place, never for that map.
+
+### Step K (H5): every setting has a reason
+
+What: a list of every setting in `config/` and the scripts, with its reason (robot, sensor or
+task) and where the value comes from. A test fails when a setting is not in the list, or when a
+setting names a place, a size or a time of one map. Values that were chosen from one run are
+marked, measured again on all development maps, and changed or explained.
+
+Test: the test passes; the user reads the list.
 
 ### Steps G1 to G4: obstacle avoidance (after step 5)
 
@@ -315,7 +433,8 @@ machine places. Test on the 2 held-back warehouses only.
 
 ### Step 10: the final test
 
-All targets of 1.4 on the 2 held-back warehouses, with the settings frozen before the test.
+All targets of 1.4 on the held-back maps of every building family (step 2b), from random starts,
+with the settings frozen before the test.
 
 ## 1.4 Targets (proposals; the user decides)
 
@@ -330,6 +449,9 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
 | Collisions | none: the robot's body never touches a solid, in every development and held-back warehouse (G1's check) |
 | Near misses | the robot's body never comes closer than 0.2 m to a solid, except on its dock |
 | Emergency stop | the robot stops before an object put in its path, every time (G3's test) |
+| Lost | a robot that is wrong by more than 0.5 m says `lost` within 2 s, every time; it never goes on with a wrong position (step L) |
+| Any start | from a start it is not told, the rover finds its place within 0.25 m and 2 deg, or says "position unknown"; never a wrong place (step R) |
+| Any building | every target here holds in every building family (step 2b), not only in the warehouse type |
 | Load | the 3D method uses at most 2 of the 16 threads of the user's computer (Ryzen 7 7700X, 8 cores; Radeon RX 9060 XT; 96 GB), and Gazebo keeps the real-time factor of today (1.00) |
 
 ## 1.5 Unverified in part 1
@@ -340,6 +462,11 @@ All targets of 1.4 on the 2 held-back warehouses, with the settings frozen befor
 * `nav2_collision_monitor` and the voxel layer of `nav2_costmap_2d` work with the robots' sensors
   (both are in the Lyrical release list, navigation2 1.5.3; nothing more is checked).
 * The 0.2 m near-miss distance is a proposal: the user decides.
+* Whether AMCL's global start, slam_toolbox's localization mode or a 3D match finds the rover in
+  look-alike layouts: not tried. Step R compares them.
+* Whether MOLA (or any 3D method) stays right in long flat corridors and large empty halls: not
+  tried. These are the known hard cases for lidar matching; step 2b makes them.
+* The 2 s limit for `lost` and the limits for `unsure` and `lost`: proposals; the user decides.
 * The `EKF2_EV_CTRL` and `EKF2_HGT_REF` values for vision height on PX4 v1.17.
 Checked since: Gazebo's IMU arrives on `/world/<w>/model/<m>/link/base_link/sensor/imu_sensor/imu`
 (run 20261215_094443: 148502 IMU messages in 603 s). Gazebo's PosePublisher puts Gazebo's time on the true pose, and the bridge keeps it

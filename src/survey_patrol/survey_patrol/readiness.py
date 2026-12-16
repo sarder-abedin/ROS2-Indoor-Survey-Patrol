@@ -26,6 +26,8 @@ import time
 
 # (name, robot, what, topic, kind, expected Hz or None)
 CHECKS = (
+    # Gazebo's clock: every node runs on it since step 4 (docs/PLAN.md part 1; scripts/clock.sh)
+    ("clock", "sim", "clock", "/clock", "stream", None),
     ("drone_link", "drone", "link to PX4", "/drone/mavros/state", "link", None),
     ("drone_points", "drone", "3D lidar", "/drone/points", "stream", 10.0),
     ("drone_image", "drone", "colour camera", "/drone/camera/image_raw", "stream", None),
@@ -207,7 +209,8 @@ def main(args=None):
 
     latched = QoSProfile(depth=1, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
 
-    types = {"/drone/points": PointCloud2, "/rover/scan": LaserScan}
+    from rosgraph_msgs.msg import Clock
+    types = {"/drone/points": PointCloud2, "/rover/scan": LaserScan, "/clock": Clock}
 
     class ReadinessNode(Node):
         def __init__(self):

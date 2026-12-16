@@ -2,14 +2,14 @@
 
   in   scan               sensor_msgs/LaserScan  the 2D lidar (ros_gz_bridge,
                           config/bridge_rover.yaml)
-  out  localization/scan  the same scan, stamped now, in <id>/lidar_link
+  out  localization/scan  the same scan, with its own stamp, in <id>/lidar_link
 
 Why: the lidar is PX4's lidar_2d_v2 model, included as it is (models/r1_rover_survey/model.sdf),
-so Gazebo names its frame itself (<model>/link/lidar_2d_v2) and stamps it with simulation time.
-MAVROS, robot_localization, AMCL and Nav2 use the computer's clock and the frame <id>/lidar_link
-(a fixed transform from <id>/base_link, launch/rover_localization.launch.py). The scan gets the
-time it arrived, so a transform lookup never waits. The drone's drone_frames does the same with
-its 3D lidar. (The simulation runs at about real time.)
+so Gazebo names its frame itself (<model>/link/lidar_2d_v2). AMCL and Nav2 use the frame
+<id>/lidar_link (a fixed transform from <id>/base_link, launch/rover_localization.launch.py).
+The stamp is kept: it is the moment Gazebo took the scan, and since step 4 (docs/PLAN.md part 1)
+every node uses Gazebo's time (survey_patrol/sim_clock.py). Before, the scan got the time it
+arrived, because the nodes used the computer's clock.
 """
 
 import rclpy
@@ -27,7 +27,6 @@ class RoverScan(Node):
         self.create_subscription(LaserScan, "scan", self.on_scan, qos_profile_sensor_data)
 
     def on_scan(self, msg):
-        msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = self.frame
         self.pub.publish(msg)
 

@@ -26,6 +26,7 @@ from launch.actions import DeclareLaunchArgument, EmitEvent, OpaqueFunction, Reg
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
+from survey_patrol import sim_clock
 
 NS = "rover"
 
@@ -35,7 +36,7 @@ def _nodes(context):
     out_dir = os.path.expanduser(cfg["out_dir"])
     x, y, yaw = (float(cfg[k]) for k in ("x", "y", "yaw"))
     share = get_package_share_directory("survey_patrol_bringup")
-    common = {"use_sim_time": False}
+    common = dict(sim_clock.PARAMS)
     explore = dict(_drone_explore(share), robot_base_frame=f"{NS}/base_link")
     mission = Node(package="survey_patrol", executable="survey_mission", namespace=NS,
                    output="screen",
@@ -83,6 +84,7 @@ def _floor_m2(context, share):
 
 def generate_launch_description():
     return LaunchDescription([
+        sim_clock.launch_action(),  # every node on Gazebo's time (step 4)
         DeclareLaunchArgument("out_dir", default_value="~/survey_logs/latest/survey/rover",
                               description="where the rover's map, track and end pose go"),
         DeclareLaunchArgument("warehouse_yaml", default_value="",
