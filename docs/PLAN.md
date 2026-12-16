@@ -301,6 +301,36 @@ files take from it the lidar's mount (MOLA, drone_frames), the lidar's rate, bea
 Nav2's robot_radius and top speeds. Only a lidar straight above base_link is accepted for now:
 MOLA gets only its height. The rover's section is read from step U on.
 
+S2 as built (2026-12-16, not yet run on a real robot):
+
+* **One table of the parts** (`scripts/settings.py parts`): each part of a run has one machine
+  (drone, rover, ground) or is the simulation's own (Gazebo and both PX4s, the clock, the sensor
+  bridges, the readiness check). `./run` starts every row on one PC, as before.
+* **`./run real <machine>`** starts only that machine's rows. The sensor bridge's place is taken
+  by `scripts/drivers.sh`, which starts the drivers that `hardware.yaml` names (`driver:` of each
+  sensor: the arguments of `ros2 launch`); MAVROS connects to `flight_controller.real_port`.
+  Before anything starts it checks every driver and the PX4 port, and names each one that is
+  missing.
+* **One mode, one clock** (`SURVEY_MODE`, `survey_patrol/sim_clock.py`): `sim` keeps Gazebo's
+  time; `real` uses the computer's clock and leaves out what needs Gazebo (truth_check, the IMU
+  with Gazebo's orientation taken out, the recording of Gazebo's clock and truth). On the real
+  drone MOLA reads PX4's IMU (`drone.imu.real_topic`). No config file sets the clock any more.
+* **The mission is split** between the ground PC and the rover, with one file each way: the
+  ground PC screens and writes `dispatch/assets.yaml`; the rover's `dispatch_rover` part waits
+  for it, drives, and writes `dispatch/dispatch.yaml`; the ground PC then writes the report. In
+  simulation the folder is shared; between real machines it is copied (step N). The visit
+  order stays on the rover: it needs the rover's Nav2 planner to know what can be reached.
+* **The rover has no real mode yet:** `./run real rover` refuses and says why. Its code drives
+  the simulated Aion R1 through PX4; the UGV Rover has none (0.8). It comes with step U.
+* **The drone's real mode waits for H0:** `hardware.yaml` names no lidar driver and no camera
+  driver yet, so `./run real drone` stops before it starts and lists them.
+
+S2's test, changed: a recording of the drone's sensors with no PX4 does not let Nav2 or the
+pilot run, so "each set runs from a recording" waits for the real drone (X2). Now: the
+simulation runs as before (gen1), `DRY_RUN=1 ./run real drone` lists only the drone's parts with
+no Gazebo part, and `./run real drone` on a PC with no drone stops before it starts, with the
+list of what is missing.
+
 After S1 comes step C (the user, 2026-12-16): remove code that is not used or not needed.
 Each removal is checked first: nothing in the run, the tests or the docs uses it.
 

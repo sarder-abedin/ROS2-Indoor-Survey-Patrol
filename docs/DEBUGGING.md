@@ -28,6 +28,7 @@ Rules for all commands:
 1. [First steps](#1-first-steps)
 2. [The logs](#2-the-logs)
 3. [The scenario tab's rover lines](#3-the-scenario-tabs-rover-lines)
+3b. [`./run real <machine>` (step S2)](#3b-run-real-machine-step-s2)
 4. [The rover's position: truth_check](#4-the-rovers-position-truth_check)
 5. [The rover's odometry](#5-the-rovers-odometry)
 6. [PX4 and MAVROS](#6-px4-and-mavros)
@@ -112,7 +113,9 @@ One file for each part:
 | `shared_map.log` | `python -m screening.shared_map` | shared-map errors (section 12) |
 | `drive_rover.log` | the rover's Nav2 (one component container) and rover_pilot | goals, behaviors (spin, drive_on_heading), the pilot's mode |
 | `readiness.log` | the readiness check | which part is not ready yet |
-| `mission.log` | screening, the dispatch, the report | the same lines as the scenario tab (section 3) |
+| `mission.log` | the ground PC's part: screening, the hand-over to the rover, the report | the same lines as the scenario tab (section 3) |
+| `dispatch_rover.log` | the rover's dispatch (`survey_patrol dispatcher`) | the visits, the close-ups, "Nav2 did not move the rover", the way back to the dock |
+| `drivers_drone.log` | `./run real drone` only: the real sensor drivers | a driver that is not installed or that stopped |
 | `screening.log`, `report.log` | `python -m screening.screen` and `.report` | screening and report errors |
 | `build.log` | colcon | build errors (`./run` builds first) |
 | `gazebo_window.log` | Gazebo's window | window and rendering errors |
@@ -181,13 +184,26 @@ What the dispatch's lines mean, and what to run next.
 |---|---|---|
 | `Start occupied` (error 205), "Nav2 says the rover stands in an obstacle at (x, y)" | Nav2's global costmap has an obstacle (cost 253 or more) where Nav2 thinks the rover is. Either the rover truly touches something (its body, a 0.5 m square, overlaps an obstacle: Nav2's hard limit is the body since step W), or its map position is wrong. The dispatcher clears the costmaps; then it moves the rover out (up to 0.5 m, slowly), on a way that it checks against the rover's real body (0.4 m) and the lidar, with Nav2's own checks off for that move. | Compare with Gazebo: section 4. If "nearest hit" in the line is more than 1 m, nothing is near the rover: the map position is wrong. |
 | `cost there now 255` (after "cleared 2 of 2 costmaps") | 255 = unknown: the clear worked, the cell is not yet seen again. 253 again: the obstacle came back at once. | - |
-| `turning N deg to the most open side (X m free; nearest hit Y m)` | The rover turns toward the side with the most free room (3.0 m = the most it measures). | Y under 0.3 m: something touches the rover. |
+| `Nav2 did not move the rover ... turning N deg and driving D m, checked against its body and the lidar` | The way out after a failed goal (step W): a turn only if nothing is near the body's corners, then a slow drive of up to 0.5 m on the heading with the most room. | If it comes again and again at one place, compare the map position with Gazebo (section 4). |
+| `mission: the asset list is handed to the rover (...dispatch/assets.yaml)` | The ground PC's part has screened the pictures; the rover's `dispatch_rover` part starts its visits once this file is there. | Nothing comes after it: look at `dispatch_rover.log`. |
+| `dispatch: the rover's part stopped with no result` | The rover's dispatch ended with no `dispatch/dispatch.yaml` (a crash, or no map). The report is still written. | `dispatch_rover.log`, its last lines. |
+| `No asset list within N s: no dispatch` (in `dispatch_rover.log`) | The ground PC's part did not hand over an asset list in time (the screening failed or is slow). | `mission.log` and `screening.log`. |
 | `no valid path found`, `Resulting plan has 0 poses in it` | The planner found no path from the rover's map position to the viewing place. | Section 4 (a wrong position gives this), then the place itself (too close to a machine). |
 | `Failed to make progress`, `Controller patience exceeded` | The rover drove but did not get nearer to the goal (blocked, or the goal is in an obstacle the lidar sees), or its footprint touches an obstacle so every move is refused ("Soft reset triggered by trajectory validator"). The dispatcher then moves it out as for "Start occupied" and tries again, at most twice. If the line says "no safe move for its body", the lidar sees an obstacle within the body's reach on every side it can drive to. | `./run view rover`: look at the costmap around the goal. |
 | `the turn did not finish (status 6)`, `the move away did not finish` | Nav2's behavior was aborted (status 6 = ABORTED). | Section 2: the spin lines say "Collision Ahead" or "Exceeded time allowance". |
 | `not back on its dock` | The drive home failed; the line gives Nav2's reason. | As above, by the reason. |
 | `could not reach <asset>: no close-up` | All 3 viewing places of the asset failed. The report shows it as "not checked". | The lines before it give the reasons. |
 | `dispatch done: 1 confirmed, 2 cleared, 1 not checked, in 7 min` | The result. The goal: every suspect checked, the rover back on its dock. | `./run logs 80` if assets were not checked. |
+
+## 3b. `./run real <machine>` (step S2)
+
+| Line | Meaning | Next |
+|---|---|---|
+| `hardware.yaml: drone.lidar_3d.driver is not set: ...` | The real lidar's ROS 2 driver is not named in `hardware.yaml`. Nothing was started. | Write the `ros2 launch` arguments of its driver there (it must publish the topic in the line). |
+| `drone.flight_controller.real_port: /dev/ttyTHS1 is not there` | No PX4 on that serial port. | Check the cable and the port name (`ls /dev/tty*`); change `real_port`. |
+| `The driver package X is not installed` (in `drivers_drone.log`) | The driver named in `hardware.yaml` is not in this ROS 2 install. | Install it, or fix the name. |
+| `A sensor driver stopped (exit N)` | A driver ended: the drone's drivers stop, so the drone does not fly with a missing sensor. | The lines before it in `drivers_drone.log`. |
+| `./run: the rover's software still drives the simulated Aion R1 through PX4 ...` | The rover has no real mode yet. | Step U. |
 
 ## 4. The rover's position: truth_check
 

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# The mission part of the scenario tab (./run, step 6), after the survey:
+# The ground PC's part of the mission (./run, step 6; docs/PLAN.md 0.7), after the survey:
 #   1. screening   YOLO on the survey's pictures -> the asset list (python -m screening.screen;
 #                  its whole output: <run log>/screening.log)
-#   2. dispatch    the rover visits every suspicious asset for a close-up (ros2 run survey_patrol
-#                  dispatcher), in the order OR-Tools finds quickest, and drives back to its dock
-#   3. report      one HTML page: <run log>/report.html (python -m screening.report)
-# With SURVEY=1 it waits for this run's survey (map saved, recording closed). With SURVEY=0 it
-# uses the survey of the rover's map (scenario.yaml rover_map), and screens it only if it has no
-# asset list yet. DRY_RUN=1 prints what it would do.
+#   2. hand-over   the asset list to the rover: <run log>/dispatch/assets.yaml. The rover's
+#                  dispatch part (scripts/rover.sh dispatch) waits for this file, visits every
+#                  suspicious asset for a close-up and writes <run log>/dispatch/dispatch.yaml
+#   3. report      once that is there: one HTML page, <run log>/report.html
+#                  (python -m screening.report)
+# In simulation the three machines are one PC and share the run's folder; between real machines
+# the files are copied (step N). With SURVEY=1 it waits for this run's survey (map saved,
+# recording closed). With SURVEY=0 it uses the survey of the rover's map (scenario.yaml
+# rover_map), and screens it only if it has no asset list yet. DRY_RUN=1 prints what it would do.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}"
@@ -21,14 +24,12 @@ else
         say "mission: no saved map, so no dispatch (run a survey first: ./run)"; exit 1; }
     survey="$(cfg survey_folder "$map")"
 fi
-read -r x y yaw < <(cfg rover_start)
-dispatch=(ros2 run survey_patrol dispatcher --ros-args -r __ns:=/rover -p use_sim_time:=true
-          -p "assets:=$survey/assets.yaml" -p "out_dir:=$LOG/dispatch"
-          -p "start_x:=$x" -p "start_y:=$y" -p "start_yaw:=$yaw")
+HANDOVER="$LOG/dispatch/assets.yaml"      # the rover's dispatch waits for it (rover.sh dispatch)
+RESULT="$LOG/dispatch/dispatch.yaml"      # the rover's dispatch writes it at its end
 if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD SCREEN: $survey (python -m screening.screen)"
-    echo "WOULD RUN: ${dispatch[*]}"
-    echo "WOULD WRITE: $LOG/report.html"
+    echo "WOULD HAND OVER: $survey/assets.yaml -> $HANDOVER (the rover's dispatch part)"
+    echo "WOULD WAIT FOR: $RESULT, then WRITE: $LOG/report.html"
     exit 0
 fi
 
@@ -77,9 +78,41 @@ print(time.strftime("%H:%M:%S ") + f"screening: found {len(assets)} assets, {len
       f"suspicious{': ' + ', '.join(bad) if bad else ''}", flush=True)
 PY
 
+mkdir -p "$(dirname "$HANDOVER")"
+rm -f "$RESULT"
+cp "$survey/assets.yaml" "$HANDOVER.part" && mv "$HANDOVER.part" "$HANDOVER"   # never half a file
+say "mission: the asset list is handed to the rover ($HANDOVER); waiting for its dispatch ..."
 code=0
-"${dispatch[@]}" || code=$?
-[ "$code" = 0 ] || say "dispatch: ended with an error (exit $code); the report shows what was done"
+SECONDS=0
+limit=$(awk -v m="${DISPATCH_TIMEOUT_MIN:-90}" 'BEGIN { printf "%d", m * 60 }')
+# In simulation the rover's part is on this PC: its story lines ("HH:MM:SS ...", the
+# dispatcher's say()) are shown here too, and its log says when it stopped without a result.
+shown=0
+story() {
+    [ -f "$LOG/dispatch_rover.log" ] || return 0
+    local total
+    total=$(wc -l < "$LOG/dispatch_rover.log")
+    tail -n "+$((shown + 1))" "$LOG/dispatch_rover.log" | head -n "$((total - shown))" \
+        | grep -E '^[0-9]{2}:[0-9]{2}:[0-9]{2} ' || true
+    shown=$total
+}
+until [ -f "$RESULT" ]; do
+    story
+    if grep -q '### STOPPED' "$LOG/dispatch_rover.log" 2>/dev/null; then
+        sleep 2
+        [ -f "$RESULT" ] && break
+        say "dispatch: the rover's part stopped with no result (look at the dispatch_rover lines)"
+        code=1
+        break
+    fi
+    if [ "$SECONDS" -ge "$limit" ]; then
+        say "dispatch: no result after $limit s (look at the rover's dispatch_rover lines)"
+        code=1
+        break
+    fi
+    sleep 2
+done
+story
 
 cd "$REPO"
 if python -m screening.report "$LOG" >"$LOG/report.log" 2>&1; then

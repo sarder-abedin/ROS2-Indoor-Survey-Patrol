@@ -10,6 +10,8 @@ usage: ./run [what]
   ./run                 the whole survey patrol (= ./run survey-patrol): starts everything in
                         tabs (sim, drone, rover, scenario); settings: scenario.yaml, changed for
                         one run with NAME=value, e.g.  ./run HEADLESS=1
+  ./run real <machine>  on a real robot or the ground PC (drone, rover or ground): only that
+                        machine's parts, with the drivers of hardware.yaml (docs/PLAN.md 0.7)
   ./run stop            stops everything, checks nothing is left running
   ./run logs [N]        the last N lines (default 30) of every part, to paste into a chat
   ./run view            RViz on the running survey (the drone)
@@ -30,6 +32,7 @@ TXT
 case "${1:-}" in
     ""|survey-patrol) [ $# -gt 0 ] && shift; exec "$S/session.sh" "$@" ;;
     [A-Z]*=*)   exec "$S/session.sh" "$@" ;;
+    real)       shift; exec "$S/session.sh" --real "$@" ;;
     stop)       exec "$S/stop.sh" ;;
     logs)       shift; exec "$S/logs.sh" "$@" ;;
     view)       shift; exec "$S/view.sh" "$@" ;;

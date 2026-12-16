@@ -5,8 +5,10 @@
 The chain, all in the namespace /drone, every frame starting with drone/ (docs/PLAN.md part 1,
 step 5a: MOLA gives the position, slam_toolbox is gone from the drone):
 
-  /drone/imu/gz (Gazebo's IMU)
-    -> imu_without_truth (survey_patrol)   /drone/imu/raw: Gazebo's true orientation removed
+  /drone/imu/gz (Gazebo's IMU)             simulation only (SURVEY_MODE sim)
+    -> imu_without_truth (survey_patrol)   /drone/imu/raw: Gazebo's true orientation removed.
+                                           On the real drone MOLA reads the IMU topic of
+                                           hardware.yaml (drone.imu.real_topic)
   /drone/points (3D lidar) + /drone/imu/raw
     -> MOLA lidar odometry                 drone/mola_map -> drone/mola_base_link, the drone's
        (mola_lidar_odometry's launch)      pose in 3D from its own sensors only. The lidar's and
@@ -26,7 +28,7 @@ step 5a: MOLA gives the position, slam_toolbox is gone from the drone):
   drone/map -> drone/base_link
     -> slam_to_px4 (survey_patrol)         /drone/mavros/vision_pose/pose: PX4 fuses it
                                            (EKF2_EV_CTRL 9); /drone/slam/px4_agrees
-  /drone/truth/pose (Gazebo) + the TF
+  /drone/truth/pose (Gazebo) + the TF      simulation only (SURVEY_MODE sim)
     -> truth_check (survey_patrol)         diagnosis only (docs/PLAN.md phase 0): the pose's
                                            error against Gazebo's, in truth_csv
 """
@@ -79,6 +81,12 @@ MOLA_BASE_FRAME = f"{NS}/mola_base_link"
 LIDAR_Z_M = hardware.mount(HW, f"{NS}.lidar_3d")[0][2]
 
 
+def imu_topic():
+    """MOLA's IMU: in simulation Gazebo's IMU without its true orientation (imu_without_truth);
+    on the real drone the topic in hardware.yaml (drone.imu.real_topic)."""
+    return f"/{NS}/imu/raw" if sim_clock.SIM else HW[NS]["imu"]["real_topic"]
+
+
 def mola_args():
     """The arguments of mola_lidar_odometry's ros2-lidar-odometry.launch.py (3.7, Lyrical).
 
@@ -86,7 +94,7 @@ def mola_args():
     ones scored in step 3. No GUI, no RViz, no local map topic (it costs processor time)."""
     return {
         "lidar_topic_name": f"/{NS}/points",
-        "imu_topic_name": f"/{NS}/imu/raw",
+        "imu_topic_name": imu_topic(),
         "ignore_lidar_pose_from_tf": "true",
         "ignore_imu_pose_from_tf": "true",
         "mola_tf_base_link": MOLA_BASE_FRAME,
@@ -115,12 +123,27 @@ def truth_origin(text):
     return {"origin_x": x, "origin_y": y, "origin_yaw": yaw}
 
 
+def sim_only(cfg):
+    """The nodes that need Gazebo (SURVEY_MODE sim only): the score against Gazebo's true pose,
+    and the IMU with Gazebo's true orientation taken out."""
+    if not sim_clock.SIM:
+        return []
+    return [
+        Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
+             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"], "source": "MOLA",
+                          "stamped_csv": cfg["truth_stamped_csv"],
+                          "warn_m": 0.3, **truth_origin(cfg["truth_origin"])}]),
+        Node(package="survey_patrol", executable="imu_without_truth", namespace=NS,
+             output="screen"),
+    ]
+
+
 def _nodes(context):
     cfg = context.launch_configurations
     height = float(cfg["height_m"])
     share = get_package_share_directory("survey_patrol_bringup")
     config = os.path.join(share, "config")
-    return [
+    return sim_only(cfg) + [
         Node(package="survey_patrol", executable="drone_frames", namespace=NS, output="screen",
              parameters=[{"lidar_xyz": list(hardware.mount(HW, f"{NS}.lidar_3d")[0])}]),
         Node(package="pointcloud_to_laserscan", executable="pointcloud_to_laserscan_node",
@@ -131,12 +154,6 @@ def _nodes(context):
              namespace=NS, output="screen",
              parameters=[os.path.join(config, "ekf_drone.yaml")]),
         Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
-        Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
-             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"], "source": "MOLA",
-                          "stamped_csv": cfg["truth_stamped_csv"],
-                          "warn_m": 0.3, **truth_origin(cfg["truth_origin"])}]),
-        Node(package="survey_patrol", executable="imu_without_truth", namespace=NS,
-             output="screen"),
         *mola_actions(),
         Node(package="survey_patrol", executable="mola_frames", namespace=NS, output="screen",
              parameters=[{"mola_map_frame": MOLA_MAP_FRAME, "mola_base_frame": MOLA_BASE_FRAME}]),

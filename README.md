@@ -56,6 +56,7 @@ bottom. To stop everything:
 | `./run` | Builds the workspace and starts the whole patrol. |
 | `./run NAME=value` | The same, with one setting changed, e.g. `./run HEADLESS=1`. |
 | `./run WAREHOUSE=gen1` | The same in another warehouse: `warehouse` (the first one) or `gen1` .. `gen3`. `gen4` and `gen5` are held back for the final test. |
+| `./run real drone` | On the drone's computer: only the drone's parts, with the drivers of `hardware.yaml` (`ground` on the ground PC; `rover` after step U). It checks the drivers and the PX4 port first. |
 | `./run stop` | Stops everything. |
 | `./run logs [N]` | The last N lines of every part, to paste into a chat. |
 | `./run view` | RViz on the running survey (the drone). |

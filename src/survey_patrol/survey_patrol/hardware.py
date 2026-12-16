@@ -6,6 +6,9 @@ real robots.
     hardware.guesses()              the values still marked "guess", as "drone.lidar_3d.mount"
     hardware.drone_sdf(hw, text)    the drone's Gazebo model from its template (model.sdf.in)
     hardware.nav2_params(...)       a Nav2 settings file with the robot's size and limits
+    hardware.drivers(hw, machine)   the real sensors' `ros2 launch` arguments, and what is missing
+    hardware.real_link(hw, machine) MAVROS's fcu_url and PX4's system id on the real robot
+    hardware.real_problems(...)     what stops `./run real <machine>` (step S2)
 
 The file is found at $SURVEY_HARDWARE, else $SURVEY_REPO/hardware.yaml, else next to this
 source tree. Only PyYAML, so the scripts, the launch files and the tests all use it.
@@ -13,6 +16,7 @@ source tree. Only PyYAML, so the scripts, the launch files and the tests all use
 import math
 import os
 import re
+import shlex
 from string import Template
 
 import yaml
@@ -58,7 +62,25 @@ REQUIRED = {
     "drone.rangefinder_down.mount": "mount",
     "drone.rangefinder_down.range": "range",
     "drone.optical_flow.mount": "mount",
+    "drone.imu.real_topic": "topic",
+    "drone.flight_controller.real_port": "text",
+    "drone.flight_controller.real_system_id": "count",
 }
+
+# The sensors that a ROS 2 driver gives on the real robot (step S2), and what the robot software
+# reads from each: the topics the simulation's bridge gives (scripts/settings.py bridge). The
+# rangefinder and the optical flow sensor are wired to PX4, not to the onboard computer.
+REAL_SENSORS = {
+    "drone": {
+        "lidar_3d": "/drone/points (PointCloud2) in frame drone/lidar3d_link",
+        "camera": "/drone/camera/image_raw and /drone/camera/depth in frame drone/camera_link",
+    },
+}
+# Why the rover has no real mode yet (docs/PLAN.md 0.8): the code drives the simulated Aion R1
+# through PX4; the Waveshare UGV Rover has no PX4 (an ESP32 takes the speeds).
+ROVER_NOT_YET = ("the rover's software still drives the simulated Aion R1 through PX4; the "
+                 "Waveshare UGV Rover has no PX4. Its real mode comes with step U (its model "
+                 "and its base driver on cmd_vel), docs/PLAN.md 0.8")
 
 
 def _get(hw, dotted):
@@ -96,6 +118,11 @@ def _problem(kind, v):
         ok = isinstance(v, list) and len(v) == 3 and all(_number(x) for x in v)
         return None if ok and max(abs(x) for x in v) <= 0.5 else \
             "must be [x, y, z], each within 0.5 m"
+    if kind == "topic":
+        return None if isinstance(v, str) and re.fullmatch(r"(/[A-Za-z_]\w*)+", v) else \
+            "must be a ROS topic name, like /drone/mavros/imu/data_raw"
+    if kind == "text":
+        return None if isinstance(v, str) and v.strip() else "must be a text"
     if kind == "mount":
         ok = isinstance(v, list) and len(v) == 6 and all(_number(x) for x in v)
         if not ok:
@@ -154,6 +181,46 @@ def guesses(file=None):
             comment = m.group(3).split("#", 1)
             if len(comment) == 2 and comment[1].strip().lower().startswith("guess"):
                 out.append(".".join(keys))
+    return out
+
+
+def drivers(hw, machine):
+    """The real sensor drivers of a machine: ([(sensor, ros2 launch arguments)], problems)."""
+    out, missing = [], []
+    for sensor, gives in REAL_SENSORS.get(machine, {}).items():
+        text = str(hw.get(machine, {}).get(sensor, {}).get("driver", "none")).strip()
+        if text.lower() in ("", "none"):
+            missing.append(f"{machine}.{sensor}.driver is not set: write the `ros2 launch` "
+                           f"arguments of its ROS 2 driver; it must publish {gives}")
+        else:
+            out.append((sensor, shlex.split(text)))
+    return out, missing
+
+
+def real_link(hw, machine):
+    """(fcu_url, system id) of the real robot's PX4 for MAVROS."""
+    fc = hw[machine]["flight_controller"]
+    return fc["real_port"], fc["real_system_id"]
+
+
+def serial_device(fcu_url):
+    """The device file of a serial fcu_url (serial:///dev/ttyTHS1:921600 -> /dev/ttyTHS1), or None
+    for a network link."""
+    m = re.match(r"^serial://(/[^:]+)(:\d+)?$", fcu_url)
+    return m.group(1) if m else None
+
+
+def real_problems(hw, machine, exists=os.path.exists):
+    """What stops `./run real <machine>`: every problem, as text; empty when it can start."""
+    if machine == "rover":
+        return [ROVER_NOT_YET]
+    if machine != "drone":
+        return []
+    _, out = drivers(hw, machine)
+    device = serial_device(real_link(hw, machine)[0])
+    if device and not exists(device):
+        out.append(f"{machine}.flight_controller.real_port: {device} is not there (is PX4 "
+                   "connected? is it the right port?)")
     return out
 
 

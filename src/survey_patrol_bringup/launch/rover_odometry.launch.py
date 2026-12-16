@@ -85,10 +85,12 @@ def _nodes(context):
              parameters=[os.path.join(config, "ekf_rover.yaml"),
                          {"initial_state": initial_state(x, y, yaw)}]),
         Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
-        Node(package="survey_patrol", executable="truth_check", namespace=NS, output="screen",
-             parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"],
-                          **truth_origin(cfg["truth_origin"])}]),
     ]
+    if sim_clock.SIM:   # the score against Gazebo's true pose: simulation only
+        nodes.append(Node(package="survey_patrol", executable="truth_check", namespace=NS,
+                          output="screen",
+                          parameters=[{"model": cfg["truth_model"], "csv": cfg["truth_csv"],
+                                       **truth_origin(cfg["truth_origin"])}]))
     return nodes
 
 

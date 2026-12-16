@@ -1,20 +1,26 @@
-"""One clock for every program (docs/PLAN.md part 1, step 4): Gazebo's time.
+"""The run's mode, and with it the clock of every program (docs/PLAN.md part 1, step 4; 0.7).
 
-Before step 4 the programs used the computer's clock and Gazebo stamped its sensors with its own
-time, so rover_scan and drone_frames put the arrival time on each scan. A method that uses the
-lidar and the IMU together (step 5) needs the time each measurement was TAKEN, so now:
+SURVEY_MODE (set by ./run for every part) is "sim" (default) or "real":
 
-* Gazebo's clock is on /clock (scripts/clock.sh, one bridge for the whole simulation);
-* every node has use_sim_time true: each launch file starts with launch_action(), which sets it
-  for every node it starts (also Nav2's and MAVROS's), and the `ros2 run` commands in scripts/
-  pass `-p use_sim_time:=true`;
-* the sensors' own stamps are kept.
+* sim: Gazebo's clock is on /clock (scripts/clock.sh). Every node has use_sim_time true: each
+  launch file starts with launch_action(), which sets it for every node it starts (also Nav2's
+  and MAVROS's), and the `ros2 run` commands in scripts/ pass `-p use_sim_time:=...` from the
+  same mode. The sensors' own stamps are kept, so a method that uses the lidar and the IMU
+  together has the time each measurement was TAKEN.
+* real: there is no Gazebo. use_sim_time is false and the sensors' drivers stamp with the
+  computer's clock. The parts that only exist in simulation (Gazebo's truth: truth_check, the
+  IMU without Gazebo's orientation) are not started (SIM below).
 
-On a real robot there is no Gazebo: USE_SIM_TIME is then false and the sensors' drivers stamp with
-the computer's clock. Nothing else changes.
+No config file sets use_sim_time: a value there would win over the mode.
 """
+import os
 
-USE_SIM_TIME = True
+MODES = ("sim", "real")
+MODE = os.environ.get("SURVEY_MODE", "sim") or "sim"
+if MODE not in MODES:
+    raise ValueError(f"SURVEY_MODE={MODE!r}: must be one of {', '.join(MODES)}")
+SIM = MODE == "sim"
+USE_SIM_TIME = SIM
 PARAMS = {"use_sim_time": USE_SIM_TIME}
 
 

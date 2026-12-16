@@ -12,11 +12,15 @@
 #                     started once its pilot is ready, then drives back to its dock
 #   rover.sh drive    Nav2 and the pilot (launch/rover_drive.launch.py), started only once the
 #                     rover's odometry exists: Nav2's costmaps need its transforms (lesson 6)
+#   rover.sh dispatch step 6: waits for the ground PC's asset list (<run log>/dispatch/
+#                     assets.yaml, scripts/mission.sh), then visits every suspicious asset for a
+#                     close-up and drives back to its dock (survey_patrol dispatcher); its result:
+#                     <run log>/dispatch/dispatch.yaml
 # The start: the rover's dock in the drone's map frame (scripts/settings.py rover_start).
 # DRY_RUN=1 prints the commands.
 set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WHAT="${1:?usage: rover.sh odom|map|survey|drive}"
+WHAT="${1:?usage: rover.sh odom|map|survey|drive|dispatch}"
 cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
 LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}"
 RUN_SURVEY="$LOG/survey"
@@ -25,6 +29,10 @@ OUT="$RUN_SURVEY/rover"
 # it and leaves LIMIT empty, so the wait below never ended by time. awk reads it.
 LIMIT=$(awk -v m="${SURVEY_TIMEOUT_MIN:-30}" 'BEGIN { printf "%d", (m + 30) * 60 }')
 read -r x y yaw < <(cfg rover_start)
+# the clock of the `ros2 run` nodes below: Gazebo's in simulation, the computer's on the robot
+SIM_TIME=true
+[ "${SURVEY_MODE:-sim}" = real ] && SIM_TIME=false
+HANDOVER="$LOG/dispatch/assets.yaml"
 
 amcl_cmd() {  # sets cmd: AMCL on map yaml $1, starting at $2 $3 $4
     cmd=(ros2 launch survey_patrol_bringup rover_localization.launch.py "map:=$1"
@@ -52,7 +60,11 @@ case "$WHAT" in
              "warehouse_yaml:=$(cfg warehouse source)") ;;
     drive)
         cmd=(ros2 launch survey_patrol_bringup rover_drive.launch.py) ;;
-    *) echo "usage: rover.sh odom|map|survey|drive" >&2; exit 2 ;;
+    dispatch)
+        cmd=(ros2 run survey_patrol dispatcher --ros-args -p "use_sim_time:=$SIM_TIME"
+             -r __ns:=/rover -p "assets:=$HANDOVER" -p "out_dir:=$LOG/dispatch"
+             -p "start_x:=$x" -p "start_y:=$y" -p "start_yaw:=$yaw") ;;
+    *) echo "usage: rover.sh odom|map|survey|drive|dispatch" >&2; exit 2 ;;
 esac
 if [ -n "${DRY_RUN:-}" ]; then
     echo "WOULD RUN: ${cmd[*]}"
@@ -95,6 +107,18 @@ case "$WHAT" in
             fi
         done
         echo "The odometry and the map are there: starting Nav2 and the pilot." ;;
+    dispatch)
+        echo "Waiting for the ground PC's asset list ($HANDOVER, the mission part) ..."
+        SECONDS=0
+        until [ -f "$HANDOVER" ]; do
+            if [ "$SECONDS" -ge "$LIMIT" ]; then
+                echo "No asset list within $LIMIT s: no dispatch. Look at the mission lines" \
+                     "(the screening)." >&2
+                exit 1
+            fi
+            sleep 5
+        done
+        echo "The asset list is here: the rover visits the suspicious assets." ;;
     survey)
         echo "Waiting until the rover's pilot is ready (/rover/pilot/state, the drive_rover part) ..."
         SECONDS=0
@@ -116,8 +140,8 @@ case "$WHAT" in
             mkdir -p "$OUT"
             # the anchor (docs/PLAN.md, section 3): SLAM's map starts where the odometry is, so
             # the odometry is set to the dock first (it may have crept since the start)
-            anchor=(ros2 run survey_patrol start_pose --ros-args -r __ns:=/rover -p use_sim_time:=true
-                    -p "x:=$x" -p "y:=$y" -p "yaw:=$yaw")
+            anchor=(ros2 run survey_patrol start_pose --ros-args -p "use_sim_time:=$SIM_TIME"
+                    -r __ns:=/rover -p "x:=$x" -p "y:=$y" -p "yaw:=$yaw")
             echo "Setting the rover's odometry to its dock (x $x m, y $y m, heading $yaw rad) ..."
             "${anchor[@]}" || echo "The odometry was NOT set to the dock: the rover's map may" \
                                    "start off the drone's frame (see the start_pose lines)." >&2

@@ -16,6 +16,13 @@
     settings.py models                 build the Gazebo models from hardware.yaml (model.sdf from
                                        model.sdf.in), list hardware.yaml's guesses
     settings.py world                  Gazebo's world name (its clock: /world/<name>/clock)
+    settings.py parts sim              the parts of a simulated run: "tab|part|machine|command"
+    settings.py parts real <machine>   the parts that run on one real machine (drone, rover,
+                                       ground), same lines (docs/PLAN.md 0.7, step S2)
+    settings.py realcheck <machine>    what stops a real start (drivers, ports); exit 1 if any
+    settings.py drivers <machine>      the real sensor drivers: one `ros2 launch` argument list
+                                       per line (shell-quoted)
+    settings.py reallink <machine>     "fcu_url system_id" of the real robot's PX4
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
 capitals: as an argument (./run HEADLESS=1, checked: a typo is refused) or in the environment
@@ -61,6 +68,8 @@ FLIGHT_HEIGHT_RANGE_M = (1.0, 4.0)
 VEHICLE_FIELDS = ("type", "instance", "fcu_url", "tgt_system", "model", "gz_model", "autostart",
                   "dock", "pose")
 FAULT_RADIUS_M = 1.5
+# The three computers of the real system (docs/PLAN.md 0.7). In simulation they are one PC.
+MACHINES = ("drone", "rover", "ground")
 
 
 class SettingsError(ValueError):
@@ -376,6 +385,52 @@ def rover_start(settings):
     return x, y, math.atan2(math.sin(yaw), math.cos(yaw))
 
 
+def parts(settings, mode, machine=None):
+    """The parts of a run, in start order: (tab, part, machine, command). A command is a script
+    of scripts/ and its arguments.
+
+    sim: every machine's parts on one PC, plus the simulation's own (Gazebo and both PX4s, the
+    clock, the sensor bridges, the readiness check), in tabs sim, drone, rover, scenario.
+    real: the parts of one machine only; the sensor drivers of hardware.yaml take the bridge's
+    place. A part is the same program in both modes (docs/PLAN.md 0.9)."""
+    if mode not in ("sim", "real"):
+        raise SettingsError(f"mode {mode!r}: sim or real")
+    sim = mode == "sim"
+    if not sim and machine not in MACHINES:
+        raise SettingsError(f"which machine is this? ./run real {'|'.join(MACHINES)}")
+    if not sim and machine == "rover":
+        raise SettingsError(hardware.ROVER_NOT_YET)
+    out = [("sim", "sim", "sim", "sim.sh"), ("sim", "clock", "sim", "clock.sh")] if sim else []
+    for rid in settings["fleet"]:
+        if not sim and rid != machine:
+            continue
+        out.append((rid, f"bridge_{rid}", "sim", f"bridge.sh {rid}") if sim else
+                   (rid, f"drivers_{rid}", rid, f"drivers.sh {rid}"))
+        out.append((rid, f"link_{rid}", rid, f"link.sh {rid}"))
+        if rid == "drone":      # step 2: the drone maps and flies; step 3: its survey
+            out += [(rid, "slam_drone", rid, "drone.sh slam"),
+                    (rid, "flight_drone", rid, "drone.sh flight")]
+            if settings["survey"]:
+                out.append((rid, "survey_drone", rid, "drone.sh survey"))
+        if rid == "rover":      # odometry, map frame, driving; its survey (option B)
+            out += [(rid, "odom_rover", rid, "rover.sh odom"),
+                    (rid, "map_rover", rid, "rover.sh map"),
+                    (rid, "drive_rover", rid, "rover.sh drive")]
+            if settings["survey"]:
+                out.append((rid, "survey_rover", rid, "rover.sh survey"))
+            if settings["dispatch"]:    # step 6: it visits the assets the ground PC found
+                out.append((rid, "dispatch_rover", rid, "rover.sh dispatch"))
+    if sim:
+        out.append(("scenario", "readiness", "sim", "ros.sh ros2 run survey_patrol readiness"))
+    if settings["dispatch"] and (sim or machine == "ground"):
+        # step 6 on the ground PC: the screening, the hand-over to the rover, the report
+        out.append(("scenario" if sim else "ground", "mission", "ground", "mission.sh"))
+    if not out:
+        raise SettingsError(f"nothing runs on the {machine} with these settings (the ground PC "
+                            "runs the mission: dispatch: true)")
+    return out
+
+
 def env_lines(settings):
     """`export NAME=value` lines (true/false as 1/0) for the shell."""
     lines = []
@@ -408,7 +463,30 @@ def main(argv=None):
     v.add_argument("field")
     b = sub.add_parser("bridge")
     b.add_argument("id")
+    pa = sub.add_parser("parts")
+    pa.add_argument("mode", choices=("sim", "real"))
+    pa.add_argument("machine", nargs="?")
+    for name in ("realcheck", "drivers", "reallink"):
+        sub.add_parser(name).add_argument("machine", choices=MACHINES)
     args = parser.parse_args(argv)
+    if args.cmd in ("realcheck", "drivers", "reallink"):
+        try:
+            hw = hardware.load()
+        except hardware.HardwareError as exc:
+            print(f"hardware.yaml: {exc}", file=sys.stderr)
+            return 2
+        if args.cmd == "realcheck":
+            found = hardware.real_problems(hw, args.machine)
+            for line in found:
+                print(f"hardware.yaml: {line}", file=sys.stderr)
+            return 1 if found else 0
+        if args.cmd == "drivers":
+            for _, launch in hardware.drivers(hw, args.machine)[0]:
+                print(shlex.join(launch))
+            return 0
+        url, system = hardware.real_link(hw, args.machine)
+        print(url, system)
+        return 0
     if args.cmd == "models":
         try:
             hw = hardware.load()
@@ -450,6 +528,9 @@ def main(argv=None):
                                     f"{', '.join(sorted(paths))}).")
         elif args.cmd == "world":
             print(WORLD)
+        elif args.cmd == "parts":
+            for part in parts(settings, args.mode, args.machine):
+                print("|".join(part))
         elif args.cmd == "check":
             robots = ", ".join(f"{v.id} ({v.model} on {v.dock})" for v in fleet.values())
             print(f"settings ok: warehouse {settings['warehouse']}; {robots}; "
@@ -462,7 +543,8 @@ def main(argv=None):
             else:
                 sys.stdout.write(bridge_yaml(fleet[args.id]))
     except SettingsError as exc:
-        print(f"scenario.yaml: {exc}", file=sys.stderr)
+        where = "./run" if args.cmd == "parts" else "scenario.yaml"
+        print(f"{where}: {exc}", file=sys.stderr)
         return 2
     return 0
 

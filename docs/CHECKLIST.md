@@ -14,7 +14,7 @@ Updated with every pull request.
 | S1 | `hardware.yaml`: one hardware file for the simulation and the real robots | [x] drone part | [x] gen1, run 20261216_152127 |
 | C | Remove unused and unneeded code | [x] | [x] the same run |
 | W | Nav2's hard limit is the body (the room is a cost); racks collide as they are seen | [x] | [ ] gen1 |
-| S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [ ] | [ ] |
+| S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [x] drone, ground | [ ] gen1 |
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [ ] | [ ] |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
@@ -61,6 +61,27 @@ Updated with every pull request.
 - [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=1`: the rover visits and drives back to its dock;
       no segmentation fault at the end
 - [ ] The rover's footprint from `hardware.yaml`: in step U
+
+## S2 in detail
+
+- [x] One table of the parts and their machines (`settings.py parts`); `./run` uses it
+- [x] `./run real drone|ground`: that machine's parts only; `drivers.sh` in place of the bridge;
+      MAVROS on `hardware.yaml`'s PX4 port and system id
+- [x] The checks before a real start: each driver named, the PX4 port there; nothing starts
+      otherwise
+- [x] `SURVEY_MODE`: Gazebo's clock in simulation, the computer's clock on a real robot; truth
+      nodes and Gazebo's clock and truth in the recording only in simulation; no config sets
+      use_sim_time
+- [x] The mission split: ground PC (screening, report) and rover (`dispatch_rover`), one file
+      each way
+- [x] A real building has no known floor area: the survey says "N m2 mapped"
+- [x] Tests: the parts by machine, the real refusal and the checks, the clock by mode, the
+      hand-over
+- [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: the dispatch lines
+      in the scenario tab as before; then `DRY_RUN=1 ./run real drone` and `./run real drone`
+- [ ] `./run real rover`: in step U (the UGV Rover has no PX4)
+- [ ] The drone's lidar and camera drivers in `hardware.yaml`: in step H0
+- [ ] Copying the files between the three machines: in step N
 
 ## C in detail
 

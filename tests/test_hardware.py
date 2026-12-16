@@ -125,3 +125,25 @@ def test_no_drone_mount_is_written_in_the_launch_files():
     for name in ("drone_slam.launch.py", "drone_survey.launch.py"):
         code = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch", name)).read()
         assert "0.30" not in code and "0.242" not in code and "0.13233" not in code, name
+
+
+def test_the_real_problems_name_what_to_fix():
+    hw = hardware.load()
+    found = hardware.real_problems(hw, "drone", exists=lambda _: True)
+    assert len(found) == 2 and all("driver is not set" in f for f in found)
+    hw["drone"]["lidar_3d"]["driver"] = "a_driver a.launch.py x:=1"
+    hw["drone"]["camera"]["driver"] = "b_driver b.launch.py"
+    assert hardware.real_problems(hw, "drone", exists=lambda _: True) == []
+    assert hardware.drivers(hw, "drone")[0] == [
+        ("lidar_3d", ["a_driver", "a.launch.py", "x:=1"]), ("camera", ["b_driver", "b.launch.py"])]
+    found = hardware.real_problems(hw, "drone", exists=lambda _: False)
+    assert len(found) == 1 and "/dev/ttyTHS1" in found[0]
+    assert hardware.serial_device("udp://:14540@") is None
+    assert hardware.real_problems(hw, "ground") == []
+    assert "step U" in hardware.real_problems(hw, "rover")[0]
+
+
+def test_the_real_imu_topic_is_checked():
+    hw = hardware.load()
+    hw["drone"]["imu"]["real_topic"] = "imu data"
+    assert any("drone.imu.real_topic" in p for p in hardware.problems(hw))
