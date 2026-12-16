@@ -106,7 +106,7 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 
 ## 0.6 The order from here
 
-5a (gen2, gen3) -> S (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
+5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
 (0.5) with L -> G3 (emergency stop, needed before any real test) -> H0 (the drone's computer
 and lidar, 0.8) -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
@@ -219,6 +219,60 @@ What changes in the design:
 Order: these change step S (split by machine) and step R (the rover). The UGV Rover model in
 simulation comes before step R, so that R is tested on the real rover's size, lidar and
 steering.
+
+## 0.9 One hardware file for the simulation and the real robots
+
+The user's direction (2026-12-16): one project that runs in simulation and on the real
+hardware, with one hardware file that the user edits as more is known; the same file is used
+in both.
+
+The file is `hardware.yaml`, next to `scenario.yaml`:
+
+* `scenario.yaml` says **what to do**: the warehouse, the flying height, the survey, the
+  dispatch (today's file).
+* `hardware.yaml` says **what the robots are**: for each robot its body (size, mass), its
+  limits (speed, turn rate, battery reserve), its computer, and each sensor (model, ROS 2
+  driver, mount, rate, field of view, range, noise); the ground PC and the network. Each value
+  says where it comes from: datasheet, measured, guess or choice.
+
+Who reads it:
+
+| Reader | What it takes |
+|---|---|
+| The simulation | The Gazebo models are built from it before each run: sensor mounts, rates, fields of view, ranges, noise; later (step U) the rover's body and wheels. Today these numbers are written by hand in `models/*/model.sdf` |
+| The robot software | The sensor mounts (the TF tree), the lidar mount for MOLA, the robot's size for Nav2 and the safety checks, the speed limits. Today these are copied by hand into the launch files (`LIDAR_Z_M`, `SENSORS`, `lidar_x`) and into `nav2_*.yaml` |
+| The real robots only | Which driver to start for each sensor, and the serial ports |
+
+How it is used:
+
+* In simulation: `./run` as today. It reads both files, builds the models, starts Gazebo and
+  the simulation adapters, then the same robot software.
+* On a real robot: `./run real drone` on the drone's computer, `./run real rover` on the
+  rover's, `./run real ground` on the ground PC. Each starts the drivers named in
+  `hardware.yaml` in place of Gazebo, then the same robot software.
+
+A check runs before every start (simulation and real): every needed value is there, the units
+and ranges make sense (a mount inside the body, a range_min below the range_max), and each
+"guess" is listed in the log, so it is clear which results rest on guesses.
+
+A test fails when a launch file, a config file or a model has a mount, a size or a limit
+written in it in place of reading it from `hardware.yaml` (rule 9).
+
+Step S is now in two parts:
+
+* **S1, the hardware file.** `hardware.yaml` and its reader with the check; the Gazebo models
+  built from it; the launch files and Nav2 settings take the mounts, sizes and limits from it.
+  Test: the simulation runs as before (gen1 full survey), and a changed mount in
+  `hardware.yaml` moves the sensor in Gazebo and in the TF tree, with no other change.
+* **S2, split by machine and the real mode.** The launch sets for the drone, the rover and the
+  ground PC (0.7); `./run real <machine>` with the drivers from `hardware.yaml`. Test: each
+  robot's set runs from a recording with no Gazebo (rule 8).
+
+Step U then becomes: the rover section of `hardware.yaml` (already the UGV Rover) gets its
+Gazebo model, built from the same values.
+
+A first draft of `hardware.yaml` is in the repository (2026-12-16). The code does not read it
+yet; S1 connects it.
 
 # Part 1: design review, B, B4 and E
 

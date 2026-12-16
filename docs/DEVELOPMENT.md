@@ -204,7 +204,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
   computers (ground PC, drone, rover); each program has one home, and only small topics and
   files cross the Wi-Fi. PLAN.md 0.8: the hardware: the rover is a Waveshare UGV Rover (no
   PX4: ESP32 speed control, Raspberry Pi, D500 lidar), the drone a Holybro X500 V2. New step U:
-  the UGV Rover in simulation, driven on cmd_vel, before step R.
+  the UGV Rover in simulation, driven on cmd_vel, before step R. PLAN.md 0.9: one hardware
+  file, `hardware.yaml` (a draft; not read by the code yet), for the simulation and the real
+  robots; step S1 connects it.
 - 2026-12-16: step 5a's first full run (20261216_140256, gen1) passed: the drone surveyed on
   MOLA's position, landed and saved its map; 0.02 m median and 0.04 m 95 % at the pictures,
   mapcheck GOOD. The run before it sat on the dock (a ROS 2 startup race: drone_frames and

@@ -1,0 +1,109 @@
+# hardware.yaml: the robots and the computers, in one place (docs/PLAN.md 0.9).
+#
+# The simulation and the real robots read this same file. The simulation builds its Gazebo
+# models from it, and the robot software takes every mount, size, limit and sensor setting from
+# it. Change a value here when you know more about the hardware; nothing else needs to change.
+#
+# Each value says where it comes from, in its comment:
+#   datasheet   from the maker's specification
+#   measured    measured on the real robot (by you)
+#   guess       not known yet: measure it, then change the comment to "measured"
+#   choice      a decision (the reason is in the comment)
+#
+# Units: metres, seconds, degrees, kilograms, hertz. Mounts are x forward, y left, z up, from
+# the robot's base_link (the centre of the body, at the bottom of the body for the rover, at the
+# centre of the frame for the drone), then roll, pitch, yaw in degrees.
+#
+# STATUS (2026-12-16): a draft. The code does not read this file yet; step S1 connects it.
+# The drone values are today's simulated x500. The rover values are the Waveshare UGV Rover;
+# the simulation still uses the Aion R1 until step U.
+
+drone:
+  name: Holybro X500 V2                     # choice (the user, 2026-12-16; may change)
+  flight_controller:
+    type: px4                               # choice: PX4 v1.17
+    link: mavros                            # choice
+    real_port: serial:///dev/ttyTHS1:921600 # guess: the onboard computer's serial port to PX4
+  body:
+    motor_to_motor: 0.50                    # datasheet (X500: 500 mm wheelbase)
+    width_with_props: 0.75                  # guess: measure across the propeller tips
+    height: 0.30                            # guess: measure, landing gear to the top of the lidar
+    mass: 2.0                               # guess: weigh it with the battery and all sensors
+  limits:
+    speed: 0.5                              # choice: slow indoors (today's Nav2 vx_max)
+    yaw_rate: 34                            # choice: 0.6 rad/s (today's Nav2 wz_max)
+    flight_height: 2.0                      # choice: the survey height (scenario.yaml has it too)
+    battery_reserve: 0.30                   # choice: go back to the dock below 30 %
+  computer:
+    name: not chosen                        # open (PLAN.md 0.8 item 6): e.g. Jetson Orin NX
+  lidar_3d:
+    model: generic 32-beam                  # open (PLAN.md 0.8 item 6): e.g. Livox Mid-360
+    driver: none                            # the ROS 2 driver package of the real lidar
+    mount: [0.0, 0.0, 0.30, 0, 0, 0]        # guess: today's simulated mount
+    rate: 10                                # datasheet of the chosen lidar (today: simulated)
+    horizontal_fov: 360
+    horizontal_samples: 512
+    vertical_fov: [-22.5, 22.5]
+    vertical_samples: 32
+    range: [0.3, 50.0]
+    noise: 0.03                             # datasheet: Ouster OS1 worst precision, 1 sigma
+    has_imu: false                          # true for lidars with their own IMU (Mid-360)
+  camera:
+    model: Luxonis OAK-D Lite               # choice (today's simulated camera)
+    mount: [0.12, 0.03, 0.242, 0, 0, 0]     # guess: today's simulated mount
+    width: 1920                             # datasheet (to confirm against the real driver)
+    height: 1080
+    horizontal_fov: 69                      # datasheet: colour camera
+    rate: 30
+    depth: true
+  rangefinder_down:
+    mount: [0.0, 0.0, -0.05, 0, 90, 0]      # guess: today's simulated mount
+    range: [0.1, 40.0]
+  optical_flow:
+    mount: [0.03, 0.0, -0.10, 0, 90, 0]     # guess: today's simulated mount
+
+rover:
+  name: Waveshare UGV Rover                 # choice (the user, 2026-12-16)
+  base:
+    drive: skid_steer                       # datasheet: 6 wheels, 4 driven
+    controller: waveshare_esp32             # datasheet: speed control on an ESP32 board
+    real_port: /dev/ttyAMA0                 # guess: the Raspberry Pi's serial port to the ESP32
+    length: 0.30                            # guess: measure
+    width: 0.25                             # guess: measure
+    height: 0.20                            # guess: measure, floor to the top of the lidar
+    mass: 1.874                             # datasheet: without the pan-tilt (2.190 with it)
+    wheel_separation: 0.20                  # guess: measure, centre to centre across
+    wheel_radius: 0.04                      # guess: measure
+  limits:
+    speed: 0.3                              # guess: the datasheet's top speed was not found
+    yaw_rate: 45                            # guess
+    battery_reserve: 0.20                   # choice
+  computer:
+    name: Raspberry Pi 5                    # datasheet: the ROS 2 kit's host (a Jetson kit exists)
+  lidar_2d:
+    model: LDROBOT D500                     # datasheet: the ROS 2 kit's lidar
+    driver: ldlidar_ros2                    # guess: to confirm from Waveshare's code
+    mount: [0.0, 0.0, 0.15, 0, 0, 0]        # guess: measure the height of the beam
+    rate: 10                                # guess: confirm from the D500 datasheet
+    samples: 450                            # guess
+    range: [0.03, 12.0]                     # guess: confirm from the D500 datasheet
+    noise: 0.01                             # guess
+  imu:
+    model: ICM20948                         # datasheet (UGV02 driver board; to confirm)
+    source: base                            # the ESP32 sends it with the wheel data
+  camera:
+    model: Luxonis OAK-D Lite               # datasheet: the ROS 2 kit's camera
+    mount: [0.08, 0.0, 0.18, 0, 0, 0]       # guess: measure
+    width: 1920
+    height: 1080
+    horizontal_fov: 69
+    rate: 30
+    depth: true
+
+ground:
+  os: linux                                 # choice (PLAN.md 0.8 item 7): Ubuntu with ROS 2 Lyrical
+  gpu: AMD Radeon RX 9060 XT                # the user's PC; YOLO runs here
+
+network:
+  ros_discovery: not chosen                 # open (step N): Fast DDS discovery server or Zenoh
+  time_source: ground                       # choice: chrony, the ground PC is the clock
