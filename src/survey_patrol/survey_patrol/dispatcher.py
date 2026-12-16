@@ -428,10 +428,12 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
+        # stop the spin thread and wait until it has left the executor before the node is
+        # destroyed: destroying it under a running wait set crashes (segmentation fault)
         executor.shutdown()
+        spinner.join(timeout=5.0)
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
     sys.exit(code)
 
 
