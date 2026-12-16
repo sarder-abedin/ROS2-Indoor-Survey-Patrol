@@ -599,6 +599,9 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   stands on its dock). About 3 cm: the model's noise reached the data. 0 cm: a recording made
   before the noise was added, or the noise block did not load (check `./run setup` ran after the
   change). Much more than 3 cm: the drone was not standing still in those scans.
+- **TF_OLD_DATA for drone/base_link many times a second, and the drone does not fly:** programs
+  of an earlier comparison may still be alive. `pgrep -af "imu_to_tf|imu_filter_madgwick|rtabmap|mola"`
+  shows them; `./run stop` stops them.
 - **The simulation may still run:** the replay is in its own ROS domain (42), so it cannot mix
   with live topics. But the simulation takes processor time, and RTAB-Map then handles fewer
   scans. For fair processor numbers, stop it first (`./run stop`).
