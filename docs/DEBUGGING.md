@@ -595,6 +595,9 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   "is not installed": run `./run setup` again. MOLA "not found in the rosbag": the topic is not in
   the recording (`ros2 bag info ~/survey_logs/latest/survey/raw`). RTAB-Map with no poses: look
   for "waiting for IMU" or TF errors in its log.
+- **`rover.sh: line N: [: : integer expected`** (fixed 2026-12-16): the survey's time limit was
+  empty, because bash cannot compute with `SURVEY_TIMEOUT_MIN=30.0`. The wait then had no time
+  limit. After `git pull` the line must not come back.
 - **"lidar range noise":** measured in the recording itself (the first 20 scans, while the drone
   stands on its dock). About 3 cm: the model's noise reached the data. 0 cm: a recording made
   before the noise was added, or the noise block did not load (check `./run setup` ran after the

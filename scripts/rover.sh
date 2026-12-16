@@ -21,7 +21,9 @@ cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
 LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}"
 RUN_SURVEY="$LOG/survey"
 OUT="$RUN_SURVEY/rover"
-LIMIT=$(( (${SURVEY_TIMEOUT_MIN:-30} + 30) * 60 ))
+# SURVEY_TIMEOUT_MIN can have a fraction (settings.py gives "30.0"): bash's $(( )) cannot read
+# it and leaves LIMIT empty, so the wait below never ended by time. awk reads it.
+LIMIT=$(awk -v m="${SURVEY_TIMEOUT_MIN:-30}" 'BEGIN { printf "%d", (m + 30) * 60 }')
 read -r x y yaw < <(cfg rover_start)
 
 amcl_cmd() {  # sets cmd: AMCL on map yaml $1, starting at $2 $3 $4

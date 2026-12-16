@@ -339,7 +339,7 @@ def range_noise(scans):
             continue
         ra, rb = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
         ok = np.isfinite(ra) & np.isfinite(rb)
-        d = (ra - rb)[ok]
+        d = ra[ok] - rb[ok]  # out-of-range beams (inf) left out before, not after, subtracting
         diffs.append(d[np.abs(d) < NOISE_SPREAD_LIMIT_M])
     if not diffs:
         return None
