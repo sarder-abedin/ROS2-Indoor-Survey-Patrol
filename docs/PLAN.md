@@ -1,8 +1,118 @@
 # Plan
 
-Part 1 is the current plan: a design review of how the drone finds its position (B), when each
+Part 0 sets the goal: real robots in real buildings (2026-12-16). Part 1 is the plan of steps: a design review of how the drone finds its position (B), when each
 picture was taken (B4) and how the machines are found (E). Part 2 is the earlier plan (option B,
 PRs #45 to #50). It is kept because its findings are the evidence for part 1.
+
+# Part 0: the target is real robots in real buildings (2026-12-16)
+
+The user's direction: the project must work on a real drone, a real rover and in a real
+building. Gazebo is the test bench, not the product. Part 0 says what this changes. It comes
+before part 1: every step of part 1 is now judged by whether it works on the real robots.
+
+## 0.1 What runs on a real robot
+
+Three groups. Only the first goes on a robot:
+
+1. **The robot software**: localization, mapping, planning, the mission, the pictures, the
+   safety checks. It must start and run with no Gazebo, from real sensor drivers.
+2. **The simulation adapters**: the Gazebo bridges, Gazebo's clock, `imu_without_truth`
+   (removes Gazebo's perfect orientation), the true pose. They stand in for the real drivers.
+3. **The scoring tools**: `truth_check`, `./run mapcheck`, `./run timing`, `aisle_check`,
+   `near_solid`. They read Gazebo's truth, so they only score a simulation. On the real robots
+   the scoring uses measured reference points instead (step X5).
+
+## 0.2 Gaps between today's design and real hardware
+
+Found by reading the code on 2026-12-16. Each gap is a design gap, not a value to tune.
+
+| Id | Gap | Evidence | Why it matters on real hardware |
+|---|---|---|---|
+| P1 | The robot software and the simulation adapters are in the same launch files | `drone_slam.launch.py` starts `imu_without_truth` and `truth_check` with MOLA | The robot launch cannot start without Gazebo. Nobody can see which part is sim-only |
+| P2 | All programs run on one computer; ROS 2 discovery is local only | `scripts/env.sh`: `config/fastdds_localhost.xml` | Each real robot has its own onboard computer, and they talk over Wi-Fi, which drops out. The rover gets the drone's map over that link |
+| P3 | Sensor mounts are numbers from the Gazebo model | `drone_slam.launch.py`: `LIDAR_Z_M`; `scan_odometry.py`: `lidar_x=0.1` | Each real robot has its own mounts, and these are measured by a calibration, not read from a model |
+| P4 | The simulated sensors are cleaner than real ones | lidar noise was added (3 cm), but no IMU bias or drift, no motion blur of the scan, no glass, mirrors or dust | MOLA and AMCL are tested only in easy conditions |
+| P5 | No battery: the survey assumes one flight covers the building | no battery check in `src/` or `scripts/` | A real x500 with a lidar flies for a limited time (to measure). A large building needs several flights, each one going back to the dock before the battery is low |
+| P6 | No flight safety limits | no geofence, no defined reaction to a lost link, no manual takeover procedure | A real drone indoors near people needs all of these before its first flight |
+| P7 | The world changes | the rover uses the drone's map as if nothing moves | People, forklifts and pallets move. The robots must avoid what is not on the map, and find their place when part of the map is out of date |
+| P8 | All evaluation uses Gazebo's truth | `truth_check`, `mapcheck` | A real building has no truth. The results must be measured against reference points |
+| P9 | The asset detector is trained on Gazebo pictures only | `./run dataset` (E2) | Real pictures look different. The detector needs real pictures |
+| P10 | The rover finds its place with its own SLAM in long aisles | run 20261216_141307: slam_toolbox slid 1.5 m along an aisle while the wheels measured the speed right | Any building with long, plain corridors has this. slam_toolbox gave no sign that it was unsure |
+| P11 | The real hardware is not chosen or not written down | the models are the PX4 x500 and Aion R1 with Gazebo sensors | The simulated sensors (range, field of view, rate, noise, mass) must match the real ones, or the simulation proves nothing |
+
+## 0.3 Rules added (they extend 1.2)
+
+8. **One code path.** The robot software is the same in simulation and on the robot. The
+   simulation adapters are in their own launch files. The robot launch must start from a
+   recording (`ros2 bag play`), with no Gazebo.
+9. **One description per physical robot.** Each robot's mounts, sizes and limits are in one
+   file per robot (the URDF and a calibration file). The simulation uses the same file.
+10. **Sensors are modelled from the datasheet** of the chosen hardware: range, field of view,
+    rate, noise, and per-point time where the lidar gives it.
+11. **No trust in the network.** Each robot finishes its own safe action (hold, land, stop) when
+    the link to the other robot or to the ground station is lost.
+12. **Safety on hardware.** Every real test follows a written test card: kill switch, geofence,
+    a safety pilot with manual takeover, first in an empty space, then in the building.
+
+## 0.4 New steps
+
+* **Step H0 (P11): the hardware list.** The user writes down the real drone, rover, flight
+  controllers, onboard computers, lidars, cameras and IMUs. The simulated models are changed to
+  match them (rule 10). Until then, the plan uses today's models and says so.
+* **Step S (P1, P3): split the robot software from the simulation.** Two launch sets: robot
+  (drivers in, the same nodes as today) and simulation (Gazebo, bridges, truth). Sensor mounts
+  come from the robot description file (rule 9). Test: the robot launch runs from a recording
+  with Gazebo stopped, and gives the same poses as in the live run.
+* **Step N (P2): two computers and a link that drops.** Each robot runs its own software, as on
+  its own computer; the drone's map goes to the rover as a file or a latched topic, sent again
+  after a link loss. Test: the link is cut during a run; each robot keeps its safe behaviour and
+  the run goes on when the link returns.
+* **Step B (P5): battery.** The mission watches PX4's battery state. It goes back to the dock
+  with a reserve, and the next flight goes on from where the last one stopped (the map and the
+  list of visited places are kept). Test: a simulated battery that allows half the building.
+* **Step F (P6): flight safety.** PX4's geofence around the building's map, the reaction to a
+  lost link (hold, then land), a manual takeover switch, and the test cards of rule 12.
+* **Step X (P4, P7, P8, P9): real tests, in this order.** Each one only after the one before it
+  passes:
+  1. X1, sensors on the bench: the real drivers publish, the recordings play into the robot
+     launch (step S), and MOLA and AMCL run on real data.
+  2. X2, the drone's sensors carried by hand through the building (no flight): the map against
+     reference points.
+  3. X3, the rover alone, slowly, with a person at the emergency stop.
+  4. X4, the drone in a net or on a tether, then free in an empty hall, then in the building.
+  5. X5, the full mission. Scoring: reference points (marks on the floor and on the racks,
+     measured with a tape and a laser distance meter) take the place of Gazebo's truth. The
+     targets of 1.4 are checked at those points.
+
+## 0.5 Step R, written for real hardware
+
+The rover's own SLAM slid in the aisles (P10). The rover now finds its place on the drone's map:
+
+1. **The drone surveys first.** The rover waits. The drone's map is the reference, from its 3D
+   lidar, which sees along the whole aisle.
+2. **The rover's map is made from the drone's data** at the rover's height (the 0.1 to 0.7 m
+   band of today's shared map). The rover does not make its own map.
+3. **The rover finds its place with AMCL** on that map, from its lidar, wheels and IMU. In a
+   long aisle AMCL's guesses spread along the aisle and the wheel motion carries them; the cross
+   walls at the end fix them. This comes from how the method works, not from a value set for one
+   map.
+4. **The rover knows when it is unsure** (with step L). AMCL reports its spread. Above a limit
+   the rover takes no new goals; it stops, or turns to see more walls. The limit comes from the
+   rover's size and its clearance in an aisle, not from a map.
+5. **It avoids what is not on the map** with its own lidar (step G3, collision monitor), for
+   people, pallets and open doors.
+
+Tests in simulation first (Gazebo's truth only scores, 1.2 rule 4): the drone-only map is
+complete at the rover's height (`./run mapcheck`), and the rover's lidar can fix its place
+along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
+
+## 0.6 The order from here
+
+5a (gen2, gen3) -> S -> R (0.5) with L -> G3 (emergency stop, needed before any real test) ->
+H0 -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
+
+Steps S, N, B and F need no hardware, so they are done in simulation while the hardware is
+chosen. Step 10 (the held-back maps) stays as the last simulation test; X5 is the real one.
 
 # Part 1: design review, B, B4 and E
 
@@ -62,7 +172,7 @@ form: section 1.3.
 Each step is one pull request. After each step: a summary of what was done, and the test the user
 runs.
 
-The order (2026-12-16): 1, 2, 3 (done) -> 4 one clock -> 5 the 3D method on the drone (MOLA,
+The order is now in part 0.6. Before it (2026-12-16): 1, 2, 3 (done) -> 4 one clock -> 5 the 3D method on the drone (MOLA,
 step 3) -> L know when lost -> R the rover's place from any start -> 2b building families and
 random starts -> K every setting has a reason -> G1 .. G4 obstacle avoidance -> 6 .. 9 -> 10
 the final test on the held-back maps of every family.
@@ -368,6 +478,8 @@ to `lost` within 2 s, and the robot does not move on with a wrong position. Toda
 the first case: replayed from its recording, it must be flagged.
 
 ### Step R (H2, H4): the rover finds its place, from any start, in any layout
+
+Part 0.5 replaces items 3 and 5 below: the rover uses AMCL on the drone's map, not its own SLAM.
 
 What:
 

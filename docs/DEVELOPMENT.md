@@ -193,6 +193,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: the goal is now real robots in real buildings (docs/PLAN.md part 0). The plan
+  lists the gaps between today's design and real hardware (P1 to P11: sim-only parts in the
+  robot launch, one computer, mounts from the Gazebo model, no battery, no flight safety
+  limits, a changing world, no truth, a detector trained on Gazebo pictures, the rover's SLAM
+  in aisles, no hardware list), four new rules, and new steps S, N, B, F, H0 and X1 to X5. Step R
+  is rewritten: the rover finds its place with AMCL on the drone's map, and stops taking goals
+  when it is unsure. New check tool: `tools/aisle_check.py` (simulation only: can the rover's
+  lidar fix its place along an aisle on a given map).
 - 2026-12-16: step 5a's first full run (20261216_140256, gen1) passed: the drone surveyed on
   MOLA's position, landed and saved its map; 0.02 m median and 0.04 m 95 % at the pictures,
   mapcheck GOOD. The run before it sat on the dock (a ROS 2 startup race: drone_frames and
@@ -685,7 +693,9 @@ Newest first:
    ("survey: the survey is done"), then `./run stop`, `./run timing` and
    `./run mapcheck ~/survey_logs/latest/survey/map.yaml`. Once in each flight: `top`, mola-cli at
    most 200 % (2 of 16 threads).
-2. Then L, R, 2b, K, G1 .. G4, in that order.
+2. Then the order of docs/PLAN.md part 0.6: S (split the robot software from the simulation),
+   R with L (the rover on the drone's map), G3 (emergency stop), H0 (the hardware list: your
+   decision), N, B, F, then the rest.
 3. Checks that can run at any time: a recorded run in gen1 and gen3
    (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).
 
