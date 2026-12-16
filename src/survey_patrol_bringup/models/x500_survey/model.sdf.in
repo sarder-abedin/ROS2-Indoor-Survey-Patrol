@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
+  The TEMPLATE of the survey drone's model: ./run builds model.sdf from it and hardware.yaml
+  (scripts/settings.py models). Every dollar-brace field is a value of hardware.yaml's drone
+  section.
+
   The survey drone: PX4's stock x500 quadrotor plus
     * an OAK-D Lite RGB-D camera (PX4's own OakD-Lite model, as in its x500_depth),
     * a 32-beam 3D lidar on top,
@@ -34,19 +38,19 @@
     <!-- RGB-D camera, as PX4's x500_depth has it -->
     <include merge='true'>
       <uri>model://OakD-Lite</uri>
-      <pose>.12 .03 .242 0 0 0</pose>
+      <pose>${camera_pose}</pose>
     </include>
     <joint name="CameraJoint" type="fixed">
       <parent>base_link</parent>
       <child>camera_link</child>
-      <pose relative_to="base_link">.12 .03 .242 0 0 0</pose>
+      <pose relative_to="base_link">${camera_pose}</pose>
     </joint>
 
     <!-- 3D lidar, shaped like a 32-beam spinning lidar: 32 beams over +-22.5 degrees, 512 points
          per turn (0.7 degree steps), 10 turns a second, 0.3 m .. 50 m. On top of the body, clear
          of the rotors. -->
     <link name="lidar3d_link">
-      <pose relative_to="base_link">0 0 0.30 0 0 0</pose>
+      <pose relative_to="base_link">${lidar_pose}</pose>
       <inertial>
         <mass>0.05</mass>
         <inertia>
@@ -60,25 +64,25 @@
       </inertial>
       <sensor name="lidar_3d" type="gpu_lidar">
         <gz_frame_id>lidar3d_link</gz_frame_id>
-        <update_rate>10</update_rate>
+        <update_rate>${lidar_rate}</update_rate>
         <ray>
           <scan>
             <horizontal>
-              <samples>512</samples>
+              <samples>${lidar_h_samples}</samples>
               <resolution>1</resolution>
               <min_angle>-3.14159</min_angle>
               <max_angle>3.14159</max_angle>
             </horizontal>
             <vertical>
-              <samples>32</samples>
+              <samples>${lidar_v_samples}</samples>
               <resolution>1</resolution>
-              <min_angle>-0.3927</min_angle>
-              <max_angle>0.3927</max_angle>
+              <min_angle>${lidar_v_min}</min_angle>
+              <max_angle>${lidar_v_max}</max_angle>
             </vertical>
           </scan>
           <range>
-            <min>0.3</min>
-            <max>50.0</max>
+            <min>${lidar_range_min}</min>
+            <max>${lidar_range_max}</max>
             <resolution>0.01</resolution>
           </range>
           <!-- Range noise of a real 32-beam lidar, so that scan matching is tested on realistic
@@ -89,7 +93,7 @@
           <noise>
             <type>gaussian</type>
             <mean>0.0</mean>
-            <stddev>0.03</stddev>
+            <stddev>${lidar_noise}</stddev>
           </noise>
         </ray>
         <always_on>1</always_on>
@@ -105,18 +109,18 @@
          Gazebo plugin, which needs OpenCV when PX4 is built) -->
     <include merge='true'>
       <uri>model://optical_flow</uri>
-      <pose relative_to="base_link">0.03 0 -0.1 0 0 0</pose>
+      <pose relative_to="base_link">${flow_pose}</pose>
     </include>
     <joint name="optical_flow_joint" type="fixed">
       <parent>base_link</parent>
       <child>flow_link</child>
-      <pose relative_to="base_link">0 0 -0.1 0 1.5707 0</pose>
+      <pose relative_to="base_link">${flow_pose}</pose>
     </joint>
 
     <!-- Downward rangefinder, as PX4's x500_flow has it: PX4 reads
          /world/<w>/model/<m>/link/lidar_sensor_link/sensor/lidar/scan -->
     <link name="lidar_sensor_link">
-      <pose relative_to="base_link">0 0 -0.05 0 1.57 0</pose>
+      <pose relative_to="base_link">${rangefinder_pose}</pose>
       <inertial>
         <mass>0.001</mass>
         <inertia>
@@ -148,8 +152,8 @@
             </vertical>
           </scan>
           <range>
-            <min>0.1</min>
-            <max>40.0</max>
+            <min>${rangefinder_range_min}</min>
+            <max>${rangefinder_range_max}</max>
             <resolution>0.01</resolution>
           </range>
         </ray>

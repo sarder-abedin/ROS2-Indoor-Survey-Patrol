@@ -237,3 +237,4 @@ data/
 
 # a generated warehouse's world files: written before a start (make_warehouse.py --name)
 src/survey_patrol_bringup/worlds/generated/*/*.sdf
+src/survey_patrol_bringup/models/x500_survey/model.sdf

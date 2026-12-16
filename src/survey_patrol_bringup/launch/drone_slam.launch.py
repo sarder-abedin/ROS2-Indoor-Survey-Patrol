@@ -40,9 +40,11 @@ from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, Opa
                             SetEnvironmentVariable)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
-from survey_patrol import sim_clock
+from survey_patrol import hardware, sim_clock
 
 NS = "drone"
+HW = hardware.load()             # hardware.yaml (docs/PLAN.md 0.9)
+LIDAR = HW[NS]["lidar_3d"]
 # The slice: from SLICE_BELOW_M under the flying height to SLICE_ABOVE_M over it. Its lower part
 # covers the drone's own body (about 0.3 m under its centre) and a margin: anything in this band
 # is an obstacle at the flying height.
@@ -59,9 +61,9 @@ def slice_params(height_m):
         "max_height": height_m + SLICE_ABOVE_M,
         "angle_min": -math.pi,
         "angle_max": math.pi,
-        "angle_increment": 2.0 * math.pi / 512,   # the lidar's 512 points a turn
-        "scan_time": 0.1,                         # 10 Hz
-        "range_min": 0.3,
+        "angle_increment": 2.0 * math.pi / LIDAR["horizontal_samples"],   # one beam per point
+        "scan_time": 1.0 / LIDAR["rate"],
+        "range_min": LIDAR["range"][0],
         "range_max": 30.0,
         "use_inf": True,
         "use_sim_time": sim_clock.USE_SIM_TIME,
@@ -72,9 +74,9 @@ def slice_params(height_m):
 # the floor (drone/base_link is level and on the floor; MOLA's pose has height and tilt).
 MOLA_MAP_FRAME = f"{NS}/mola_map"
 MOLA_BASE_FRAME = f"{NS}/mola_base_link"
-# The lidar's mount above base_link (models/x500_survey/model.sdf, lidar3d_link: 0 0 0.30) and the
-# IMU at base_link's origin (base_link's imu_sensor): fixed, as in ./run compare (step 3).
-LIDAR_Z_M = 0.30
+# The lidar's mount above base_link (hardware.yaml drone.lidar_3d.mount; the Gazebo model is
+# built from it) and the IMU at base_link's origin (base_link's imu_sensor): fixed numbers.
+LIDAR_Z_M = hardware.mount(HW, f"{NS}.lidar_3d")[0][2]
 
 
 def mola_args():
@@ -119,7 +121,8 @@ def _nodes(context):
     share = get_package_share_directory("survey_patrol_bringup")
     config = os.path.join(share, "config")
     return [
-        Node(package="survey_patrol", executable="drone_frames", namespace=NS, output="screen"),
+        Node(package="survey_patrol", executable="drone_frames", namespace=NS, output="screen",
+             parameters=[{"lidar_xyz": list(hardware.mount(HW, f"{NS}.lidar_3d")[0])}]),
         Node(package="pointcloud_to_laserscan", executable="pointcloud_to_laserscan_node",
              name="pointcloud_to_laserscan", namespace=NS, output="screen",
              parameters=[slice_params(height)],

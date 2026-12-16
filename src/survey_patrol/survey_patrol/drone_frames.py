@@ -51,9 +51,8 @@ class DroneFrames(Node):
         self.prefix = prefix
         self.base = self.declare_parameter("base_frame", f"{prefix}/base_link").value
         self.lidar = self.declare_parameter("lidar_frame", f"{prefix}/lidar3d_link").value
-        # where the lidar sits on the drone (models/x500_survey: lidar3d_link 0.30 m above
-        # base_link)
-        self.offset = list(self.declare_parameter("lidar_xyz", [0.0, 0.0, 0.30]).value)
+        # where the lidar sits on the drone (hardware.yaml, given by drone_slam.launch.py)
+        self.offset = list(self.declare_parameter("lidar_xyz", [0.0, 0.0, 0.0]).value)
         self.tf = TransformBroadcaster(self)
         self.pose = None
         self.clouds = 0

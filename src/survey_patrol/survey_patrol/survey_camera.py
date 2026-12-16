@@ -82,11 +82,18 @@ class SurveyCamera(Node):
             self.timing.write("wall,sim,colour_sim,depth_sim,pose_wall,x,y,yaw,z,roll,pitch,"
                               "px4_wall\n")
         self.sim_now = self.pose_wall = self.px4_wall = math.nan
-        # where the camera sits on base_link: OakD-Lite at (.12, .03, .242) in x500_survey, its
-        # sensors at (.01233, -.03, .01878) in camera_link
-        self.offset = list(p("camera_xyz", [0.13233, 0.0, 0.26078]).value)
-        self.colour_info = self.camera_info(1920, 1080, float(p("colour_hfov", 1.204).value))
-        self.depth_info = self.camera_info(640, 480, float(p("depth_hfov", 1.274).value))
+        # the camera, from hardware.yaml (drone_survey.launch.py): the colour lens's place on
+        # base_link, the pictures' sizes and their horizontal fields of view (rad)
+        self.offset = list(p("camera_xyz", [0.0, 0.0, 0.0]).value)
+        self.colour_info = self.camera_info(int(p("colour_width", 0).value),
+                                            int(p("colour_height", 0).value),
+                                            float(p("colour_hfov", 0.0).value))
+        self.depth_info = self.camera_info(int(p("depth_width", 0).value),
+                                           int(p("depth_height", 0).value),
+                                           float(p("depth_hfov", 0.0).value))
+        if min(self.colour_info.width, self.depth_info.width) <= 0:
+            raise ValueError("survey_camera needs the camera from hardware.yaml: colour_width, "
+                             "colour_height, colour_hfov, depth_* (drone_survey.launch.py)")
 
         import cv2                     # system OpenCV (apt python3-opencv); imported here so
         import numpy                   # the module loads without them

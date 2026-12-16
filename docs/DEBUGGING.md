@@ -577,32 +577,16 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **If `sim` is `nan` in `picture_timing.csv`:** Gazebo's clock did not reach survey_camera
   (`ros2 topic hz /drone/clock`; the bridge part). Then the times cannot be turned into Gazebo's.
 
-### `./run compare` (RTAB-Map and MOLA on a recording, docs/PLAN.md part 1, step 3)
+### The drone's clock, position and flight (steps 4 and 5a)
 
-- **When:** after a run made with `./run SURVEY=1 RECORD_RAW=1`. It needs `survey/raw/` and
-  `drone_truth_sim.csv`. MOLA runs as fast as it can; RTAB-Map runs at real time while the
-  recording plays, so it takes as long as the survey did. `./run compare RUN --only mola` runs one
-  method; `--score-only` scores what an earlier replay left. Simulation only.
-- **Output:** one block per result (`mola`, `rtabmap-odom`, `rtabmap-map`, `rtabmap-final`):
-  the poses and the time they cover, the horizontal, height and heading error (median, 95 %,
-  largest), the jumps above 0.5 m, the processor cores needed at real time, and the targets of
-  docs/PLAN.md 1.4 met and MISSED. Written to `survey/compare.txt`.
-- **How to read it:** each method's first pose is placed on the true pose; the error is what the
-  method adds after that. `rtabmap-map` is what a drone would fly on; `rtabmap-final` is what a
-  map would be built from. Cores above the number of free cores on the computer mean the method
-  cannot keep up while Gazebo runs.
-- **If a method says FAILED or "no result":** its log is `survey/compare/<method>/log.txt`.
-  "is not installed": run `./run setup` again. MOLA "not found in the rosbag": the topic is not in
-  the recording (`ros2 bag info ~/survey_logs/latest/survey/raw`). RTAB-Map with no poses: look
-  for "waiting for IMU" or TF errors in its log.
 - **One clock (step 4): a node on the wrong clock.** Since step 4 every node uses Gazebo's time.
   `ros2 topic hz /clock` must show a rate (the `clock` part in the sim tab). `ros2 param get
   /drone/flat_map use_sim_time` (or any node) must say True. A node on the computer's clock
   shows transforms "from the future" or "earlier than all the data in the transform cache" all
   the time, or its timers never fire while /clock is missing. MAVROS: "TM: Time jump detected"
   every 51 s was seen on both robots in run 20261216_104334 with no effect: what counts is the
-  pose's age at PX4, `.venv-px4/bin/python tools/px4why.py external/PX4-Autopilot FROM TO`
-  ("SLAM age at PX4 ms"; steady 20 to 30 ms is right; jumps or a negative age are wrong).
+  pose's age at PX4 (PX4's log, `vehicle_visual_odometry` against `vehicle_local_position`;
+  steady 20 to 30 ms is right; jumps or a negative age are wrong).
 - **"... has a publisher, but no message reached this node" (drone_frames, slam_to_px4).** The
   startup race of run 20261216_134751: the node is matched to MAVROS's topic but gets nothing
   (`ros2 topic hz` on the same topic shows a rate). The node makes its subscription again by
@@ -616,14 +600,15 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   version (step 5a is not yet checked in a run on Lyrical 3.7.0). A pose there but mola_frames
   still waits: the odometry (drone/odom -> drone/base_link, robot_localization) has no transform
   at MOLA's moment; `ros2 run tf2_ros tf2_echo drone/odom drone/base_link`. A pose that runs away
-  at the start: the lidar's mount height (LIDAR_POSE_Z, 0.30 m) or the IMU topic is wrong.
+  at the start: the lidar's mount height (LIDAR_POSE_Z: hardware.yaml drone.lidar_3d.mount) or the IMU topic is wrong.
 - **The drone's map (step 5a) has walls in the wrong place, or no walls.** flat_map only draws
   the slice at MOLA's pose; it does not correct the pose. Walls doubled or bent: MOLA's pose
   drifted (compare drone_truth.csv). No walls: `ros2 topic hz /drone/scan` (the slice) and
   flat_map's report lines ("dropped": the TF at the scan's moment was not there).
 - **The drone tilts hard, falls, "Imbalanced propeller", "Attitude failure".** A strike, or bad
-  control? `.venv/bin/python tools/near_solid.py RUN FROM TO` gives the true gap to the nearest
-  solid: near 0.5 m (the propeller tips) just before the tilt is a strike. Then compare the true
+  control? The true pose in `drone_truth_sim.csv` against the warehouse's solids gives the gap
+  to the nearest solid: near 0.5 m (the propeller tips) just before the tilt is a strike (step
+  G1 makes this a command, `./run clearance`). Then compare the true
   and the SLAM position in drone_truth.csv: a position error of the size of the gap that was
   lost means the drone flew on a wrong position (run 20261216_104334: 0.8 m, after slam_toolbox's
   heading went 11 deg wrong).

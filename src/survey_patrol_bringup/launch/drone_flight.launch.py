@@ -19,15 +19,28 @@ this only after the odometry exists (lesson 6).
 """
 
 import os
+import tempfile
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterFile
-from survey_patrol import nav2_container, sim_clock
+from survey_patrol import hardware, nav2_container, sim_clock
 
 NS = "drone"
+
+
+def nav2_file(share):
+    """config/nav2_drone.yaml with the drone's size and speed limits from hardware.yaml, written
+    to a file of its own (the logs folder, else the temporary folder)."""
+    with open(os.path.join(share, "config", "nav2_drone.yaml")) as handle:
+        text = hardware.nav2_params(handle.read(), hardware.load(), NS)
+    folder = os.environ.get("SURVEY_LOG_DIR") or tempfile.gettempdir()
+    out = os.path.join(folder, "nav2_drone.yaml")
+    with open(out, "w") as handle:
+        handle.write(text)
+    return out
 
 
 def _nodes(context):
@@ -35,7 +48,7 @@ def _nodes(context):
     auto_takeoff = context.launch_configurations["auto_takeoff"].lower() in ("1", "true")
     share = get_package_share_directory("survey_patrol_bringup")
     # $(find-pkg-share ...) in the file (bt_navigator's behaviour trees) needs substitution
-    params = ParameterFile(os.path.join(share, "config", "nav2_drone.yaml"), allow_substs=True)
+    params = ParameterFile(nav2_file(share), allow_substs=True)
     common = dict(sim_clock.PARAMS)
     nodes = [nav2_container.container(NS, params, common)]
     # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)

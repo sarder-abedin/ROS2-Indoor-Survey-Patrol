@@ -1,0 +1,125 @@
+"""hardware.yaml (docs/PLAN.md 0.9): one file for the simulation and the real robots."""
+import math
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from conftest import REPO
+from test_drone_config import launch_module
+
+from survey_patrol import hardware
+
+MODELS = os.path.join(REPO, "src", "survey_patrol_bringup", "models")
+TEMPLATE = os.path.join(MODELS, "x500_survey", "model.sdf.in")
+
+
+def changed(tmp_path, monkeypatch, edit):
+    """A copy of hardware.yaml with edit(dict) applied, used from now on."""
+    hw = yaml.safe_load(open(os.path.join(REPO, "hardware.yaml")))
+    edit(hw)
+    out = tmp_path / "hardware.yaml"
+    out.write_text(yaml.safe_dump(hw))
+    monkeypatch.setenv("SURVEY_HARDWARE", str(out))
+    return out
+
+
+def test_the_repositorys_file_is_valid():
+    hw = hardware.load(os.path.join(REPO, "hardware.yaml"))
+    assert hw["drone"]["lidar_3d"]["rate"] > 0
+    assert hardware.problems(hw) == []
+
+
+def test_bad_values_are_all_listed(tmp_path, monkeypatch):
+    def edit(hw):
+        hw["drone"]["lidar_3d"]["range"] = [5.0, 1.0]
+        hw["drone"]["camera"]["horizontal_fov"] = 200
+        del hw["drone"]["limits"]["speed"]
+    changed(tmp_path, monkeypatch, edit)
+    with pytest.raises(hardware.HardwareError) as err:
+        hardware.load()
+    text = str(err.value)
+    assert "drone.lidar_3d.range" in text and "drone.camera.horizontal_fov" in text
+    assert "drone.limits.speed: missing" in text
+
+
+def test_a_lidar_mount_that_mola_cannot_take_is_refused(tmp_path, monkeypatch):
+    changed(tmp_path, monkeypatch, lambda hw: hw["drone"]["lidar_3d"].update(
+        mount=[0.05, 0, 0.3, 0, 0, 0]))
+    with pytest.raises(hardware.HardwareError, match="only a lidar straight above"):
+        hardware.load()
+
+
+def test_guesses_come_from_the_comments(tmp_path):
+    f = tmp_path / "h.yaml"
+    f.write_text("drone:\n  body:\n    mass: 2.0   # guess: weigh it\n"
+                 "    width: 0.7  # datasheet\n  limits:\n    speed: 1  # Guess\n")
+    assert hardware.guesses(str(f)) == ["drone.body.mass", "drone.limits.speed"]
+
+
+def test_the_drone_model_is_built_from_the_file(tmp_path, monkeypatch):
+    template = open(TEMPLATE).read()
+    sdf = hardware.drone_sdf(hardware.load(), template)
+    assert "${" not in sdf and "$" not in sdf.replace("$(", "")
+    # a changed mount and noise move the sensor in the model, with no other change
+    changed(tmp_path, monkeypatch, lambda hw: hw["drone"]["lidar_3d"].update(
+        mount=[0, 0, 0.42, 0, 0, 0], noise=0.01, rate=20))
+    sdf = hardware.drone_sdf(hardware.load(), template)
+    link = sdf[sdf.index('<link name="lidar3d_link">'):]
+    assert re.search(r'<pose relative_to="base_link">0 0 0.42 0 0 0</pose>', link)
+    assert "<stddev>0.01</stddev>" in link and "<update_rate>20</update_rate>" in link
+
+
+def test_settings_builds_the_models(tmp_path, monkeypatch):
+    out = tmp_path / "models"
+    import shutil
+    shutil.copytree(MODELS, out, ignore=shutil.ignore_patterns("model.sdf"))
+    import settings
+    monkeypatch.setattr(settings, "MODELS_DIR", str(out))
+    assert settings.build_models(hardware.load()) == ["x500_survey"]
+    assert (out / "x500_survey" / "model.sdf").read_text().startswith("<?xml")
+    done = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "settings.py"),
+                           "models"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "still a guess" in done.stdout
+
+
+def test_the_launch_files_take_the_mounts_from_the_file(tmp_path, monkeypatch):
+    changed(tmp_path, monkeypatch, lambda hw: (
+        hw["drone"]["lidar_3d"].update(mount=[0, 0, 0.42, 0, 0, 0], horizontal_samples=1024,
+                                       rate=20),
+        hw["drone"]["camera"].update(mount=[0.2, 0, 0.1, 0, 0, 0], horizontal_fov=90)))
+    slam = launch_module("drone_slam.launch.py")
+    assert slam.LIDAR_Z_M == 0.42
+    p = slam.slice_params(2.0)
+    assert p["angle_increment"] == pytest.approx(2 * math.pi / 1024)
+    assert p["scan_time"] == pytest.approx(0.05)
+    cam = launch_module("drone_survey.launch.py").camera_params(hardware.load())
+    assert cam["camera_xyz"] == pytest.approx([0.21233, -0.03, 0.11878])
+    assert cam["colour_hfov"] == pytest.approx(math.pi / 2)
+
+
+def test_nav2_gets_the_drones_size_and_limits(tmp_path, monkeypatch):
+    changed(tmp_path, monkeypatch, lambda hw: (
+        hw["drone"]["body"].update(width_with_props=1.0, safety_margin=0.2),
+        hw["drone"]["limits"].update(speed=0.2, yaw_rate=45)))
+    text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
+                             "nav2_drone.yaml")).read()
+    root = yaml.safe_load(hardware.nav2_params(text, hardware.load(), "drone"))["/**"]
+    for costmap in ("local_costmap", "global_costmap"):
+        assert root[costmap][costmap]["ros__parameters"]["robot_radius"] == pytest.approx(0.7)
+    follow = root["controller_server"]["ros__parameters"]["FollowPath"]
+    assert follow["vx_max"] == 0.2 and follow["vy_max"] == 0.2 and follow["vx_min"] == -0.2
+    assert follow["wz_max"] == pytest.approx(math.pi / 4, abs=1e-4)
+    # the behaviour trees' $(find-pkg-share ...) stays for the launch to fill in
+    assert "$(find-pkg-share" in hardware.nav2_params(text, hardware.load(), "drone")
+
+
+def test_no_drone_mount_is_written_in_the_launch_files():
+    # rule 9: the mounts come from hardware.yaml, never typed in a second place
+    for name in ("drone_slam.launch.py", "drone_survey.launch.py"):
+        code = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch", name)).read()
+        assert "0.30" not in code and "0.242" not in code and "0.13233" not in code, name

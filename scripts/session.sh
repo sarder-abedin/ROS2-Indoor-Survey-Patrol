@@ -40,6 +40,8 @@ if ! settings="$(python3 "$S/settings.py" env "$@")"; then
 fi
 eval "$settings"
 python3 "$S/settings.py" check >/dev/null || { echo "Nothing was started." >&2; exit 2; }
+# the Gazebo models from hardware.yaml (docs/PLAN.md 0.9); it lists the values still a guess
+python3 "$S/settings.py" models || { echo "Nothing was started." >&2; exit 2; }
 
 if [ -z "${DRY_RUN:-}" ]; then
     if ! command -v tmux >/dev/null 2>&1; then
@@ -72,14 +74,6 @@ if [ -z "${DRY_RUN:-}" ]; then
     # same names as the new ones: a second planner, a second pose sent to PX4.
     if old="$(pgrep -a -f '__ns:=/(drone|rover)( |$)')"; then
         echo "ROS nodes of an earlier run are still alive in /drone or /rover. Nothing was started:" >&2
-        echo "$old" | cut -c1-160 >&2
-        echo "Run ./run stop (it stops them), then ./run again." >&2
-        exit 1
-    fi
-    # Nodes of an earlier ./run compare use the drone's frame names (drone/base_link): left alive,
-    # they give the live drone a second position (run 20261216_090311: the drone did not fly).
-    if old="$(pgrep -a -f 'compare_rtabmap\.launch|imu_filter_madgwick_node|rtabmap_util/imu_to_tf|rtabmap_odom/icp_odometry|rtabmap_slam/rtabmap|mola-lidar-odometry-cli')"; then
-        echo "Programs of an earlier ./run compare are still alive. Nothing was started:" >&2
         echo "$old" | cut -c1-160 >&2
         echo "Run ./run stop (it stops them), then ./run again." >&2
         exit 1

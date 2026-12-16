@@ -193,6 +193,32 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16: step C (remove unused code). Gone: `./run compare` with `screening/compare.py`,
+  `compare_rtabmap.launch.py`, the `pose_recorder` node and their tests (the comparison chose
+  MOLA in step 3; nothing in the survey uses it); the RTAB-Map, IMU-filter and offline-MOLA
+  dependencies; the start and stop guards for the comparison's programs; `tools/px4why.py` and
+  `tools/near_solid.py` (one-off diagnosis of run 20261216_104334); `screening/assets.pinhole`
+  (the same as `survey_patrol/survey.intrinsics`). `./run RECORD_RAW=1` stays: step S2 replays
+  its recording into the drone's software without Gazebo.
+- 2026-12-16: step S1 (docs/PLAN.md 0.9): `hardware.yaml` is read. `survey_patrol/hardware.py`
+  checks it; `./run` builds the drone's Gazebo model from it (`models/x500_survey/model.sdf.in`;
+  `model.sdf` is now made, not stored) and prints the values still a guess. The drone's launch
+  files take the lidar mount, rate, beams and range, the camera, and Nav2's size and speeds from
+  it. The values are today's, so a run should behave as before. Checklist: `docs/CHECKLIST.md`.
+- 2026-12-16: the goal is now real robots in real buildings (docs/PLAN.md part 0). The plan
+  lists the gaps between today's design and real hardware (P1 to P11: sim-only parts in the
+  robot launch, one computer, mounts from the Gazebo model, no battery, no flight safety
+  limits, a changing world, no truth, a detector trained on Gazebo pictures, the rover's SLAM
+  in aisles, no hardware list), four new rules, and new steps S, N, B, F, H0 and X1 to X5. Step R
+  is rewritten: the rover finds its place with AMCL on the drone's map, and stops taking goals
+  when it is unsure. New check tool: `tools/aisle_check.py` (simulation only: can the rover's
+  lidar fix its place along an aisle on a given map). PLAN.md 0.7: the real system has three
+  computers (ground PC, drone, rover); each program has one home, and only small topics and
+  files cross the Wi-Fi. PLAN.md 0.8: the hardware: the rover is a Waveshare UGV Rover (no
+  PX4: ESP32 speed control, Raspberry Pi, D500 lidar), the drone a Holybro X500 V2. New step U:
+  the UGV Rover in simulation, driven on cmd_vel, before step R. PLAN.md 0.9: one hardware
+  file, `hardware.yaml` (a draft; not read by the code yet), for the simulation and the real
+  robots; step S1 connects it.
 - 2026-12-16: step 5a's first full run (20261216_140256, gen1) passed: the drone surveyed on
   MOLA's position, landed and saved its map; 0.02 m median and 0.04 m 95 % at the pictures,
   mapcheck GOOD. The run before it sat on the dock (a ROS 2 startup race: drone_frames and
@@ -680,12 +706,17 @@ Newest first:
 
 ### Next step
 
+0. Step S1: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end; the
+   start prints "models built from .../hardware.yaml" and the guesses. It should behave as the
+   last gen1 run. Then step C (remove unused code).
 1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then
    `./run WAREHOUSE=gen2 SURVEY=1` and `./run WAREHOUSE=gen3 SURVEY=1`, each to the end
    ("survey: the survey is done"), then `./run stop`, `./run timing` and
    `./run mapcheck ~/survey_logs/latest/survey/map.yaml`. Once in each flight: `top`, mola-cli at
    most 200 % (2 of 16 threads).
-2. Then L, R, 2b, K, G1 .. G4, in that order.
+2. Then the order of docs/PLAN.md part 0.6: S (split the robot software from the simulation),
+   R with L (the rover on the drone's map), G3 (emergency stop), H0 (the hardware list: your
+   decision), N, B, F, then the rest.
 3. Checks that can run at any time: a recorded run in gen1 and gen3
    (`./run WAREHOUSE=gen1 SURVEY=1 RECORD_RAW=1`, then `./run stop`, then `./run compare`).
 

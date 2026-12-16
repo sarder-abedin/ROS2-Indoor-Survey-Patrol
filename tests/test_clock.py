@@ -13,9 +13,7 @@ from survey_patrol import sim_clock
 
 BRINGUP = os.path.join(REPO, "src", "survey_patrol_bringup")
 NODES = os.path.join(REPO, "src", "survey_patrol", "survey_patrol")
-# compare_rtabmap.launch.py replays a recording and sets use_sim_time itself (step 3)
-LAUNCHES = sorted(p for p in glob.glob(os.path.join(BRINGUP, "launch", "*.launch.py"))
-                  if not p.endswith("compare_rtabmap.launch.py"))
+LAUNCHES = sorted(glob.glob(os.path.join(BRINGUP, "launch", "*.launch.py")))
 
 
 def test_the_simulation_runs_on_gazebos_time():

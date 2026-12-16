@@ -13,6 +13,8 @@
     settings.py warehouse <key>        a path of the chosen warehouse: source (its description),
                                        sdf, dataset_sdf, docks, assets; world_dir: sdf's folder
     settings.py check                  check everything; exit 1 with the reason
+    settings.py models                 build the Gazebo models from hardware.yaml (model.sdf from
+                                       model.sdf.in), list hardware.yaml's guesses
     settings.py world                  Gazebo's world name (its clock: /world/<name>/clock)
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
@@ -35,6 +37,8 @@ BRINGUP = os.path.join(REPO, "src", "survey_patrol_bringup")
 DEFAULT_FILE = os.path.join(REPO, "scenario.yaml")
 sys.path.insert(0, os.path.join(BRINGUP, "scripts"))
 import make_warehouse  # noqa: E402  (the warehouses' files: one place says where they are)
+sys.path.insert(0, os.path.join(REPO, "src", "survey_patrol"))
+from survey_patrol import hardware  # noqa: E402  (hardware.yaml: what the robots are)
 MODELS_DIR = os.path.join(BRINGUP, "models")
 WORLD = "warehouse"
 
@@ -152,6 +156,35 @@ def docks(path=None):
             for d in data["docks"]}
 
 
+def _is_model(name):
+    """A robot model: its model.sdf, or the template it is built from (settings.py models)."""
+    return any(os.path.isfile(os.path.join(MODELS_DIR, name, f))
+               for f in ("model.sdf", "model.sdf.in"))
+
+
+TEMPLATED = {"x500_survey": hardware.drone_sdf}   # the models built from hardware.yaml
+
+
+def build_models(hw):
+    """model.sdf from model.sdf.in, with hardware.yaml's values, for every templated model.
+    Returns the models built."""
+    built = []
+    for name in sorted(os.listdir(MODELS_DIR)):
+        template = os.path.join(MODELS_DIR, name, "model.sdf.in")
+        if not os.path.isfile(template):
+            continue
+        if name not in TEMPLATED:
+            raise SettingsError(f"{template}: no builder for it in settings.py TEMPLATED")
+        with open(template) as handle:
+            text = TEMPLATED[name](hw, handle.read())
+        out = os.path.join(MODELS_DIR, name, "model.sdf")
+        with open(out + ".tmp", "w") as handle:
+            handle.write(text)
+        os.replace(out + ".tmp", out)
+        built.append(name)
+    return built
+
+
 def _fleet(fleet, path, known_docks):
     if not isinstance(fleet, dict) or set(fleet) != set(ROLES):
         raise SettingsError(f"{path}: fleet must name exactly {sorted(ROLES)} "
@@ -161,9 +194,8 @@ def _fleet(fleet, path, known_docks):
         if not isinstance(entry, dict) or set(entry) != {"model", "dock"}:
             raise SettingsError(f"{path}: fleet.{vid} needs exactly model and dock.")
         model, dock = str(entry["model"]), str(entry["dock"])
-        if not os.path.isfile(os.path.join(MODELS_DIR, model, "model.sdf")):
-            have = sorted(d for d in os.listdir(MODELS_DIR)
-                          if os.path.isfile(os.path.join(MODELS_DIR, d, "model.sdf")))
+        if not _is_model(model):
+            have = sorted(d for d in os.listdir(MODELS_DIR) if _is_model(d))
             raise SettingsError(f"{path}: fleet.{vid}.model {model!r} is not in "
                                 f"src/survey_patrol_bringup/models (have: {', '.join(have)}).")
         if dock not in known_docks:
@@ -363,6 +395,7 @@ def main(argv=None):
     e.add_argument("overrides", nargs="*")
     sub.add_parser("ids")
     sub.add_parser("check")
+    sub.add_parser("models")
     sub.add_parser("world")
     sub.add_parser("rover_map")
     sub.add_parser("rover_start")
@@ -376,6 +409,23 @@ def main(argv=None):
     b = sub.add_parser("bridge")
     b.add_argument("id")
     args = parser.parse_args(argv)
+    if args.cmd == "models":
+        try:
+            hw = hardware.load()
+        except hardware.HardwareError as exc:
+            print(f"hardware.yaml: {exc}", file=sys.stderr)
+            return 2
+        try:
+            built = build_models(hw)
+        except SettingsError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        print(f"models built from {hardware.path()}: {', '.join(built)}")
+        guessed = hardware.guesses()
+        if guessed:
+            print(f"hardware.yaml: {len(guessed)} value(s) still a guess (measure them on the "
+                  f"real robots): {', '.join(guessed)}")
+        return 0
     try:
         settings = load(args.file, getattr(args, "overrides", ()))
         fleet = settings["fleet"]

@@ -12,11 +12,11 @@
                                                     map, with its origin: /drone/survey/cloud
                                                     (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
-* with record_raw:=true only (docs/PLAN.md part 1, step 3):
+* with record_raw:=true only:
   (/drone/imu/raw, the IMU without Gazebo's true orientation: the slam_drone part)
   rosbag2, a second recording                       the raw sensors into <out_dir>/raw (MCAP,
-                                                    zstd): RAW_RECORDED. ./run compare replays
-                                                    it through the 3D methods.
+                                                    zstd): RAW_RECORDED. Step S2 replays it into
+                                                    the drone's software with no Gazebo.
 * survey_mission (survey_patrol)                    the order: explore, save the map, back to the
                                                     dock, land. When it ends, this launch ends,
                                                     and rosbag2 closes the recording.
@@ -25,6 +25,7 @@ Frames and topics as in the flight (launch/drone_flight.launch.py): namespace /d
 drone/..., /tf not remapped.
 """
 
+import math
 import os
 
 import yaml
@@ -35,7 +36,7 @@ from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, Op
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
-from survey_patrol import sim_clock
+from survey_patrol import hardware, sim_clock
 
 NS = "drone"
 # What rosbag2 records: everything survey_camera gives per picture, the story and the lidar
@@ -82,7 +83,7 @@ def warehouse_yaml(context, share):
     return given or os.path.join(share, "worlds", "warehouse.yaml")
 
 
-# The raw recording (record_raw:=true): what a 3D method needs, as the sensors gave it, in Gazebo's
+# The raw recording (record_raw:=true): what MOLA needs, as the sensors gave it, in Gazebo's
 # time: the lidar cloud in drone/lidar3d_link, the IMU without its true orientation, Gazebo's clock
 # (the replay plays it as /clock), and the true pose (for the score only; no method reads it).
 # About 5 MB/s before compression (an estimate: 16384 points of about 32 bytes, 10 a second).
@@ -104,6 +105,16 @@ def bag_command(out_dir):
     # --use-sim-time: each message's record time is Gazebo's too, as its stamp (step 4)
     return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap",
             "--use-sim-time", "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
+
+
+def camera_params(hw):
+    """survey_camera's camera, from hardware.yaml."""
+    cam = hw[NS]["camera"]
+    return {"camera_xyz": hardware.camera_lens(hw, NS),
+            "colour_width": cam["width"], "colour_height": cam["height"],
+            "colour_hfov": math.radians(cam["horizontal_fov"]),
+            "depth_width": cam["depth_width"], "depth_height": cam["depth_height"],
+            "depth_hfov": math.radians(cam["depth_horizontal_fov"])}
 
 
 def _nodes(context):
@@ -130,7 +141,8 @@ def _nodes(context):
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                                   "node_names": ["map_saver"]}]),
         Node(package="survey_patrol", executable="survey_camera", namespace=NS, output="screen",
-             parameters=[common, {"timing_csv": context.launch_configurations["timing_csv"]}]),
+             parameters=[common, camera_params(hardware.load()),
+                         {"timing_csv": context.launch_configurations["timing_csv"]}]),
         Node(package="survey_patrol", executable="survey_cloud", namespace=NS, output="screen",
              parameters=[common]),
         ExecuteProcess(cmd=bag_command(out_dir), name="survey_bag", output="screen"),
