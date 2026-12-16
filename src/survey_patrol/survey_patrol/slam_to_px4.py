@@ -1,7 +1,8 @@
 """Sends the drone's SLAM pose to PX4 as "external vision", and says when PX4 uses it (step 2).
 
-  in   /tf                         <id>/map -> <id>/base_link: slam_toolbox (map -> odom) and
-                                   robot_localization (odom -> base_link)
+  in   /tf                         <id>/map -> <id>/base_link: the SLAM's map -> odom (the
+                                   drone: MOLA, through mola_frames; the rover: slam_toolbox)
+                                   and robot_localization (odom -> base_link)
        mavros/local_position/pose  geometry_msgs/PoseStamped  PX4's own position
   out  mavros/vision_pose/pose     geometry_msgs/PoseStamped  the SLAM pose, rate_hz times a
                                    second. MAVROS's vision_pose plugin sends it to PX4
@@ -123,7 +124,8 @@ class SlamToPx4(Node):
     def report(self):
         if self.slam is None:
             self.get_logger().info(f"still no SLAM pose ({self.map_frame} -> {self.base_frame}):"
-                                   " is slam_toolbox active? (the slam_drone part)")
+                                   " is the SLAM running? (the slam_drone part: MOLA,"
+                                   " mola_frames)")
             return
         x, y, yaw = self.slam
         self.get_logger().info(f"SLAM pose ({x:.2f}, {y:.2f}) m, {math.degrees(yaw):.0f} deg; "

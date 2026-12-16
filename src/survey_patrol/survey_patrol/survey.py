@@ -24,24 +24,23 @@ class Survey:
         to_dock      explore_lite has none left (or time is up): Nav2 goes back to the start,
                      the dock (0, 0 in the map)
         landing      the pilot lands it (not with lands=False: the rover, docs/PLAN.md)
-        settling     landed: the drone's SLAM takes no more scans ("pause_slam"); this waits
-                     settle_s, so that slam_toolbox's map (updated each 5 s) and its pose graph
-                     both have the last scans
+        settling     landed: the drone's flat map takes no more scans ("freeze_map"); this
+                     waits settle_s, so that the published map (flat_map: each 1 s) has the
+                     last scans
         saving_map   Nav2's map_saver saves the map
         done         the survey is over (the recording is closed)
 
-    The map is saved at the end, not before the way back: then the saved map, slam_toolbox's
-    last pose graph (in the recording) and every keyframe are from one and the same SLAM state.
-    The shared map moves each keyframe as SLAM moved its own pose (screening/shared_map.py).
-    Landed, the drone's SLAM must take no more scans: on the dock its slice sees the rover
-    and the floor, and its pose ran away (run 20261208_110328: 51 deg, then 190 m).
+    The map is saved at the end, not before the way back: then the saved map holds every
+    scan of the flight. Landed, the drone's flat map must take no more scans: on the dock its
+    lidar slice sees the rover and the floor (run 20261208_110328: slam_toolbox's pose then
+    ran away, 51 deg and 190 m; MOLA uses the full 3D cloud, but the slice is still wrong).
 
     Feed it what happens (map_area, explore_status, pilot, map_saved, dock_reached) and call
     tick(t): it returns the actions to do now, by name:
         "stop_explore"  tell explore_lite to stop (time is up)
         "go_dock"       send Nav2 the dock as goal
         "land"          ask the pilot to land
-        "pause_slam"    tell slam_toolbox to take no more scans
+        "freeze_map"    tell the drone's flat_map to take no more scans
         "save_map"      ask map_saver to save the map
         "done"          the survey is over
     take_lines() returns the story lines for the scenario tab.
@@ -174,9 +173,9 @@ class Survey:
 
     def _settle(self):
         self.state = "settling"
-        self.lines.append("the drone's SLAM takes no more scans; the map is saved in "
+        self.lines.append("the drone's flat map takes no more scans; the map is saved in "
                           f"{self.settle_s:.0f} s")
-        self.actions.append("pause_slam")
+        self.actions.append("freeze_map")
 
 
 class Keyframes:

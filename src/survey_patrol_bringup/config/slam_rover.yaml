@@ -2,9 +2,13 @@
 # option B): the rover maps the floor level with its 2D lidar (0.26 m above the floor) while the
 # drone maps the upper levels.
 #
-# The same as config/slam_drone.yaml (slam_toolbox 2.10.0's standard online settings), except:
+# slam_toolbox 2.10.0's own standard online settings (config/mapper_params_online_async.yaml),
+# copied unchanged, except these (the drone used the same file until step 5a; it now uses MOLA):
 #   frames, topics      the rover's: rover/*, the scan /rover/localization/scan (rover_scan:
 #                       stamped now, frame rover/lidar_link), the map /rover/map
+#   map_name            the default is the absolute /map, whatever the namespace (lesson 5)
+#   use_lifecycle_manager false   scripts/slam_activate.sh configures and activates it, and keeps
+#                       asking until it is active (a one-shot request can be lost)
 #   max_laser_range 12  the rover's lidar range (scan_odometry's range_max)
 # The map frame: slam_toolbox puts its first node at the odometry's pose, and the rover's
 # odometry starts at the rover's dock in the drone's map frame (ekf initial_state,

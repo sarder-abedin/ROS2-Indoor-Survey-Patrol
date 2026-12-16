@@ -19,7 +19,8 @@ node uses Gazebo's time (survey_patrol/sim_clock.py); before, the cloud got the 
 The tilt is PX4's latest, not the one at the cloud's moment: at most one PX4 message (about
 20 ms) apart.
 
-Glue only: the slice is pointcloud_to_laserscan's, the map slam_toolbox's.
+Glue only: the slice is pointcloud_to_laserscan's, the map flat_map's (step 5a; the position is
+MOLA's, from the full 3D cloud).
 """
 
 import math

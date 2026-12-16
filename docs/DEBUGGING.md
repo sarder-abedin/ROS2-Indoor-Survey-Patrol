@@ -597,12 +597,25 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
   for "waiting for IMU" or TF errors in its log.
 - **One clock (step 4): a node on the wrong clock.** Since step 4 every node uses Gazebo's time.
   `ros2 topic hz /clock` must show a rate (the `clock` part in the sim tab). `ros2 param get
-  /drone/slam_toolbox use_sim_time` (or any node) must say True. A node on the computer's clock
+  /drone/flat_map use_sim_time` (or any node) must say True. A node on the computer's clock
   shows transforms "from the future" or "earlier than all the data in the transform cache" all
   the time, or its timers never fire while /clock is missing. MAVROS: "TM: Time jump detected"
   every 51 s was seen on both robots in run 20261216_104334 with no effect: what counts is the
   pose's age at PX4, `.venv-px4/bin/python tools/px4why.py external/PX4-Autopilot FROM TO`
   ("SLAM age at PX4 ms"; steady 20 to 30 ms is right; jumps or a negative age are wrong).
+- **The drone does not take off after step 5a: "still no SLAM pose ... MOLA, mola_frames".**
+  mola_frames publishes drone/map -> drone/odom only after MOLA's first pose. Check, in the
+  slam_drone part's log: MOLA's process (`mola-cli`) is up; `ros2 topic hz /drone/imu/raw` and
+  `/drone/points` show a rate; `ros2 run tf2_ros tf2_echo drone/mola_map drone/mola_base_link`
+  shows a pose. No pose there: MOLA's launch arguments or frame names do not fit this MOLA
+  version (step 5a is not yet checked in a run on Lyrical 3.7.0). A pose there but mola_frames
+  still waits: the odometry (drone/odom -> drone/base_link, robot_localization) has no transform
+  at MOLA's moment; `ros2 run tf2_ros tf2_echo drone/odom drone/base_link`. A pose that runs away
+  at the start: the lidar's mount height (LIDAR_POSE_Z, 0.30 m) or the IMU topic is wrong.
+- **The drone's map (step 5a) has walls in the wrong place, or no walls.** flat_map only draws
+  the slice at MOLA's pose; it does not correct the pose. Walls doubled or bent: MOLA's pose
+  drifted (compare drone_truth.csv). No walls: `ros2 topic hz /drone/scan` (the slice) and
+  flat_map's report lines ("dropped": the TF at the scan's moment was not there).
 - **The drone tilts hard, falls, "Imbalanced propeller", "Attitude failure".** A strike, or bad
   control? `.venv/bin/python tools/near_solid.py RUN FROM TO` gives the true gap to the nearest
   solid: near 0.5 m (the propeller tips) just before the tilt is a strike. Then compare the true

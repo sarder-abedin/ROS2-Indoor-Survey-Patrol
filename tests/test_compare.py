@@ -177,8 +177,8 @@ def test_the_imu_bridge_entry_is_lazy_and_named_for_the_cleaner():
 def imu_module():
     node = types.ModuleType("rclpy.node")
     node.Node = object
-    stand_ins = {m: mock.MagicMock() for m in ("rclpy", "rclpy.qos", "sensor_msgs",
-                                               "sensor_msgs.msg")}
+    stand_ins = {m: mock.MagicMock() for m in ("rclpy", "rclpy.qos", "rclpy.executors",
+                                               "sensor_msgs", "sensor_msgs.msg")}
     stand_ins["rclpy.node"] = node
     with mock.patch.dict(sys.modules, stand_ins):
         sys.modules.pop("survey_patrol.imu_without_truth", None)

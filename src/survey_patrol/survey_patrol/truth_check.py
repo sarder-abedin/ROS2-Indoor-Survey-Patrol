@@ -97,7 +97,10 @@ def main(args=None):
             self.warn_every_s = float(p("warn_every_s", 2.0).value)
             csv = os.path.expanduser(str(p("csv", "").value))
             prefix = self.get_namespace().strip("/")
-            self.map_frame, self.base_frame = f"{prefix}/map", f"{prefix}/base_link"
+            # the pose checked: map_frame -> base_frame (default: the robot's map and base_link;
+            # the drone's MOLA shadow, step 5a: drone/mola_map -> drone/mola_base_link)
+            self.map_frame = str(p("map_frame", "").value) or f"{prefix}/map"
+            self.base_frame = str(p("base_frame", "").value) or f"{prefix}/base_link"
             self.truth, self.truth_t = None, None
             self.worst = 0.0
             self.last_report = self.last_warn = time.monotonic()

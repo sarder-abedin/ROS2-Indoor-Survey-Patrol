@@ -13,7 +13,7 @@
                                                     (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
 * with record_raw:=true only (docs/PLAN.md part 1, step 3):
-  imu_without_truth (survey_patrol)                 the IMU without Gazebo's true orientation
+  (/drone/imu/raw, the IMU without Gazebo's true orientation: the slam_drone part)
   rosbag2, a second recording                       the raw sensors into <out_dir>/raw (MCAP,
                                                     zstd): RAW_RECORDED. ./run compare replays
                                                     it through the 3D methods.
@@ -38,13 +38,12 @@ from launch_ros.actions import Node
 from survey_patrol import sim_clock
 
 NS = "drone"
-# What rosbag2 records: everything survey_camera gives per picture, the story, the lidar
-# keyframes, and slam_toolbox's own poses: each new scan's pose at that moment (new_node_event)
-# and, after each loop closure, all of them as corrected (pose_graph). The shared map moves the
-# keyframes and the pictures as SLAM moved its poses (screening/shared_map.py).
+# What rosbag2 records: everything survey_camera gives per picture, the story and the lidar
+# keyframes. Since step 5a the drone's pose is MOLA's lidar odometry, which has no loop closure:
+# no pose is corrected later, so there is no pose graph to record (slam_toolbox's new_node_event
+# and pose_graph are gone; screening/shared_map.py keeps each keyframe where it was taken).
 RECORDED = ["survey/image", "survey/depth", "survey/camera_pose", "survey/camera_info",
-            "survey/depth_info", "survey/events", "survey/cloud", "survey/cloud_origin",
-            "slam_toolbox/new_node_event", "slam_toolbox/pose_graph"]
+            "survey/depth_info", "survey/events", "survey/cloud", "survey/cloud_origin"]
 
 
 def explore_params():
@@ -118,9 +117,8 @@ def _nodes(context):
                                         "floor_m2": floor_m2(warehouse_yaml(context, share))}])
     raw = []
     if is_true(context.launch_configurations["record_raw"]):
-        raw = [Node(package="survey_patrol", executable="imu_without_truth", namespace=NS,
-                    output="screen", parameters=[common]),
-               ExecuteProcess(cmd=raw_bag_command(out_dir), name="raw_bag", output="screen")]
+        # /drone/imu/raw comes from the slam_drone part (imu_without_truth, for MOLA too)
+        raw = [ExecuteProcess(cmd=raw_bag_command(out_dir), name="raw_bag", output="screen")]
     return [
         Node(package="explore_lite", executable="explore", name="explore_node", namespace=NS,
              output="screen", parameters=[explore_params()]),
