@@ -229,3 +229,95 @@ def test_the_survey_wait_limit_reads_the_settings_value(minutes, seconds):
                              capture_output=True, text=True)
         assert out.returncode == 0 and out.stderr == "", (name, out.stderr)
         assert out.stdout.strip() == str(seconds), (name, out.stdout)
+
+
+# -- step S2: the parts by machine, and the real mode (docs/PLAN.md 0.7) ------------------------
+
+def _parts(env, *args):
+    done = run(["python3", "scripts/settings.py", "parts", *args], env)
+    return done, [line.split("|") for line in done.stdout.splitlines()]
+
+
+def test_every_part_has_one_machine(sandbox):
+    env, _ = sandbox
+    done, parts = _parts(dict(env, SURVEY="1"), "sim")
+    assert done.returncode == 0, done.stderr
+    where = {part: machine for _, part, machine, _ in parts}
+    # Gazebo, its clock, its sensor bridges and the readiness check exist only in simulation
+    for part in ("sim", "clock", "bridge_drone", "bridge_rover", "readiness"):
+        assert where[part] == "sim", part
+    for part in ("link_drone", "slam_drone", "flight_drone", "survey_drone"):
+        assert where[part] == "drone", part
+    for part in ("link_rover", "odom_rover", "map_rover", "drive_rover", "dispatch_rover"):
+        assert where[part] == "rover", part
+    assert where["mission"] == "ground"
+
+
+def test_a_real_drone_runs_its_own_parts_with_its_drivers(sandbox):
+    env, _ = sandbox
+    done, parts = _parts(dict(env, SURVEY="1"), "real", "drone")
+    assert done.returncode == 0, done.stderr
+    names = [part for _, part, _, _ in parts]
+    assert names == ["drivers_drone", "link_drone", "slam_drone", "flight_drone", "survey_drone"]
+    assert all(machine == "drone" for _, _, machine, _ in parts)
+    # nothing of Gazebo: no simulator, no clock bridge, no sensor bridge
+    assert not any(cmd.split()[0] in ("sim.sh", "clock.sh", "bridge.sh") for *_, cmd in parts)
+
+
+def test_the_real_rover_is_refused_until_step_u(sandbox):
+    env, _ = sandbox
+    done, _ = _parts(env, "real", "rover")
+    assert done.returncode == 2 and "step U" in done.stderr and "no PX4" in done.stderr
+
+
+def test_the_ground_pc_runs_the_mission_only(sandbox):
+    env, _ = sandbox
+    done, parts = _parts(env, "real", "ground")
+    assert done.returncode == 0, done.stderr
+    assert [p[1] for p in parts] == ["mission"]
+    done, _ = _parts(dict(env, DISPATCH="0"), "real", "ground")
+    assert done.returncode == 2 and "nothing runs on the ground" in done.stderr
+    done, _ = _parts(env, "real")
+    assert done.returncode == 2 and "./run real drone|rover|ground" in done.stderr
+
+
+def test_run_real_checks_the_drivers_and_ports_before_it_starts(sandbox):
+    env, calls = sandbox
+    # hardware.yaml names no drone driver yet and this PC has no PX4 port: nothing starts
+    done = run(["./run", "real", "drone"], env)
+    assert done.returncode == 2, done.stdout
+    assert "drone.lidar_3d.driver is not set" in done.stderr
+    assert "drone.camera.driver is not set" in done.stderr
+    assert "/dev/ttyTHS1 is not there" in done.stderr
+    assert "Nothing was started" in done.stderr
+    assert "new-session" not in calls.read_text()
+
+
+def test_run_real_dry_run_lists_one_machine_on_the_computers_clock(sandbox):
+    env, _ = sandbox
+    done = run(["./run", "real", "drone"], dict(env, DRY_RUN="1"))
+    assert done.returncode == 0, done.stderr
+    assert "mode: real (drone)" in done.stdout
+    assert "tab drone: part drivers_drone:" in done.stdout
+    assert "wait_for_sim" not in done.stdout and "part sim:" not in done.stdout
+    assert "part link_rover:" not in done.stdout
+
+
+def test_the_real_link_and_drivers_come_from_hardware_yaml(sandbox, tmp_path):
+    env, _ = sandbox
+    hw = open(os.path.join(REPO, "hardware.yaml")).read()
+    hw = hw.replace("    driver: none                            # open (H0): must publish "
+                    "/drone/points",
+                    "    driver: livox_ros_driver2 msg_MID360_launch.py  # test: must publish "
+                    "/drone/points", 1)
+    assert "livox_ros_driver2" in hw
+    (tmp_path / "hw.yaml").write_text(hw)
+    env = dict(env, SURVEY_HARDWARE=str(tmp_path / "hw.yaml"), DRY_RUN="1")
+    done = run(["scripts/drivers.sh", "drone"], env)
+    assert done.returncode == 0, done.stderr
+    assert "WOULD RUN: ros2 launch livox_ros_driver2 msg_MID360_launch.py" in done.stdout
+    done = run(["scripts/link.sh", "drone"], dict(env, SURVEY_MODE="real"))
+    assert "fcu_url:=serial:///dev/ttyTHS1:921600" in done.stdout
+    assert "tgt_system:=1" in done.stdout
+    done = run(["scripts/link.sh", "drone"], env)          # simulation: PX4 SITL instance 1
+    assert "fcu_url:=udp://:14541@" in done.stdout and "tgt_system:=2" in done.stdout

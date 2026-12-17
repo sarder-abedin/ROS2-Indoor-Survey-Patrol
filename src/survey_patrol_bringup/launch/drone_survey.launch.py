@@ -13,10 +13,8 @@
                                                     (for the shared map, docs/PLAN.md)
 * rosbag2 (ros2 bag record)                         records those into <out_dir>/bag (MCAP)
 * with record_raw:=true only:
-  (/drone/imu/raw, the IMU without Gazebo's true orientation: the slam_drone part)
   rosbag2, a second recording                       the raw sensors into <out_dir>/raw (MCAP,
-                                                    zstd): RAW_RECORDED. Step S2 replays it into
-                                                    the drone's software with no Gazebo.
+                                                    zstd): raw_topics()
 * survey_mission (survey_patrol)                    the order: explore, save the map, back to the
                                                     dock, land. When it ends, this launch ends,
                                                     and rosbag2 closes the recording.
@@ -71,7 +69,9 @@ def explore_params():
 
 def floor_m2(world_yaml):
     """The warehouse's floor area inside its outer walls (worlds/warehouse.yaml `size`). Used only
-    for the "% mapped" lines."""
+    for the "% mapped" lines. In a real building it is not known: 0, and the lines give m2 only."""
+    if not sim_clock.SIM:
+        return 0.0
     with open(world_yaml) as handle:
         x, y = yaml.safe_load(handle)["size"]
     return float(x) * float(y)
@@ -83,18 +83,30 @@ def warehouse_yaml(context, share):
     return given or os.path.join(share, "worlds", "warehouse.yaml")
 
 
-# The raw recording (record_raw:=true): what MOLA needs, as the sensors gave it, in Gazebo's
-# time: the lidar cloud in drone/lidar3d_link, the IMU without its true orientation, Gazebo's clock
-# (the replay plays it as /clock), and the true pose (for the score only; no method reads it).
-# About 5 MB/s before compression (an estimate: 16384 points of about 32 bytes, 10 a second).
+# The raw recording (record_raw:=true): what MOLA needs, as the sensors gave it: the lidar cloud
+# in drone/lidar3d_link and the IMU. In simulation also Gazebo's clock (the replay plays it as
+# /clock) and the true pose (for the score only; no method reads it); the IMU is then the one
+# without Gazebo's true orientation. About 5 MB/s before compression (an estimate: 16384 points
+# of about 32 bytes, 10 a second).
 RAW_RECORDED = ["points", "imu/raw", "clock", "truth/pose"]
+
+
+def sim_time_flag():
+    """rosbag2's record time: Gazebo's in simulation (step 4), the computer's on a real robot."""
+    return ["--use-sim-time"] if sim_clock.SIM else []
+
+
+def raw_topics():
+    if sim_clock.SIM:
+        return [f"/{NS}/{t}" for t in RAW_RECORDED]
+    return [f"/{NS}/points", hardware.load()[NS]["imu"]["real_topic"]]
 
 
 def raw_bag_command(out_dir):
     # zstd_fast: rosbag2_storage_mcap's preset that compresses each chunk (zstd, fast level)
-    return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "raw"), "-s", "mcap",
-            "--use-sim-time", "--storage-preset-profile", "zstd_fast",
-            "--topics"] + [f"/{NS}/{t}" for t in RAW_RECORDED]
+    return (["ros2", "bag", "record", "-o", os.path.join(out_dir, "raw"), "-s", "mcap"]
+            + sim_time_flag() + ["--storage-preset-profile", "zstd_fast", "--topics"]
+            + raw_topics())
 
 
 def is_true(text):
@@ -102,9 +114,9 @@ def is_true(text):
 
 
 def bag_command(out_dir):
-    # --use-sim-time: each message's record time is Gazebo's too, as its stamp (step 4)
-    return ["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap",
-            "--use-sim-time", "--topics"] + [f"/{NS}/{t}" for t in RECORDED]
+    # in simulation each message's record time is Gazebo's too, as its stamp (step 4)
+    return (["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "-s", "mcap"]
+            + sim_time_flag() + ["--topics"] + [f"/{NS}/{t}" for t in RECORDED])
 
 
 def camera_params(hw):
@@ -128,7 +140,7 @@ def _nodes(context):
                                         "floor_m2": floor_m2(warehouse_yaml(context, share))}])
     raw = []
     if is_true(context.launch_configurations["record_raw"]):
-        # /drone/imu/raw comes from the slam_drone part (imu_without_truth, for MOLA too)
+        # in simulation /drone/imu/raw comes from the slam_drone part (imu_without_truth)
         raw = [ExecuteProcess(cmd=raw_bag_command(out_dir), name="raw_bag", output="screen")]
     return [
         Node(package="explore_lite", executable="explore", name="explore_node", namespace=NS,

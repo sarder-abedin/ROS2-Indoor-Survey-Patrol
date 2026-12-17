@@ -20,6 +20,10 @@
 # simulator. ./run stop ends it all.
 #
 #   ./run [NAME=value ...]   settings of scenario.yaml for this run, e.g. ./run HEADLESS=1
+#   ./run real <machine> [NAME=value ...]
+#                the real robots (docs/PLAN.md 0.7, step S2): only that machine's parts (drone,
+#                rover or ground), with the sensor drivers of hardware.yaml in place of Gazebo,
+#                on the computer's clock. It checks the drivers and the ports first.
 #   BUILD=0      do not rebuild the workspace first (colcon, a few seconds when nothing changed)
 #   DRY_RUN=1    print the tabs and their commands, start nothing
 #
@@ -32,6 +36,14 @@ S="$REPO/scripts"
 SOCKET="${SURVEY_TMUX_SOCKET:-survey}"     # the tests use their own: never a real run's
 SESSION=survey
 TMUX_CMD=(env -u TMUX tmux -L "$SOCKET")
+MODE=sim
+MACHINE=""
+if [ "${1:-}" = --real ]; then
+    MODE=real
+    MACHINE="${2:-}"
+    shift 2 || shift $#
+fi
+export SURVEY_MODE="$MODE"
 
 # The settings (scenario.yaml + NAME=value): checked now, before anything starts.
 if ! settings="$(python3 "$S/settings.py" env "$@")"; then
@@ -40,8 +52,21 @@ if ! settings="$(python3 "$S/settings.py" env "$@")"; then
 fi
 eval "$settings"
 python3 "$S/settings.py" check >/dev/null || { echo "Nothing was started." >&2; exit 2; }
-# the Gazebo models from hardware.yaml (docs/PLAN.md 0.9); it lists the values still a guess
-python3 "$S/settings.py" models || { echo "Nothing was started." >&2; exit 2; }
+# The parts of this run: "tab|part|machine|command" (settings.py parts: one table for both modes)
+if ! part_lines="$(python3 "$S/settings.py" parts "$MODE" ${MACHINE:+"$MACHINE"})"; then
+    echo "Nothing was started." >&2
+    exit 2
+fi
+if [ "$MODE" = sim ]; then
+    # the Gazebo models from hardware.yaml (docs/PLAN.md 0.9); it lists the values still a guess
+    python3 "$S/settings.py" models || { echo "Nothing was started." >&2; exit 2; }
+else
+    # the real drivers and ports (hardware.yaml): every problem at once, before anything starts
+    if ! python3 "$S/settings.py" realcheck "$MACHINE" && [ -z "${DRY_RUN:-}" ]; then
+        echo "Nothing was started: fix hardware.yaml or the connections (above)." >&2
+        exit 2
+    fi
+fi
 
 if [ -z "${DRY_RUN:-}" ]; then
     if ! command -v tmux >/dev/null 2>&1; then
@@ -59,13 +84,15 @@ if [ -z "${DRY_RUN:-}" ]; then
     missing=""
     case " $SURVEY_ENV_MISSING " in *" ros "*) missing+=" ROS-2-Lyrical" ;; esac
     case " $SURVEY_ENV_MISSING " in *" venv "*) missing+=" .venv" ;; esac
-    [ -x "$REPO/external/PX4-Autopilot/build/px4_sitl_default/bin/px4" ] || missing+=" PX4-build"
+    if [ "$MODE" = sim ]; then
+        [ -x "$REPO/external/PX4-Autopilot/build/px4_sitl_default/bin/px4" ] || missing+=" PX4-build"
+    fi
     if [ -n "$missing" ]; then
         echo "Not set up yet (missing:$missing). Run ./run setup, then ./run doctor." >&2
         exit 1
     fi
     # An earlier simulation that is still alive would get the new robots: old models, stale state.
-    if timeout 6 gz topic -l 2>/dev/null | grep -q '^/world/'; then
+    if [ "$MODE" = sim ] && timeout 6 gz topic -l 2>/dev/null | grep -q '^/world/'; then
         echo "A Gazebo simulation from an earlier run is still alive. Nothing was started." >&2
         echo "Run ./run stop, then ./run again." >&2
         exit 1
@@ -97,32 +124,17 @@ if [ -z "${DRY_RUN:-}" ] && [ "${BUILD:-1}" != 0 ]; then
     source "$REPO/install/setup.bash"
 fi
 
-# The parts: "tab|part|command". Every command but sim's waits for the simulator first.
-WAIT="$S/wait_for_sim.sh &&"
-PARTS=("sim|sim|$S/sim.sh")
-# Gazebo's clock on /clock: every node runs on it (docs/PLAN.md part 1, step 4)
-PARTS+=("sim|clock|$WAIT $S/clock.sh")
-while read -r id; do
-    [ -z "$id" ] && continue
-    PARTS+=("$id|bridge_$id|$WAIT $S/bridge.sh $id" "$id|link_$id|$WAIT $S/link.sh $id")
-    if [ "$id" = drone ]; then     # step 2: the drone maps and flies
-        PARTS+=("drone|slam_drone|$WAIT $S/drone.sh slam" "drone|flight_drone|$WAIT $S/drone.sh flight")
-        if [ "$SURVEY" = 1 ]; then     # step 3: it surveys the warehouse by itself
-            PARTS+=("drone|survey_drone|$WAIT $S/drone.sh survey")
-        fi
+# The parts: "tab|part|command". In simulation every command but sim's waits for the simulator
+# first; on a real machine each part waits for what it needs itself (odometry, map, files).
+PARTS=()
+while IFS='|' read -r tab part _machine cmd; do
+    [ -z "$part" ] && continue
+    if [ "$MODE" = sim ] && [ "$part" != sim ]; then
+        PARTS+=("$tab|$part|$S/wait_for_sim.sh && $S/$cmd")
+    else
+        PARTS+=("$tab|$part|$S/$cmd")
     fi
-    if [ "$id" = rover ]; then     # steps 5 and 6, docs/PLAN.md: odometry, map frame, driving
-        PARTS+=("rover|odom_rover|$WAIT $S/rover.sh odom" "rover|map_rover|$WAIT $S/rover.sh map"
-                "rover|drive_rover|$WAIT $S/rover.sh drive")
-        if [ "$SURVEY" = 1 ]; then     # option B: the rover maps the floor while the drone flies
-            PARTS+=("rover|survey_rover|$WAIT $S/rover.sh survey")
-        fi
-    fi
-done < <(python3 "$S/settings.py" ids)
-PARTS+=("scenario|readiness|$WAIT $S/ros.sh ros2 run survey_patrol readiness")
-if [ "$DISPATCH" = 1 ]; then       # step 6: screening, the rover's dispatch, the report
-    PARTS+=("scenario|mission|$WAIT $S/mission.sh")
-fi
+done <<< "$part_lines"
 
 # The tabs in order, each running scripts/group.sh with its parts
 TABS=(); CMDS=()
@@ -132,7 +144,7 @@ for entry in "${PARTS[@]}"; do
     for i in "${!TABS[@]}"; do [ "${TABS[$i]}" = "$tab" ] && found="$i"; done
     if [ -z "$found" ]; then
         view=robot
-        [ "$tab" = scenario ] && view=scenario
+        case "$tab" in scenario|ground) view=scenario ;; esac
         TABS+=("$tab")
         CMDS+=("$(printf '%q ' "$S/group.sh" "$view" "$tab" "$LOG_DIR")")
         found=$(( ${#TABS[@]} - 1 ))
@@ -142,6 +154,7 @@ for entry in "${PARTS[@]}"; do
 done
 
 if [ -n "${DRY_RUN:-}" ]; then
+    echo "mode: $MODE${MACHINE:+ ($MACHINE)}"
     echo "settings: HEADLESS=$HEADLESS GZ_VERBOSE=$GZ_VERBOSE FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" \
          "SURVEY=$SURVEY SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN ROVER_MAP=$ROVER_MAP" \
          "DISPATCH=$DISPATCH RECORD_RAW=$RECORD_RAW"
@@ -156,10 +169,13 @@ fi
 
 mkdir -p "$LOG_DIR"
 ln -sfn "$LOG_DIR" "$HOME/survey_logs/latest"
-# the warehouse this run is in: the tools after the run (mapcheck, screen, shared) read it
-echo "$WAREHOUSE" > "$LOG_DIR/warehouse.txt"
+# the warehouse this run is in: the tools after the run (mapcheck, screen, shared) read it. A
+# real run has no Gazebo warehouse to score against.
+if [ "$MODE" = sim ]; then
+    echo "$WAREHOUSE" > "$LOG_DIR/warehouse.txt"
+fi
 # Everything a part needs from this start: the settings and where the logs go
-ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
+ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "SURVEY_MODE=$MODE" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
       "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" "SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN"
       "ROVER_MAP=$ROVER_MAP" "SURVEY=$SURVEY" "DISPATCH=$DISPATCH"
       "WAREHOUSE=$WAREHOUSE" "FINAL_TEST=$FINAL_TEST" "RECORD_RAW=$RECORD_RAW")

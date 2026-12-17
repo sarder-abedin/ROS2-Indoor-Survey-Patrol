@@ -193,6 +193,17 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-16, step S2 (split by machine, docs/PLAN.md 0.7 and 0.9): one table now says which
+  machine each part runs on (`settings.py parts`). `./run real drone` and `./run real ground`
+  start only that machine's parts, with the sensor drivers of `hardware.yaml` in place of the
+  Gazebo bridge, on the computer's clock; they check the drivers and the PX4 port first and
+  start nothing if one is missing. `./run real rover` refuses until step U (the UGV Rover has no
+  PX4). The mission is split: the ground PC screens and hands the asset list to the rover
+  (`dispatch/assets.yaml`); the rover's new `dispatch_rover` part drives and hands back
+  `dispatch/dispatch.yaml`; the ground PC writes the report. The scenario tab still shows the
+  dispatch lines. No config file sets use_sim_time now: the mode (`SURVEY_MODE`) decides.
+  Also seen in run 20261216_160430: the rover's own SLAM was 1.94 m wrong in an aisle during
+  its survey (gap P10, fixed by step R), so step W is tested with `SURVEY=0` on a good map.
 - 2026-12-16, step W, second part: in run 20261216_154343 the rover visited two of three assets
   and ended with no crash, but stopped next to a wall end on its way back ("Controller patience
   exceeded"): its 0.5 m footprint overlapped the wall by one map cell while its 0.4 m body was
@@ -730,9 +741,13 @@ Newest first:
 
 ### Next step
 
-0. Step W: `git pull`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover visits the
-   suspicious assets and drives back to its dock; no "Start occupied" loop and no segmentation
-   fault at the end. Then step S2 (split the code by machine).
+0. Steps W and S2: `git pull`, then
+   `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=~/survey_logs/20261216_154343/survey/shared/rover_map.yaml`
+   to the end. The rover (its new `dispatch_rover` part) visits the suspicious assets and drives
+   back to its dock; the scenario tab shows the dispatch lines and the report as before. Then
+   `DRY_RUN=1 ./run real drone` (only the drone's parts, no Gazebo) and `./run real drone`
+   (it must stop before it starts and list the missing drivers and the missing PX4 port).
+   Then step U (the UGV Rover in simulation).
 1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then
    `./run WAREHOUSE=gen2 SURVEY=1` and `./run WAREHOUSE=gen3 SURVEY=1`, each to the end
    ("survey: the survey is done"), then `./run stop`, `./run timing` and

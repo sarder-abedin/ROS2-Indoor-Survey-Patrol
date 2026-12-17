@@ -16,6 +16,21 @@ def run_survey(s, t=0.0):
     return s.tick(t), s.take_lines()
 
 
+def test_survey_in_a_building_with_no_known_floor_area():
+    # a real building (SURVEY_MODE real): no floor area, so the lines give m2 only
+    s = Survey(floor_m2=0.0)
+    s.start(0.0)
+    s.map_area(40.0)
+    assert s.take_lines()[-1] == "40 m2 mapped"
+    s.map_area(90.0)
+    assert s.take_lines() == []                       # no new 100 m2 step: quiet
+    s.map_area(230.0)
+    assert s.take_lines() == ["230 m2 mapped"]
+    s.explore_status(EXPLORATION_COMPLETE)
+    line = s.take_lines()[0]
+    assert line.endswith("230 m2 known") and "%" not in line
+
+
 def test_survey_full_order():
     s = Survey(floor_m2=1000.0)
     s.start(0.0)

@@ -15,6 +15,7 @@ from survey_patrol.flight import angle_diff
 
 # explore_lite's states (explore_lite_msgs/msg/ExploreStatus.msg, m-explore-ros2 326cf8a)
 EXPLORATION_COMPLETE = "exploration_complete"
+AREA_STEP_M2 = 100   # with no floor area (a real building): a line per 100 m2 mapped
 
 
 class Survey:
@@ -80,6 +81,12 @@ class Survey:
     def map_area(self, area_m2):
         self.area_m2 = float(area_m2)
         if self.state != "exploring":
+            return
+        if self.floor_m2 <= 0:   # a real building: its floor area is not known
+            done = int(self.area_m2) // AREA_STEP_M2 * AREA_STEP_M2
+            if self.said_pct is None or done > self.said_pct:
+                self.said_pct = done
+                self.lines.append(f"{self.area_m2:.0f} m2 mapped")
             return
         pct = int(self.percent()) // self.step * self.step
         if self.said_pct is None or pct > self.said_pct:
@@ -164,9 +171,9 @@ class Survey:
     def _stop_exploring(self, why):
         self.state, self.tries = "to_dock", 1
         self.why_stopped = why
-        self.lines.append(f"exploration done: {why}; {self.area_m2:.0f} m2 known, "
-                          f"{self.percent():.0f}% of the floor (shelves, walls and places the "
-                          "drone cannot reach stay unknown)")
+        share = (f", {self.percent():.0f}% of the floor (shelves, walls and places the drone "
+                 "cannot reach stay unknown)" if self.floor_m2 > 0 else "")
+        self.lines.append(f"exploration done: {why}; {self.area_m2:.0f} m2 known{share}")
         self.lines.append(("flying" if self.lands else "driving") + " back to the dock (the map "
                           "is saved there, at the end)")
         self.actions.append("go_dock")

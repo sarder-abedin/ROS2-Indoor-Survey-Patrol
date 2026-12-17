@@ -136,14 +136,35 @@ def test_run_starts_the_mission_only_with_dispatch():
     assert off.returncode == 0 and "part mission:" not in off.stdout
 
 
-def test_mission_dry_run_names_the_survey_and_the_dispatcher(tmp_path):
+def test_the_ground_hands_the_asset_list_to_the_rovers_dispatch(tmp_path):
+    # docs/PLAN.md 0.7: the ground PC screens and writes the report; the rover drives. They meet
+    # at one file each way: dispatch/assets.yaml (ground -> rover), dispatch/dispatch.yaml (back)
     env = dict(_env(), DRY_RUN="1", SURVEY="1", SURVEY_LOG_DIR=str(tmp_path))
-    done = subprocess.run(["scripts/mission.sh"], cwd=REPO, env=env, capture_output=True,
-                          text=True)
-    assert done.returncode == 0, done.stderr
-    assert f"WOULD SCREEN: {tmp_path}/survey" in done.stdout
-    assert "survey_patrol dispatcher" in done.stdout and "__ns:=/rover" in done.stdout
-    assert f"assets:={tmp_path}/survey/assets.yaml" in done.stdout
+    ground = subprocess.run(["scripts/mission.sh"], cwd=REPO, env=env, capture_output=True,
+                            text=True)
+    assert ground.returncode == 0, ground.stderr
+    assert f"WOULD SCREEN: {tmp_path}/survey" in ground.stdout
+    assert f"-> {tmp_path}/dispatch/assets.yaml" in ground.stdout
+    assert f"WAIT FOR: {tmp_path}/dispatch/dispatch.yaml" in ground.stdout
+    assert "survey_patrol dispatcher" not in ground.stdout     # it drives nothing itself
+    rover = subprocess.run(["scripts/rover.sh", "dispatch"], cwd=REPO, env=env,
+                           capture_output=True, text=True)
+    assert rover.returncode == 0, rover.stderr
+    assert "survey_patrol dispatcher" in rover.stdout and "__ns:=/rover" in rover.stdout
+    assert f"assets:={tmp_path}/dispatch/assets.yaml" in rover.stdout
+    assert f"out_dir:={tmp_path}/dispatch" in rover.stdout
+    dispatcher = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
+                                   "dispatcher.py")).read()
+    assert '"dispatch.yaml"' in dispatcher
+
+
+def test_run_starts_the_rovers_dispatch_with_the_mission():
+    env = dict(_env(), DRY_RUN="1", SURVEY_TMUX_SOCKET="test-dispatch")
+    on = subprocess.run(["./run"], cwd=REPO, env=env, capture_output=True, text=True)
+    assert "tab rover: part dispatch_rover:" in on.stdout
+    off = subprocess.run(["./run", "DISPATCH=0"], cwd=REPO, env=env, capture_output=True,
+                         text=True)
+    assert "part dispatch_rover:" not in off.stdout
 
 
 def test_nav2_watch_finishes_a_stopped_bringup_in_order():

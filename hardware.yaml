@@ -14,9 +14,15 @@
 # the robot's base_link (the centre of the body, at the bottom of the body for the rover, at the
 # centre of the frame for the drone), then roll, pitch, yaw in degrees.
 #
-# STATUS (2026-12-16, step S1): the drone section is read by the simulation (the Gazebo model)
-# and by the robot software (sensor mounts, Nav2's size and speeds). The rover section is the
-# Waveshare UGV Rover; it is read from step U on (until then the simulation uses the Aion R1).
+# A sensor's `driver` is used on the real robot only (./run real <machine>, step S2): the
+# arguments of `ros2 launch` that start its ROS 2 driver, or "none" while it is not chosen. The
+# driver must publish the topic named in the comment, in the frame named there: the robot
+# software reads that topic, the same one the simulation's bridge gives.
+#
+# STATUS (2026-12-16, step S2): the drone section is read by the simulation (the Gazebo model)
+# and by the robot software (sensor mounts, Nav2's size and speeds, the real drivers). The rover
+# section is the Waveshare UGV Rover; it is read from step U on (until then the simulation uses
+# the Aion R1, and ./run real rover refuses).
 
 drone:
   name: Holybro X500 V2                     # choice (the user, 2026-12-16; may change)
@@ -24,6 +30,8 @@ drone:
     type: px4                               # choice: PX4 v1.17
     link: mavros                            # choice
     real_port: serial:///dev/ttyTHS1:921600 # guess: the onboard computer's serial port to PX4
+                                            # (MAVROS's fcu_url; udp://... for a network link)
+    real_system_id: 1                       # choice: PX4's MAV_SYS_ID (1 is PX4's default)
   body:
     motor_to_motor: 0.50                    # datasheet (X500: 500 mm wheelbase)
     width_with_props: 0.70                  # guess: measure across the propeller tips
@@ -43,7 +51,8 @@ drone:
     name: not chosen                        # open (PLAN.md 0.8 item 6): e.g. Jetson Orin NX
   lidar_3d:
     model: generic 32-beam                  # open (PLAN.md 0.8 item 6): e.g. Livox Mid-360
-    driver: none                            # the ROS 2 driver package of the real lidar
+    driver: none                            # open (H0): must publish /drone/points
+                                            # (PointCloud2) in frame drone/lidar3d_link
     mount: [0.0, 0.0, 0.30, 0, 0, 0]        # guess: today's simulated mount
     rate: 10                                # datasheet of the chosen lidar (today: simulated)
     horizontal_fov: 360
@@ -53,8 +62,14 @@ drone:
     range: [0.3, 50.0]
     noise: 0.03                             # datasheet: Ouster OS1 worst precision, 1 sigma
     has_imu: false                          # true for lidars with their own IMU (Mid-360)
+  imu:
+    real_topic: /drone/mavros/imu/data_raw  # choice: PX4's IMU through MAVROS, at base_link (MOLA
+                                            # reads it there). In simulation: Gazebo's IMU
   camera:
     model: Luxonis OAK-D Lite               # choice (today's simulated camera)
+    driver: none                            # open: depthai-ros, to check on Lyrical. Must publish
+                                            # /drone/camera/image_raw and /drone/camera/depth
+                                            # (depth aligned to colour) in frame drone/camera_link
     mount: [0.12, 0.03, 0.242, 0, 0, 0]     # guess: today's simulated mount
     lens_offset: [0.01233, -0.03, 0.01878]  # datasheet: the colour lens in the camera body (as in
                                             # PX4's OakD-Lite model)
