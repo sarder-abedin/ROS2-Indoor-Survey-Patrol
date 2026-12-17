@@ -105,6 +105,9 @@ Updated with every pull request.
       the speed from `hardware.yaml`
 - [x] `./run real rover`: its parts (drivers, odometry, map, drive, survey, dispatch); it stops
       and names the base, lidar and camera drivers that `hardware.yaml` does not give yet
+- [x] The lidar odometry on the UGV Rover's lidar (0.8 deg between beams): it picks its beams
+      by angle (about 0.75 deg apart, not every 3rd beam) and drops a match faster than the
+      rover can move (runs 20261217_122302 and _125137: AMCL 12 to 17 m off)
 - [x] Tests: the model (sensors, frames, plugins, no repeated frame names, the lidar above the
       body), the model follows the file, the size checks, the footprint, the spawn pose, the
       base command rule, the real rover's parts and drivers

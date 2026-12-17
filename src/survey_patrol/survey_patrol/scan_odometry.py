@@ -10,14 +10,42 @@ behind and was lost (7 to 9 m off). The lidar sees the walls move, slip or not.
   out  scan/odometry      nav_msgs/Odometry  twist only (vx, vy, turn rate in <id>/base_link);
                           robot_localization fuses vx and vy (config/ekf_rover.yaml)
 
-Each scan is matched against the one before (point-to-line ICP, every `step`th beam). A match
-with too few points that agree (min_inliers) is not published: the EKF then uses the wheels.
-The arithmetic (scan_points, normals, match) has no ROS in it: tests/test_dispatch.py.
+Each scan is matched against the one before (point-to-line ICP). A match with too few points
+that agree (min_inliers), or one faster than the rover can move (hardware.yaml rover.limits), is
+not published: the EKF then uses the wheels, and the next match starts from no motion.
+
+Which beams: beams about BEAM_SPACING_DEG apart (beam_step), from the lidar's own angle between
+beams. A fixed "every 3rd beam" was right for the old lidar (0.25 deg) and wrong for the UGV
+Rover's (0.8 deg): beams 2.4 deg apart lie up to 0.4 m apart on a rack 10 m away, the wall
+directions from their neighbours were wrong, and in run 20261217_125137 a third of the matches
+were off by more than 0.3 m/s (up to 2.4 m/s; every beam: none of 868).
+The arithmetic (scan_points, normals, match, beam_step, plausible) has no ROS in it:
+tests/test_dispatch.py.
 """
 
 import math
 
 import numpy as np
+
+
+BEAM_SPACING_DEG = 0.75     # the beam spacing the matcher was tested with (0.25 deg x 3)
+# a match may show up to 1.5 x the rover's top speed and turn rate (slip in a skid turn), + 0.1
+SPEED_MARGIN = 1.5
+
+
+def beam_step(increment_rad, spacing_deg=BEAM_SPACING_DEG):
+    """Every how many beams to use, so that the beams used are about spacing_deg apart."""
+    if not increment_rad or not math.isfinite(increment_rad):
+        return 1
+    return max(1, round(math.radians(spacing_deg) / abs(increment_rad)))
+
+
+def plausible(motion, dt, max_speed, max_turn, margin=SPEED_MARGIN):
+    """True when a match's motion (x, y, yaw in dt seconds) is one the rover can make: not
+    faster than margin x its top speed (m/s, + 0.1) and turn rate (rad/s, + 0.1)."""
+    x, y, th = motion
+    return (math.hypot(x, y) / dt <= margin * max_speed + 0.1
+            and abs(th) / dt <= margin * max_turn + 0.1)
 
 
 def scan_points(ranges, angle_min, increment, lidar_x=0.1, step=3, range_min=0.15,
@@ -110,7 +138,8 @@ def main(args=None):
             self.odom_frame = str(p("odom_frame", f"{prefix}/odom").value)
             self.base_frame = str(p("base_frame", f"{prefix}/base_link").value)
             self.lidar_x = float(p("lidar_x", 0.1).value)
-            self.step = int(p("step", 3).value)
+            self.max_speed = float(p("max_speed", 0.5).value)       # m/s, hardware.yaml
+            self.max_turn = float(p("max_turn", 0.8).value)         # rad/s, hardware.yaml
             self.min_inliers = float(p("min_inliers", 0.6).value)
             self.speed_variance = float(p("speed_variance", 0.0025).value)
             self.prev, self.prev_t = None, None
@@ -122,7 +151,8 @@ def main(args=None):
 
         def on_scan(self, msg):
             points = scan_points(msg.ranges, msg.angle_min, msg.angle_increment, self.lidar_x,
-                                 self.step, max(msg.range_min, 0.15), msg.range_max)
+                                 beam_step(msg.angle_increment), max(msg.range_min, 0.15),
+                                 msg.range_max)
             t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             prev, prev_t = self.prev, self.prev_t
             self.prev, self.prev_t = points, t
@@ -131,10 +161,18 @@ def main(args=None):
             dt = t - prev_t
             guess = tuple(v * dt for v in self.velocity)
             found = match(prev, points, guess)
-            if found is None or found[1] < self.min_inliers:
+            if (found is None or found[1] < self.min_inliers
+                    or not plausible(found[0], dt, self.max_speed, self.max_turn)):
                 self.rejected += 1
+                self.velocity = (0.0, 0.0, 0.0)     # the next match starts from no motion
                 if self.rejected in (1, 10, 100) or self.rejected % 1000 == 0:
-                    share = "no match" if found is None else f"{found[1]:.0%} of points agree"
+                    if found is None:
+                        share = "no match"
+                    elif found[1] < self.min_inliers:
+                        share = f"{found[1]:.0%} of points agree"
+                    else:
+                        share = (f"{math.hypot(*found[0][:2]) / dt:.1f} m/s: faster than the "
+                                 "rover can move")
                     self.get_logger().warning(
                         f"scan match rejected ({share}; {self.rejected} so far): the wheels "
                         "alone give the speed")

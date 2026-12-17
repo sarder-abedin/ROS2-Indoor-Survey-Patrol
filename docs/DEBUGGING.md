@@ -371,7 +371,9 @@ loses the rover.
 - **How to read it:** each warning means one scan found no good match (fewer than 60 % of the
   points on a wall, or walls that do not fix the motion, e.g. a corridor); the wheels then count
   alone for that scan. The node logs the 1st, 10th, 100th and each 1000th time, so the count is
-  of log lines, not of scans; the last line says "N so far". 0 to 2 lines: fine. 3 or 4 lines
+  of log lines, not of scans; the last line says "N so far". A line that says "faster than the
+  rover can move" is a match beyond 1.5 x the speed or turn rate in `hardware.yaml`: it is
+  dropped too. 0 to 2 lines: fine. 3 or 4 lines
   (100 or more rejected scans): look at where the rover was then.
 
 ### `ros2 topic echo --once /rover/joint_states`

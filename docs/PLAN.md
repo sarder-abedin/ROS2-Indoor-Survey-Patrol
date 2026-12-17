@@ -331,7 +331,7 @@ simulation runs as before (gen1), `DRY_RUN=1 ./run real drone` lists only the dr
 no Gazebo part, and `./run real drone` on a PC with no drone stops before it starts, with the
 list of what is missing.
 
-U as built (2026-12-17, not yet run in Gazebo):
+U as built (2026-12-17; first runs 20261217_122302 and _125137 found one fault, fixed below):
 
 * **The rover is the UGV Rover, built from `hardware.yaml`** (`models/ugv_rover/model.sdf.in`,
   `hardware.rover_sdf`): a body box between six wheels, the four corner wheels driven by
@@ -346,6 +346,15 @@ U as built (2026-12-17, not yet run in Gazebo):
   `rover_pilot` (within the limits, 0 when Nav2 stops for 0.5 s) -> `/rover/base/cmd_vel` ->
   DiffDrive in Gazebo, the base driver on the real rover. The base gives back
   `/rover/joint_states` and `/rover/imu/data`. G3's emergency stop goes into `rover_pilot`.
+* **The lidar odometry fits any lidar.** The first two runs: the rover drove and turned as
+  commanded, but AMCL was 12 to 17 m off within a minute. The cause was the scan matcher: it used
+  every 3rd beam, tuned on the old lidar (0.25 deg between beams). On the UGV Rover's lidar
+  (0.8 deg) that is 2.4 deg, and a third of the matches were off by more than 0.3 m/s (up to
+  28 m/s); the EKF took them and the position ran away. Measured on the live scans: every beam,
+  0 of 868 off. Now the matcher picks beams about 0.75 deg apart from the lidar's own spacing,
+  and drops any match faster than 1.5 x the rover's top speed or turn rate (`hardware.yaml`).
+  The EKF still never drops the lidar's speed: when the wheels slip, the lidar is the one that
+  is right (run 20261208_091036).
 * **Every rover value from `hardware.yaml`:** the sensors' frames, the wheel odometry's radius,
   separation and rate, Nav2's footprint and speeds, the dispatcher's body, lidar place and
   viewing room. The base can reverse now (Nav2 vx_min -0.2).

@@ -388,6 +388,29 @@ def test_scan_odometry_finds_the_motion_between_two_scans():
     assert match(scan_points(r1, a0, inc), scan_points(r2, a0, inc)) is None
 
 
+def test_scan_odometry_uses_beams_about_0_75_deg_apart_on_any_lidar():
+    # run 20261217_125137, the UGV Rover's 450-beam lidar (0.8 deg): every 3rd beam gave 139 of
+    # 868 matches off by more than 0.3 m/s; every beam gave none. The old lidar had 0.25 deg.
+    from survey_patrol.scan_odometry import beam_step
+    assert beam_step(math.radians(0.25)) == 3          # the old lidar: as before
+    assert beam_step(math.radians(0.8)) == 1           # the UGV Rover's D500
+    assert beam_step(2 * math.pi / 2000) == 4          # a denser lidar
+    assert beam_step(0.0) == 1 and beam_step(math.nan) == 1
+
+
+def test_scan_odometry_drops_a_match_faster_than_the_rover_can_move():
+    # run 20261217_122302: matches of 9 to 28 m/s went to the EKF and moved the position 15 m
+    from survey_patrol.scan_odometry import plausible
+    turn = math.radians(45)
+    assert plausible((0.05, 0.0, 0.0), 0.1, 0.5, turn)                  # 0.5 m/s
+    assert plausible((0.08, 0.02, 0.1), 0.1, 0.5, turn)                 # skid slip, in margin
+    assert not plausible((0.9, 0.0, 0.0), 0.1, 0.5, turn)               # 9 m/s
+    assert not plausible((0.0, 0.0, 0.3), 0.1, 0.5, turn)               # 170 deg/s
+    launch = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
+                               "rover_odometry.launch.py")).read()
+    assert '"max_speed": float(hw["rover"]["limits"]["speed"])' in launch
+
+
 def test_scan_odometry_is_started_and_fused():
     import yaml
     launch = open(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
