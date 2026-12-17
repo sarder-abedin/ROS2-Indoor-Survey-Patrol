@@ -30,6 +30,7 @@ The chain, all in the namespace /rover, every frame starting with rover/. The ro
                                            against Gazebo's true pose, in the log and in truth_csv
 """
 
+import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -84,7 +85,9 @@ def _nodes(context):
     nodes += [
         Node(package="survey_patrol", executable="wheel_odometry", namespace=NS, output="screen"),
         Node(package="survey_patrol", executable="scan_odometry", namespace=NS, output="screen",
-             parameters=[{"lidar_x": hardware.mount(hw, "rover.lidar_2d")[0][0]}]),
+             parameters=[{"lidar_x": hardware.mount(hw, "rover.lidar_2d")[0][0],
+                          "max_speed": float(hw["rover"]["limits"]["speed"]),
+                          "max_turn": math.radians(float(hw["rover"]["limits"]["yaw_rate"]))}]),
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node",
              namespace=NS, output="screen",
              parameters=[os.path.join(config, "ekf_rover.yaml"),

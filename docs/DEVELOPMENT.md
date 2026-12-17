@@ -193,6 +193,12 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step U, first runs (20261217_122302, _125137): the rover drove as commanded, but
+  AMCL was 12 to 17 m off within a minute and every Nav2 goal failed ("Start occupied"). The
+  probe on the live scans showed the cause: the lidar odometry used every 3rd beam, which suited
+  the old lidar (0.25 deg) and not the D500 (0.8 deg): 139 of 868 matches were off by more than
+  0.3 m/s, with every beam none. Now it picks beams about 0.75 deg apart for any lidar, and drops
+  a match faster than 1.5 x the rover's limits in `hardware.yaml`.
 - 2026-12-17, step U (docs/PLAN.md, "U as built"): the simulated rover is now the Waveshare UGV
   Rover, with no PX4 and no MAVROS. Its Gazebo model `ugv_rover` is made from `hardware.yaml`
   (body, 6 wheels with the 4 at the corners driven, 2D lidar, IMU, camera), like the drone's.
