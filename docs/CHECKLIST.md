@@ -15,7 +15,8 @@ Updated with every pull request.
 | C | Remove unused and unneeded code | [x] | [x] the same run |
 | W | Nav2's hard limit is the body (the room is a cost); racks collide as they are seen | [x] | [ ] gen1 |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [x] drone, ground | [ ] gen1 |
-| U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [ ] gen1 |
+| U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
+| P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [ ] gen1 |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
@@ -111,11 +112,25 @@ Updated with every pull request.
 - [x] Tests: the model (sensors, frames, plugins, no repeated frame names, the lidar above the
       body), the model follows the file, the size checks, the footprint, the spawn pose, the
       base command rule, the real rover's parts and drivers
-- [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: the rover drives
-      on its new model (sim tab: "Spawning the rover"; scenario tab: "rover: IMU arriving",
+- [x] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: the rover drives
+      on its new model (run 20261217_125753: all three assets, back on the dock) (sim tab: "Spawning the rover"; scenario tab: "rover: IMU arriving",
       "rover: wheels arriving", then its visits)
-- [ ] The base, lidar and camera drivers of the real rover in `hardware.yaml`: in step H0
+- [ ] The base, lidar, pan-tilt and camera drivers of the real rover in `hardware.yaml`: in step H0
       (PLAN.md 0.8 item 2: Waveshare's driver or a small one of ours, after reading its code)
+
+## P in detail
+
+- [x] `hardware.yaml`: `rover.pan_tilt` (mount, tilt height, ranges, speed, driver) and the
+      175 deg 5 MP camera on the tilt; checks: level, both ranges hold 0; a fourth real driver
+- [x] The model: `pan` and `tilt` joints with position controllers, the wide-angle camera on
+      the tilt, no visuals; the bridge sends `/rover/pan_tilt/pan` and `/rover/pan_tilt/tilt`
+- [x] The dispatcher: aims the camera at the asset's point (pan, tilt from the tilt axis),
+      takes the close-up, turns back; with a full-circle pan it arrives as its path comes in
+- [x] Tests: the aim (left, behind and up, pivot ahead of the centre, past the ranges), the
+      arrival heading, the model's joints and controllers, the bridge, the checks
+- [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: at each asset the
+      camera turns to it (Gazebo window), the close-ups in `dispatch/closeups/` show the asset,
+      and `dispatch.yaml` has each stop's `pan_tilt_deg`
 
 ## C in detail
 

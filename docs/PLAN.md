@@ -128,7 +128,8 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 ## 0.6 The order from here
 
 5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> C (remove unused code) -> W (the hard limit is
-the body) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> R
+the body) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> P (the rover's
+camera on its pan-tilt) -> R
 (0.5) with L -> G3 (emergency stop, needed before any real test) -> H0 (the drone's computer
 and lidar, 0.8) -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
@@ -194,8 +195,9 @@ datasheet and the wiki are not read yet):
 * **UGV Rover:** 6 wheels, 4 of them driven (skid steering). An ESP32 board runs the wheel
   speed control; the host computer is a Raspberry Pi 4B or 5 (a Jetson Orin Nano in another
   kit). IMU ICM20948 and a battery voltage sensor (INA219) on the driver board (named for the
-  UGV02 board; to confirm for this kit). The ROS 2 kit has a D500 360 deg 2D lidar and an
-  OAK-D Lite depth camera. Weight 1874 g without the pan-tilt, 2190 g with it. Waveshare's
+  UGV02 board; to confirm for this kit). The ROS 2 kit has a D500 360 deg 2D lidar. The
+  user's rover has a 175 deg wide-angle 5 MP camera on a 2-axis pan-tilt (360 deg across,
+  the user, 2026-12-17), not the OAK-D Lite. Weight 1874 g without the pan-tilt, 2190 g with it. Waveshare's
   software is for ROS 2 Humble on Debian Bookworm. Not found: the top speed, the encoders, the
   battery size and the run time, the lidar's height above the floor.
 * **X500 V2:** about 18 min hover with no payload (5000 mAh); payload about 1 kg (Holybro's
@@ -365,7 +367,34 @@ U as built (2026-12-17; first runs 20261217_122302 and _125137 found one fault, 
 
 U's test: the simulation runs as before on gen1 with `SURVEY=0` and a good rover map: the rover
 drives its visits on the new model. With `SURVEY=1` the rover's own SLAM survey still runs (P10,
-step R removes it).
+step R removes it). Passed: run 20261217_125753 (AMCL 0.04 to 0.27 m off, worst 0.48 m; all
+three assets seen; back on the dock).
+
+Step P, the rover's camera on its pan-tilt (2026-12-17). The real rover's camera is a 175 deg
+wide-angle camera on a pan-tilt that turns all the way round (the user). Until now the rover
+had to turn its body to face each asset, which is slow and hard in a narrow aisle (motor_1 in
+run 20261217_125753: two escape moves). Now:
+
+* **`hardware.yaml`** has `rover.pan_tilt` (its mount, the tilt axis's height, the pan and
+  tilt ranges, its speed, its driver) and the camera's place on the tilt (`camera.offset`),
+  175 deg, 5 MP. `hardware.py` checks that the pan-tilt is level and that both ranges hold 0.
+  The pan-tilt is a fourth real driver of the rover (step H0): it takes `/rover/pan_tilt/pan`
+  and `/rover/pan_tilt/tilt` (rad; tilt + = down) and gives the joints `pan` and `tilt` in
+  `/rover/joint_states`.
+* **The Gazebo model** has the same chain: `pan_link` (about z) -> `tilt_link` (about y) ->
+  `camera_link`, each joint moved by a JointPositionController at the pan-tilt's speed, and a
+  wide-angle camera (equidistant lens). The bridge sends the two angles to the controllers.
+  These links have no visual and no collision, so the lidar does not see them.
+* **The dispatcher aims the camera**: at the viewing place it works out pan and tilt from the
+  place, the tilt axis and the asset's point (x, y, z), turns the pan-tilt, takes the close-up,
+  and turns it back to straight ahead. When the pan turns all the way round, the rover arrives
+  with the heading its path comes in with: no turn on the spot at the end. With a smaller pan
+  range it faces the asset as before. An asset past the ranges is said in the log.
+* The camera's frame moves now, so only the pan-tilt's base (`rover/pan_link`) has a fixed
+  transform. Nothing reads the camera's frame today; the dispatcher aims from `hardware.yaml`.
+
+Not yet checked in Gazebo (the run will show it): the wide-angle camera's picture, the
+controllers' topics (`/model/ugv_rover_2/joint/pan/0/cmd_pos`), and that tilt + looks down.
 
 After S1 comes step C (the user, 2026-12-16): remove code that is not used or not needed.
 Each removal is checked first: nothing in the run, the tests or the docs uses it.

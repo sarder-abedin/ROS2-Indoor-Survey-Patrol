@@ -18,8 +18,8 @@ The chain, all in the namespace /rover, every frame starting with rover/. The ro
                                            map frame (initial_state). slam_toolbox starts its map
                                            at that pose, so the rover's survey map is in the
                                            drone's frame (docs/PLAN.md, section 3).
-  static transforms                        rover/base_link -> rover/lidar_link, rover/camera_link
-                                           (hardware.yaml rover.lidar_2d.mount, camera.mount)
+  static transforms                        rover/base_link -> rover/lidar_link, rover/pan_link
+                                           (hardware.yaml rover.lidar_2d.mount, pan_tilt.mount)
   static transform drone/map -> rover/map  identity: both maps start at the drone's dock, so
                                            they are one frame (docs/PLAN.md, section 3). Only
                                            for one view of both robots (./run view); no node
@@ -41,7 +41,9 @@ from survey_patrol import hardware, sim_clock
 
 NS = "rover"
 # the rover's sensors with a frame of their own, and where hardware.yaml says they sit
-SENSORS = {"lidar_link": "rover.lidar_2d", "camera_link": "rover.camera"}
+# (the camera moves on the pan-tilt: only the pan-tilt's base is fixed. Nothing reads the
+# camera's frame now; the dispatcher aims from hardware.yaml's numbers)
+SENSORS = {"lidar_link": "rover.lidar_2d", "pan_link": "rover.pan_tilt"}
 
 
 def initial_state(x, y, yaw):

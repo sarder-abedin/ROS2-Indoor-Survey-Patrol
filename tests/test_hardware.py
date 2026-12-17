@@ -141,9 +141,9 @@ def test_the_real_problems_name_what_to_fix():
     assert len(found) == 1 and "/dev/ttyTHS1" in found[0]
     assert hardware.serial_device("udp://:14540@") is None
     assert hardware.real_problems(hw, "ground") == []
-    # the rover: no PX4, three drivers (its base, its lidar, its camera)
+    # the rover: no PX4, four drivers (its base, its lidar, its pan-tilt, its camera)
     found = hardware.real_problems(hw, "rover", exists=lambda _: False)
-    assert len(found) == 3 and all("driver is not set" in f for f in found)
+    assert len(found) == 4 and all("driver is not set" in f for f in found)
 
 
 def test_the_real_imu_topic_is_checked():
@@ -177,6 +177,8 @@ def test_nav2_gets_the_rovers_footprint_and_limits(tmp_path, monkeypatch):
     (lambda hw: hw["rover"]["base"].update(wheel_base=0.3), "wheel_base"),
     (lambda hw: hw["rover"]["lidar_2d"].update(mount=[0, 0, 0.08, 0, 0, 0]), "above the wheels"),
     (lambda hw: hw["rover"]["lidar_2d"].update(mount=[0, 0, 0.15, 0, 0, 90]), "level lidar"),
+    (lambda hw: hw["rover"]["pan_tilt"].update(mount=[0, 0, 0.16, 0, 0, 90]), "level pan-tilt"),
+    (lambda hw: hw["rover"]["pan_tilt"].update(tilt_range=[10, 90]), "must hold 0"),
 ])
 def test_rover_sizes_that_do_not_fit_together_are_named(change, words):
     hw = hardware.load()

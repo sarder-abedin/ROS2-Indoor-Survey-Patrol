@@ -99,6 +99,42 @@ def view_poses(grid, target, distances=(1.2, 1.6, 2.0, 2.5), directions=24, clea
     return out
 
 
+def pans_all_round(pan_range_deg):
+    """True when the pan-tilt turns the camera all the way round (hardware.yaml pan_range):
+    then the rover needs not face the asset."""
+    return pan_range_deg[0] <= -179.0 and pan_range_deg[1] >= 179.0
+
+
+def arrival_heading(path, fallback, back_m=0.3):
+    """The heading the rover arrives with at the end of path ((x, y) points): from the point
+    back_m before the end to the end. fallback when the path is shorter or missing."""
+    if not path:
+        return fallback
+    ex, ey = path[-1]
+    for x, y in reversed(path[:-1]):
+        if math.hypot(ex - x, ey - y) >= back_m:
+            return math.atan2(ey - y, ex - x)
+    return fallback
+
+
+def aim(pose, pivot, target, pan_range_deg, tilt_range_deg):
+    """The pan-tilt angles (rad) that point the camera from the rover at pose (x, y, yaw, map)
+    at target (x, y, z, map): (pan, tilt, in_reach). pivot is the tilt axis in the rover's body
+    (x, y, z). pan + = to the left; tilt + = down (hardware.yaml). Angles past the ranges are
+    cut to them, and in_reach is then False."""
+    x, y, yaw = pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    px, py = x + c * pivot[0] - s * pivot[1], y + s * pivot[0] + c * pivot[1]
+    dx, dy = target[0] - px, target[1] - py
+    pan = math.atan2(math.sin(math.atan2(dy, dx) - yaw), math.cos(math.atan2(dy, dx) - yaw))
+    tz = target[2] if len(target) > 2 else pivot[2]
+    tilt = -math.atan2(tz - pivot[2], math.hypot(dx, dy))
+    out = []
+    for angle, (low, high) in ((pan, pan_range_deg), (tilt, tilt_range_deg)):
+        out.append(min(max(angle, math.radians(low)), math.radians(high)))
+    return out[0], out[1], abs(out[0] - pan) < 1e-9 and abs(out[1] - tilt) < 1e-9
+
+
 def distinct(poses, apart_m=1.0):
     """The poses in their order, without one closer than apart_m to a pose kept before it: other
     places to try when one fails are then really elsewhere, not the next 15 degrees of the same

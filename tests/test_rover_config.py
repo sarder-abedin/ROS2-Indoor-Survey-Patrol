@@ -62,7 +62,7 @@ def test_localization_launch_fills_in_the_map_and_start():
     assert (pose["initial_pose.x"], pose["initial_pose.y"], pose["initial_pose.yaw"]) == (
         0.0, 12.0, 0.5)
     odometry = launch_module("rover_odometry.launch.py")
-    assert set(odometry.SENSORS) == {"lidar_link", "camera_link"}
+    assert set(odometry.SENSORS) == {"lidar_link", "pan_link"}
     # the odometry starts at the dock in the drone's frame: the rover's SLAM map is in it too
     state = odometry.initial_state(0.0, 12.0, 0.5)
     assert len(state) == 15 and (state[0], state[1], state[5]) == (0.0, 12.0, 0.5)

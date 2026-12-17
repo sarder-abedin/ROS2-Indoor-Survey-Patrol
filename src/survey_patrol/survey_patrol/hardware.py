@@ -83,7 +83,12 @@ REQUIRED = {
     "rover.lidar_2d.samples": "count",
     "rover.lidar_2d.range": "range",
     "rover.lidar_2d.noise": "not_negative",
-    "rover.camera.mount": "mount",
+    "rover.pan_tilt.mount": "mount",
+    "rover.pan_tilt.tilt_height": "not_negative",
+    "rover.pan_tilt.pan_range": "turn",
+    "rover.pan_tilt.tilt_range": "angles",
+    "rover.pan_tilt.speed": "positive",
+    "rover.camera.offset": "xyz",
     "rover.camera.width": "count",
     "rover.camera.height": "count",
     "rover.camera.horizontal_fov": "fov",
@@ -103,6 +108,8 @@ REAL_SENSORS = {
         "base": "take /rover/base/cmd_vel (Twist) and publish /rover/joint_states (the driven "
                 "wheels' turn rates) and /rover/imu/data (Imu, frame rover/base_link)",
         "lidar_2d": "publish /rover/scan (LaserScan) in frame rover/lidar_link",
+        "pan_tilt": "take /rover/pan_tilt/pan and /rover/pan_tilt/tilt (Float64, rad) and "
+                    "publish joints pan and tilt in /rover/joint_states",
         "camera": "publish /rover/camera/image_raw in frame rover/camera_link",
     },
 }
@@ -139,6 +146,10 @@ def _problem(kind, v):
         ok = isinstance(v, list) and len(v) == 2 and all(_number(x) for x in v)
         return None if ok and -90 <= v[0] < v[1] <= 90 else \
             "must be [low, high] degrees, -90 <= low < high <= 90"
+    if kind == "turn":
+        ok = isinstance(v, list) and len(v) == 2 and all(_number(x) for x in v)
+        return None if ok and -180 <= v[0] < v[1] <= 180 else \
+            "must be [low, high] degrees, -180 <= low < high <= 180"
     if kind == "xyz":
         ok = isinstance(v, list) and len(v) == 3 and all(_number(x) for x in v)
         return None if ok and max(abs(x) for x in v) <= 0.5 else \
@@ -198,6 +209,15 @@ def rover_problems(hw):
     if any(abs(float(v)) > 1e-9 for v in lidar[3:]):
         out.append(f"rover.lidar_2d.mount = {lidar!r}: only a level lidar facing forward is "
                    "supported now (roll, pitch, yaw 0)")
+    pt = hw["rover"]["pan_tilt"]
+    if any(abs(float(v)) > 1e-9 for v in pt["mount"][3:]):
+        out.append(f"rover.pan_tilt.mount = {pt['mount']!r}: only a level pan-tilt is "
+                   "supported now (roll, pitch, yaw 0)")
+    for key, limit in (("pan_range", 180), ("tilt_range", 90)):
+        low, high = pt[key]
+        if not -limit <= low < 0 < high <= limit:
+            out.append(f"rover.pan_tilt.{key} = {pt[key]!r}: must hold 0 (straight ahead) and "
+                       f"stay within -{limit} and {limit} degrees")
     return out
 
 
@@ -321,10 +341,12 @@ def _box_inertia(mass, x, y, z):
 
 def rover_sdf(hw, template):
     """The rover's model.sdf from its template: a box body between the wheels, six wheels (the
-    four at the corners driven, as on the UGV Rover), the 2D lidar, the camera and an IMU, all
+    four at the corners driven, as on the UGV Rover), the 2D lidar, the camera on its pan-tilt
+    and an IMU, all
     from hardware.yaml's rover section. base_link is the centre of the body, on the floor."""
     rover = hw["rover"]
     base, body, lidar, cam = rover["base"], rover["body"], rover["lidar_2d"], rover["camera"]
+    pt = rover["pan_tilt"]
     r, sep = float(base["wheel_radius"]), float(base["wheel_separation"])
     wheel_w = min(MAX_WHEEL_WIDTH_M, float(body["width"]) - sep)
     box_l = float(body["length"])
@@ -352,8 +374,16 @@ def rover_sdf(hw, template):
         "lidar_range_min": f"{lidar['range'][0]:g}",
         "lidar_range_max": f"{lidar['range'][1]:g}",
         "lidar_noise": f"{lidar['noise']:g}",
-        "camera_pose": _pose(hw, "rover.camera"),
+        "pan_pose": _pose(hw, "rover.pan_tilt"),
+        "tilt_pose": f"0 0 {float(pt['tilt_height']):.6g} 0 0 0",
+        "camera_pose": " ".join(f"{float(v):.6g}" for v in cam["offset"]) + " 0 0 0",
+        "pan_lower": f"{math.radians(pt['pan_range'][0]):.6g}",
+        "pan_upper": f"{math.radians(pt['pan_range'][1]):.6g}",
+        "tilt_lower": f"{math.radians(pt['tilt_range'][0]):.6g}",
+        "tilt_upper": f"{math.radians(pt['tilt_range'][1]):.6g}",
+        "pan_tilt_speed": f"{math.radians(float(pt['speed'])):.6g}",
         "camera_hfov": f"{math.radians(float(cam['horizontal_fov'])):.6g}",
+        "camera_cutoff": f"{math.radians(float(cam['horizontal_fov'])) / 2:.6g}",
         "camera_width": str(cam["width"]),
         "camera_height": str(cam["height"]),
     }

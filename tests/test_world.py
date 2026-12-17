@@ -72,12 +72,26 @@ def test_rover_model_has_its_sensors():
     # the Waveshare UGV Rover, built from hardware.yaml (step U): no PX4, no included model
     root, sensors, includes = model("ugv_rover")
     assert includes == set()
-    assert {s.get("type") for s in sensors.values()} == {"imu", "gpu_lidar", "camera"}
+    assert {s.get("type") for s in sensors.values()} == {"imu", "gpu_lidar", "wideanglecamera"}
     frames = {s.find("gz_frame_id").text for s in sensors.values()}
     assert frames == {"rover/base_link", "rover/lidar_link", "rover/camera_link"}
     plugins = {p.get("filename") for p in root.iter("plugin")}
     assert {"gz-sim-diff-drive-system", "gz-sim-joint-state-publisher-system",
-            "gz-sim-pose-publisher-system"} == plugins
+            "gz-sim-pose-publisher-system", "gz-sim-joint-position-controller-system"} == plugins
+    # the camera sits on the pan-tilt: pan about z, tilt about y, each moved by a position
+    # controller; the bridge sends both commands to the controllers' topics
+    joints = {j.get("name"): j for j in root.iter("joint")}
+    assert joints["pan"].find("axis/xyz").text.split() == ["0", "0", "1"]
+    assert joints["tilt"].find("axis/xyz").text.split() == ["0", "1", "0"]
+    assert (joints["pan"].find("child").text, joints["tilt"].find("child").text,
+            joints["camera_joint"].find("parent").text) == ("pan_link", "tilt_link", "tilt_link")
+    controlled = {p.find("joint_name").text for p in root.iter("plugin")
+                  if p.get("filename") == "gz-sim-joint-position-controller-system"}
+    assert controlled == {"pan", "tilt"}
+    bridge = yaml.safe_load(open(os.path.join(BRINGUP, "config", "bridge_rover.yaml")))
+    topics = {b["ros_topic_name"]: b["gz_topic_name"] for b in bridge}
+    for joint in ("pan", "tilt"):
+        assert topics[f"rover/pan_tilt/{joint}"] == f"/model/{{model}}/joint/{joint}/0/cmd_pos"
     # SDF 1.9: every frame name once (links, joints)
     names = [e.get("name") for e in root.iter() if e.tag in ("link", "joint")]
     assert len(names) == len(set(names))

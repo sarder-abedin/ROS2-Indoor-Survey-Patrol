@@ -6,7 +6,7 @@
 
   The Waveshare UGV Rover, as simple as it can be: a box body between six wheels, the four at the
   corners driven by Gazebo's DiffDrive (skid steering, as the real rover's ESP32 board drives
-  them), the 2D lidar above the body, the camera and an IMU. No PX4: the rover's pilot sends the
+  them), the 2D lidar above the body, the wide-angle camera on its pan-tilt and an IMU. No PX4: the rover's pilot sends the
   speeds on /rover/base/cmd_vel, the bridge passes them to DiffDrive; on the real rover the base
   driver takes the same topic (hardware.yaml rover.base.driver).
 
@@ -19,6 +19,7 @@
     IMU         /world/warehouse/model/ugv_rover_2/link/base_link/sensor/imu/imu
     lidar       /world/warehouse/model/ugv_rover_2/link/lidar_link/sensor/lidar/scan
     camera      /world/warehouse/model/ugv_rover_2/link/camera_link/sensor/camera/image
+    pan, tilt   /model/ugv_rover_2/joint/pan/0/cmd_pos, .../joint/tilt/0/cmd_pos (in, rad)
     true pose   /ugv_rover_2/pose  (PosePublisher, for truth_check only)
   Each sensor sets its frame (gz_frame_id) to the frame the robot software uses: rover/...
   No sensor and no link here has the true pose in it but the PosePublisher.
@@ -109,10 +110,12 @@ ${wheels}
       <child>lidar_link</child>
     </joint>
 
-    <!-- The camera (no visual: the lidar would see it). 5 pictures a second in the simulation
-         (the real camera gives more): the close-ups need one, and Gazebo renders every one. -->
-    <link name="camera_link">
-      <pose relative_to="base_link">${camera_pose}</pose>
+    <!-- The pan-tilt and its camera (no visuals and no collisions: the lidar would see them).
+         pan turns about the body's z axis, tilt about the pan's y axis (+ = the camera looks
+         down). Each joint follows a position command (JointPositionController); the
+         JointStatePublisher below gives both joints' angles, as the real board must. -->
+    <link name="pan_link">
+      <pose relative_to="base_link">${pan_pose}</pose>
       <inertial>
         <mass>0.01</mass>
         <inertia>
@@ -120,7 +123,50 @@ ${wheels}
           <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
         </inertia>
       </inertial>
-      <sensor name="camera" type="camera">
+    </link>
+    <joint name="pan" type="revolute">
+      <pose relative_to="pan_link"/>
+      <parent>base_link</parent>
+      <child>pan_link</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>${pan_lower}</lower><upper>${pan_upper}</upper></limit>
+        <dynamics><damping>0.01</damping></dynamics>
+      </axis>
+    </joint>
+    <link name="tilt_link">
+      <pose relative_to="pan_link">${tilt_pose}</pose>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia>
+          <ixx>0.00001</ixx><iyy>0.00001</iyy><izz>0.00001</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+    </link>
+    <joint name="tilt" type="revolute">
+      <pose relative_to="tilt_link"/>
+      <parent>pan_link</parent>
+      <child>tilt_link</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit><lower>${tilt_lower}</lower><upper>${tilt_upper}</upper></limit>
+        <dynamics><damping>0.01</damping></dynamics>
+      </axis>
+    </joint>
+
+    <!-- The wide-angle camera, on the tilt. 5 pictures a second in the simulation (the real
+         camera gives more): the close-ups need one, and Gazebo renders every one. -->
+    <link name="camera_link">
+      <pose relative_to="tilt_link">${camera_pose}</pose>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia>
+          <ixx>0.00001</ixx><iyy>0.00001</iyy><izz>0.00001</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name="camera" type="wideanglecamera">
         <gz_frame_id>rover/camera_link</gz_frame_id>
         <update_rate>5</update_rate>
         <camera>
@@ -134,15 +180,41 @@ ${wheels}
             <near>0.05</near>
             <far>50</far>
           </clip>
+          <lens>
+            <type>equidistant</type>
+            <scale_to_hfov>true</scale_to_hfov>
+            <cutoff_angle>${camera_cutoff}</cutoff_angle>
+            <env_texture_size>512</env_texture_size>
+          </lens>
         </camera>
         <always_on>1</always_on>
         <visualize>false</visualize>
       </sensor>
     </link>
     <joint name="camera_joint" type="fixed">
-      <parent>base_link</parent>
+      <parent>tilt_link</parent>
       <child>camera_link</child>
     </joint>
+
+    <!-- Pan and tilt follow position commands (rad) on
+         /model/<name>/joint/pan/0/cmd_pos and /model/<name>/joint/tilt/0/cmd_pos (gz.msgs.Double),
+         at hardware.yaml's pan-tilt speed at most. -->
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>pan</joint_name>
+      <use_velocity_commands>true</use_velocity_commands>
+      <p_gain>4</p_gain>
+      <cmd_max>${pan_tilt_speed}</cmd_max>
+      <cmd_min>-${pan_tilt_speed}</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>tilt</joint_name>
+      <use_velocity_commands>true</use_velocity_commands>
+      <p_gain>4</p_gain>
+      <cmd_max>${pan_tilt_speed}</cmd_max>
+      <cmd_min>-${pan_tilt_speed}</cmd_min>
+    </plugin>
 
     <!-- Skid steering: the four corner wheels driven, the middle two turn freely. Speeds come
          on /model/<name>/cmd_vel (gz.msgs.Twist); the limits are hardware.yaml's. -->
