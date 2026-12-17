@@ -6,10 +6,11 @@
   python3 tools/break_place.py uncover        removes that box (if cover was stopped early)
   python3 tools/break_place.py move DX DY DEG moves the rover by DX, DY m (world) and turns it
 
-The box stands still: put it on while the rover stands still (on its dock before the dispatch
-starts, or at a close-up). Expected (docs/CHECKLIST.md, step L): cover -> "localization: ... ->
-lost" within 2 s, the rover stays still and the dispatch stops; move or turn -> the state leaves
-"sure" within 2 s. The box is only seen (no collision).
+The box does not move with the rover, so cover first waits until the rover stands still (on
+its dock, or at a close-up), then puts the box on.
+Expected (docs/CHECKLIST.md, step L): cover -> "localization: ... -> lost" within 2 s, the rover
+stays still and the dispatch stops; move or turn -> the state leaves "sure" within 2 s.
+The box is only seen (no collision).
 """
 import math
 import re
@@ -63,7 +64,14 @@ def cover(name, seconds):
     lidar = yaml.safe_load((repo() / "hardware.yaml").read_text())["rover"]["lidar_2d"]
     mx, my, mz = lidar["mount"][:3]
     half = max(2 * lidar["range"][0], 0.05)      # m from the lidar to each side of the box
-    x, y, z, yaw = rover_pose(name)
+    print("waiting until the rover stands still (on its dock or at a close-up) ...", flush=True)
+    last = rover_pose(name)
+    while True:
+        x, y, z, yaw = rover_pose(name)
+        turn = abs(math.remainder(yaw - last[3], 2 * math.pi))
+        if math.hypot(x - last[0], y - last[1]) < 0.01 and turn < math.radians(1):
+            break
+        last = (x, y, z, yaw)
     x, y = x + mx * math.cos(yaw) - my * math.sin(yaw), y + mx * math.sin(yaw) + my * math.cos(yaw)
     sides = ""
     for i, (dx, dy, sx, sy) in enumerate(((half, 0, 0.01, 2 * half), (-half, 0, 0.01, 2 * half),
@@ -74,7 +82,8 @@ def cover(name, seconds):
            f"<link name='l'>{sides}</link></model></sdf>")
     gz("create", "gz.msgs.EntityFactory",
        f'sdf: "{sdf}" pose {{ position {{ x: {x} y: {y} z: {z + mz} }} }}')
-    print(f"box {half:.2f} m round the lidar at ({x:.2f}, {y:.2f}) for {seconds:.0f} s", flush=True)
+    print(f"{time.strftime('%H:%M:%S')} box {half:.2f} m round the lidar at ({x:.2f}, {y:.2f})"
+          f" for {seconds:.0f} s", flush=True)
     try:
         time.sleep(seconds)
     except KeyboardInterrupt:
