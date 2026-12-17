@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The TEMPLATE of the survey rover's model: ./run builds model.sdf from it and hardware.yaml
+  (scripts/settings.py models, survey_patrol/hardware.py rover_sdf). Every dollar-brace field is
+  a value of hardware.yaml's rover section, or worked out from it.
+
+  The Waveshare UGV Rover, as simple as it can be: a box body between six wheels, the four at the
+  corners driven by Gazebo's DiffDrive (skid steering, as the real rover's ESP32 board drives
+  them), the 2D lidar above the body, the camera and an IMU. No PX4: the rover's pilot sends the
+  speeds on /rover/base/cmd_vel, the bridge passes them to DiffDrive; on the real rover the base
+  driver takes the same topic (hardware.yaml rover.base.driver).
+
+  base_link is the centre of the body, on the floor. sim.sh spawns the model on the rover's dock
+  as ugv_rover_2 (scripts/settings.py: the model's name, then the robot's number).
+
+  Gazebo topics (config/bridge_rover.yaml bridges them):
+    speeds in   /model/ugv_rover_2/cmd_vel                                     (DiffDrive)
+    wheels      /world/warehouse/model/ugv_rover_2/joint_state   (JointStatePublisher)
+    IMU         /world/warehouse/model/ugv_rover_2/link/base_link/sensor/imu/imu
+    lidar       /world/warehouse/model/ugv_rover_2/link/lidar_link/sensor/lidar/scan
+    camera      /world/warehouse/model/ugv_rover_2/link/camera_link/sensor/camera/image
+    true pose   /ugv_rover_2/pose  (PosePublisher, for truth_check only)
+  Each sensor sets its frame (gz_frame_id) to the frame the robot software uses: rover/...
+  No sensor and no link here has the true pose in it but the PosePublisher.
+-->
+<sdf version='1.9'>
+  <model name='ugv_rover'>
+
+    <link name="base_link">
+      <inertial>
+        <pose>${box_pose}</pose>
+        <mass>${box_mass}</mass>
+        <inertia>
+          <ixx>${box_ixx}</ixx><iyy>${box_iyy}</iyy><izz>${box_izz}</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="body">
+        <pose>${box_pose}</pose>
+        <geometry><box><size>${box_size}</size></box></geometry>
+      </collision>
+      <visual name="body">
+        <pose>${box_pose}</pose>
+        <geometry><box><size>${box_size}</size></box></geometry>
+        <material><diffuse>0.8 0.8 0.8 1</diffuse></material>
+      </visual>
+      <!-- the IMU (on the real rover: on the ESP32's driver board): turn rates and accelerations.
+           Noise: about a MEMS IMU's (choice). Its orientation is Gazebo's true one: the robot
+           software must not use it (config/ekf_rover.yaml takes the turn rate only). -->
+      <sensor name="imu" type="imu">
+        <gz_frame_id>rover/base_link</gz_frame_id>
+        <update_rate>100</update_rate>
+        <always_on>1</always_on>
+        <imu>
+          <angular_velocity>
+            <x><noise type="gaussian"><mean>0</mean><stddev>0.003</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0</mean><stddev>0.003</stddev></noise></y>
+            <z><noise type="gaussian"><mean>0</mean><stddev>0.003</stddev></noise></z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x><noise type="gaussian"><mean>0</mean><stddev>0.02</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0</mean><stddev>0.02</stddev></noise></y>
+            <z><noise type="gaussian"><mean>0</mean><stddev>0.02</stddev></noise></z>
+          </linear_acceleration>
+        </imu>
+      </sensor>
+    </link>
+${wheels}
+    <!-- The 2D lidar, above the body: it must not see its own robot. No visual for the same
+         reason. -->
+    <link name="lidar_link">
+      <pose relative_to="base_link">${lidar_pose}</pose>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia>
+          <ixx>0.00001</ixx><iyy>0.00001</iyy><izz>0.00001</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name="lidar" type="gpu_lidar">
+        <gz_frame_id>rover/lidar_link</gz_frame_id>
+        <update_rate>${lidar_rate}</update_rate>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>${lidar_samples}</samples>
+              <resolution>1</resolution>
+              <min_angle>-3.14159</min_angle>
+              <max_angle>3.14159</max_angle>
+            </horizontal>
+          </scan>
+          <range>
+            <min>${lidar_range_min}</min>
+            <max>${lidar_range_max}</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>${lidar_noise}</stddev>
+          </noise>
+        </ray>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="lidar_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>lidar_link</child>
+    </joint>
+
+    <!-- The camera (no visual: the lidar would see it). 5 pictures a second in the simulation
+         (the real camera gives more): the close-ups need one, and Gazebo renders every one. -->
+    <link name="camera_link">
+      <pose relative_to="base_link">${camera_pose}</pose>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia>
+          <ixx>0.00001</ixx><iyy>0.00001</iyy><izz>0.00001</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <sensor name="camera" type="camera">
+        <gz_frame_id>rover/camera_link</gz_frame_id>
+        <update_rate>5</update_rate>
+        <camera>
+          <horizontal_fov>${camera_hfov}</horizontal_fov>
+          <image>
+            <width>${camera_width}</width>
+            <height>${camera_height}</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>50</far>
+          </clip>
+        </camera>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="camera_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_link</child>
+    </joint>
+
+    <!-- Skid steering: the four corner wheels driven, the middle two turn freely. Speeds come
+         on /model/<name>/cmd_vel (gz.msgs.Twist); the limits are hardware.yaml's. -->
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>wheel_left_front</left_joint>
+      <left_joint>wheel_left_rear</left_joint>
+      <right_joint>wheel_right_front</right_joint>
+      <right_joint>wheel_right_rear</right_joint>
+      <wheel_separation>${wheel_separation}</wheel_separation>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+      <max_linear_velocity>${max_speed}</max_linear_velocity>
+      <min_linear_velocity>-${max_speed}</min_linear_velocity>
+      <max_angular_velocity>${max_turn}</max_angular_velocity>
+      <min_angular_velocity>-${max_turn}</min_angular_velocity>
+      <max_linear_acceleration>1.0</max_linear_acceleration>
+      <min_linear_acceleration>-1.0</min_linear_acceleration>
+      <odom_publish_frequency>1</odom_publish_frequency>
+    </plugin>
+
+    <!-- The wheels' turn rates, as the real rover's encoders give them (wheel odometry) -->
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher"/>
+
+    <!-- The true pose, for truth_check only (diagnosis): on /<model name>/pose -->
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_model_pose>true</publish_model_pose>
+      <publish_link_pose>false</publish_link_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+      <publish_collision_pose>false</publish_collision_pose>
+      <publish_sensor_pose>false</publish_sensor_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <update_frequency>10</update_frequency>
+    </plugin>
+
+  </model>
+</sdf>

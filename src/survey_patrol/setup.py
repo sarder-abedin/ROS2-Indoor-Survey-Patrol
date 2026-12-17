@@ -28,7 +28,6 @@ setup(
             "wheel_odometry = survey_patrol.wheel_odometry:main",
             "scan_odometry = survey_patrol.scan_odometry:main",
             "rover_pilot = survey_patrol.rover_pilot:main",
-            "rover_scan = survey_patrol.rover_scan:main",
             "dispatcher = survey_patrol.dispatcher:main",
             "nav2_watch = survey_patrol.nav2_watch:main",
             "truth_check = survey_patrol.truth_check:main",

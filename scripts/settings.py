@@ -4,6 +4,7 @@
     settings.py env [NAME=value ...]   `export NAME=value` lines for the run's settings
     settings.py ids                    the robots' ids, one per line
     settings.py vehicle <id> <field>   one value of a robot (fields: see VEHICLE_FIELDS)
+    settings.py spawn rover            Gazebo's request that puts the rover on its dock (sim.sh)
     settings.py bridge <id>            the robot's ros_gz_bridge config (YAML) on stdout
     settings.py rover_map              the saved map the rover drives on (rover_map: a path, or
                                        latest: the newest survey's map in ~/survey_logs: its
@@ -22,7 +23,7 @@
     settings.py realcheck <machine>    what stops a real start (drivers, ports); exit 1 if any
     settings.py drivers <machine>      the real sensor drivers: one `ros2 launch` argument list
                                        per line (shell-quoted)
-    settings.py reallink <machine>     "fcu_url system_id" of the real robot's PX4
+    settings.py reallink drone         "fcu_url system_id" of the real drone's PX4
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
 capitals: as an argument (./run HEADLESS=1, checked: a typo is refused) or in the environment
@@ -49,13 +50,15 @@ from survey_patrol import hardware  # noqa: E402  (hardware.yaml: what the robot
 MODELS_DIR = os.path.join(BRINGUP, "models")
 WORLD = "warehouse"
 
-# The two robots. Fixed, so every topic and frame name is known in advance:
-# PX4 instance N listens for MAVROS on UDP 14540 + N and is MAVLink system 1 + N (PX4's rcS:
-# MAV_SYS_ID = px4_instance + 1). Get tgt_system wrong and PX4 ignores arming and mode
-# commands while the link looks healthy (learned in ROS2-Gazebo-Simulation).
+# The two robots. Fixed, so every topic and frame name is known in advance. The number names the
+# model in Gazebo (<model>_<instance>). The drone flies with PX4: PX4 instance N listens for
+# MAVROS on UDP 14540 + N and is MAVLink system 1 + N (PX4's rcS: MAV_SYS_ID = px4_instance + 1).
+# Get tgt_system wrong and PX4 ignores arming and mode commands while the link looks healthy
+# (learned in ROS2-Gazebo-Simulation). The rover has no PX4 (step U): Gazebo's DiffDrive takes
+# its speeds, as its base driver does on the real rover.
 ROLES = {
     "drone": {"instance": 1, "autostart": 4001},   # PX4 airframe 4001_gz_x500
-    "rover": {"instance": 2, "autostart": 4009},   # PX4 airframe 4009_gz_r1_rover
+    "rover": {"instance": 2, "autostart": None},   # no PX4
 }
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
            "flight_height_m": float, "survey": bool, "survey_timeout_min": float,
@@ -171,7 +174,8 @@ def _is_model(name):
                for f in ("model.sdf", "model.sdf.in"))
 
 
-TEMPLATED = {"x500_survey": hardware.drone_sdf}   # the models built from hardware.yaml
+# the models built from hardware.yaml
+TEMPLATED = {"x500_survey": hardware.drone_sdf, "ugv_rover": hardware.rover_sdf}
 
 
 def build_models(hw):
@@ -267,8 +271,18 @@ class Vehicle:
 
     @property
     def gz_model(self):
-        """The model's name in Gazebo (PX4 appends the instance number)."""
+        """The model's name in Gazebo: PX4 appends the instance number; the rover is spawned
+        with the same kind of name (spawn_request)."""
         return f"{self.model}_{self.instance}"
+
+    def spawn_request(self):
+        """gz.msgs.EntityFactory (text format) that puts the model on its dock: Gazebo's
+        /world/<world>/create service. For the rover, which no PX4 spawns."""
+        sdf = os.path.join(MODELS_DIR, self.model, "model.sdf")
+        half = math.radians(self.heading_deg) / 2
+        return (f'sdf_filename: "{sdf}" name: "{self.gz_model}" allow_renaming: false '
+                f"pose {{ position {{ x: {self.x:g} y: {self.y:g} z: 0.02 }} "
+                f"orientation {{ z: {math.sin(half):.6f} w: {math.cos(half):.6f} }} }}")
 
     @property
     def pose(self):
@@ -398,17 +412,15 @@ def parts(settings, mode, machine=None):
     sim = mode == "sim"
     if not sim and machine not in MACHINES:
         raise SettingsError(f"which machine is this? ./run real {'|'.join(MACHINES)}")
-    if not sim and machine == "rover":
-        raise SettingsError(hardware.ROVER_NOT_YET)
     out = [("sim", "sim", "sim", "sim.sh"), ("sim", "clock", "sim", "clock.sh")] if sim else []
     for rid in settings["fleet"]:
         if not sim and rid != machine:
             continue
         out.append((rid, f"bridge_{rid}", "sim", f"bridge.sh {rid}") if sim else
                    (rid, f"drivers_{rid}", rid, f"drivers.sh {rid}"))
-        out.append((rid, f"link_{rid}", rid, f"link.sh {rid}"))
         if rid == "drone":      # step 2: the drone maps and flies; step 3: its survey
-            out += [(rid, "slam_drone", rid, "drone.sh slam"),
+            out += [(rid, "link_drone", rid, "link.sh drone"),
+                    (rid, "slam_drone", rid, "drone.sh slam"),
                     (rid, "flight_drone", rid, "drone.sh flight")]
             if settings["survey"]:
                 out.append((rid, "survey_drone", rid, "drone.sh survey"))
@@ -466,8 +478,10 @@ def main(argv=None):
     pa = sub.add_parser("parts")
     pa.add_argument("mode", choices=("sim", "real"))
     pa.add_argument("machine", nargs="?")
-    for name in ("realcheck", "drivers", "reallink"):
+    for name in ("realcheck", "drivers"):
         sub.add_parser(name).add_argument("machine", choices=MACHINES)
+    sub.add_parser("reallink").add_argument("machine", choices=("drone",))
+    sub.add_parser("spawn").add_argument("id", choices=("rover",))
     args = parser.parse_args(argv)
     if args.cmd in ("realcheck", "drivers", "reallink"):
         try:
@@ -540,6 +554,8 @@ def main(argv=None):
                 raise SettingsError(f"no robot {args.id!r} (have: {', '.join(fleet)}).")
             if args.cmd == "vehicle":
                 print(fleet[args.id].field(args.field))
+            elif args.cmd == "spawn":
+                print(fleet[args.id].spawn_request())
             else:
                 sys.stdout.write(bridge_yaml(fleet[args.id]))
     except SettingsError as exc:

@@ -19,7 +19,8 @@ def test_everything_up_once_links_and_rates_are_in():
     lines = r.take_lines()
     assert "drone: link to PX4 up" in lines
     assert any(ln.startswith("drone: 3D lidar at 10.0 Hz") for ln in lines)
-    assert lines[-1].startswith("everything is up: 8 of 8")
+    assert lines[-1].startswith("everything is up: 9 of 9")
+    assert "rover: IMU arriving (/rover/imu/data)" in lines
     assert r.all_up and r.waiting_for() == []
 
 
@@ -36,19 +37,19 @@ def test_timeout_names_what_is_missing_once():
     r.tick(10.0)
     lines = r.take_lines()
     assert not any("drone: still no link" in ln for ln in lines)
-    assert any("rover: still no link to PX4" in ln and "rover tab" in ln for ln in lines)
+    assert any("rover: still no IMU" in ln and "rover tab" in ln for ln in lines)
     r.tick(11.0)
     assert r.take_lines() == []
 
 
 def test_link_lost_and_back():
     r = Readiness()
-    r.link("rover_link", True, 0)
-    r.link("rover_link", False, 1)
-    r.link("rover_link", True, 2)
-    assert r.take_lines() == ["rover: link to PX4 up",
-                              "rover: link to PX4 LOST (look at the rover tab)",
-                              "rover: link to PX4 back"]
+    r.link("drone_link", True, 0)
+    r.link("drone_link", False, 1)
+    r.link("drone_link", True, 2)
+    assert r.take_lines() == ["drone: link to PX4 up",
+                              "drone: link to PX4 LOST (look at the drone tab)",
+                              "drone: link to PX4 back"]
 
 
 def test_rover_state_lines_hide_nav2s_stops_and_starts():
@@ -67,4 +68,4 @@ def test_rover_state_lines_hide_nav2s_stops_and_starts():
     assert lines.tick(t + 9.0) is None
     assert lines.update("ready", t + 10.0) is None
     assert lines.tick(t + 13.0) == "stopped (waiting for the next goal)"
-    assert lines.update("px4_control", t + 14.0) == ROVER_STATES["px4_control"]   # at once
+    assert lines.update("waiting", t + 14.0) == ROVER_STATES["waiting"]   # at once

@@ -9,32 +9,32 @@
 #   odom_topic        /rover/odometry/filtered
 #   FollowPath (MPPI) motion_model DiffDrive (plugin mppi::DiffDriveMotionModel: a wheeled rover
 #                     turns, it does not slide sideways),
-#                     vx_max 0.6, vx_min 0.0: PX4's OFFBOARD velocity drives forward only
-#                     (survey_patrol/drive.py), vy 0, wz_max 1.0; min_y_velocity_threshold 0.5
-#                     (the sample's value for a robot that cannot move sideways)
+#                     vx_max and wz_max from hardware.yaml (rover.limits), vx_min -0.2: the
+#                     base drives backwards too (step U; PreferForwardCritic keeps it rare),
+#                     vy 0; min_y_velocity_threshold 0.5 (the sample's value for a robot that
+#                     cannot move sideways)
 #   costmaps          the saved map (/rover/map, map_server) as the static layer, plus the
-#                     rover's 2D lidar (/rover/localization/scan, survey_patrol's rover_scan);
-#                     footprint: the r1_rover's body (a 0.40 m square: its base box, and its
-#                     wheels reach 0.20 m to each side) and 0.05 m for the position error.
-#                     This is the hard limit: a cell under it with an obstacle is a collision.
-#                     inflation_radius 0.55 keeps the rover further away, as a cost only.
-#                     Why not a robot_radius with the margin in it (0.3 before): the rover
-#                     stopped where its body was clear but the larger circle touched a rack;
-#                     then the planner ("Start occupied") and the drive away ("Collision
-#                     Ahead") refused every way out (run 20261216_152127). From step U the
-#                     footprint comes from hardware.yaml (rover.body)
+#                     rover's 2D lidar (/rover/scan);
+#                     footprint: the rover's body over the wheels and its position margin, from
+#                     hardware.yaml (hardware.nav2_params, at launch: the values below are
+#                     replaced). This is the hard limit: a cell under it with an obstacle is a
+#                     collision. inflation_radius (the footprint's half diagonal + keep_away)
+#                     keeps the rover further away, as a cost only.
+#                     Why not a robot_radius with the margin in it: the rover stopped where its
+#                     body was clear but the larger circle touched a rack; then the planner
+#                     ("Start occupied") and the drive away ("Collision Ahead") refused every
+#                     way out (run 20261216_152127)
 #   planner           allow_unknown false: the rover drives only where free floor was seen.
 #                     During its survey (docs/PLAN.md option B) survey_mission sets it true:
 #                     explore_lite's goals lie on the edge of unknown space
 # The localization, from Nav2 1.5.3's sample nav2_params.yaml (amcl, map_server), with:
-#   frames, topics    rover/*, /rover/localization/scan (rover_scan), /rover/map
+#   frames, topics    rover/*, /rover/scan, /rover/map
 #   set_initial_pose  true, at the rover's dock in the saved map's frame (the launch file sets
 #                     initial_pose from scenario.yaml's docks: scripts/settings.py rover_start)
 #   first_map_only    true: the map does not change while the rover drives
 #   yaml_filename     the saved map, given by the launch file (scripts/rover.sh)
 # The saved map has its origin at the drone's dock (slam_toolbox starts there), so the asset
 # list's at_map positions (step 4) are positions on it.
-# The BackUp recovery of Nav2's default tree cannot drive the rover backwards: it waits instead.
 /**:
   map_server:
     ros__parameters:
@@ -87,7 +87,7 @@
       z_max: 0.05
       z_rand: 0.5
       z_short: 0.05
-      scan_topic: /rover/localization/scan
+      scan_topic: /rover/scan
       map_topic: /rover/map
       set_initial_pose: true
       always_reset_initial_pose: false
@@ -198,7 +198,7 @@
         vy_std: 0.0
         wz_std: 0.4
         vx_max: 0.6
-        vx_min: 0.0
+        vx_min: -0.2
         vy_max: 0.0
         wz_max: 1.0
         iteration_count: 1
@@ -355,7 +355,7 @@
           enabled: true
           observation_sources: scan
           scan:
-            topic: /rover/localization/scan
+            topic: /rover/scan
             max_obstacle_height: 2.0
             clearing: true
             marking: true
@@ -383,7 +383,7 @@
           enabled: true
           observation_sources: scan
           scan:
-            topic: /rover/localization/scan
+            topic: /rover/scan
             max_obstacle_height: 2.0
             clearing: true
             marking: true

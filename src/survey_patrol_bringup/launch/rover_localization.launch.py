@@ -7,7 +7,7 @@ The odometry is rover_odometry.launch.py (the `odom_rover` part).
   the saved map: the shared map's rover layer (survey/shared/rover_map.yaml, docs/PLAN.md), or
   for an older survey the drone's map (survey/map.yaml)
     -> map_server                          /rover/map, frame rover/map
-  /rover/localization/scan + the map
+  /rover/scan + the map
     -> AMCL                                rover/map -> rover/odom; it starts at x, y, yaw (the
                                            rover's pose in the map: its dock, or where its survey
                                            ended)

@@ -18,9 +18,10 @@ def test_run_dry_run_lists_the_tabs(sandbox):
     assert "settings: HEADLESS=1" in out
     for tab, part in (("sim", "sim"), ("drone", "bridge_drone"), ("drone", "link_drone"),
                       ("drone", "slam_drone"), ("drone", "flight_drone"), ("drone", "survey_drone"),
-                      ("rover", "bridge_rover"), ("rover", "link_rover"),
+                      ("rover", "bridge_rover"), ("rover", "odom_rover"),
                       ("scenario", "readiness")):
         assert f"tab {tab}: part {part}:" in out
+    assert "link_rover" not in out          # the rover has no PX4 (step U)
     assert "wait_for_sim.sh" not in out.split("part sim:")[1].splitlines()[0]
     assert os.path.join(env["HOME"], "survey_logs") in out
 
@@ -187,17 +188,19 @@ def test_setup_dry_run_prints_and_runs_nothing(sandbox):
 
 def test_sim_gives_px4_its_data_folder(sandbox):
     """With -w (and -s), PX4 needs its data folder as the last argument, or it finds no
-    etc/init.d-posix/rcS and stops (found in the first real run)."""
+    etc/init.d-posix/rcS and stops (found in the first real run). Only the drone has PX4; the
+    rover is spawned on its dock through Gazebo's create service (step U)."""
     env, _ = sandbox
     done = run(["scripts/sim.sh"], dict(env, DRY_RUN="1"))
     assert done.returncode == 0, done.stdout + done.stderr
     lines = [ln for ln in done.stdout.splitlines() if ln.startswith("WOULD RUN:")]
     assert len(lines) == 2
     etc = os.path.join(REPO, "external", "PX4-Autopilot", "build", "px4_sitl_default", "etc")
-    for line in lines:
-        assert line.endswith(" " + etc), line
-        assert " -w " in line and " -d " in line
-    assert "px4_rcS_drone.sh" in lines[0] and "px4_rcS_drone.sh" not in lines[1]
+    assert lines[0].endswith(" " + etc), lines[0]
+    assert " -w " in lines[0] and " -d " in lines[0] and "px4_rcS_drone.sh" in lines[0]
+    assert "PX4_SYS_AUTOSTART=4001" in lines[0]
+    assert "gz service -s /world/warehouse/create" in lines[1]
+    assert 'name: "ugv_rover_2"' in lines[1] and "ugv_rover/model.sdf" in lines[1]
 
 
 def test_waiting_parts_give_up_when_sim_stopped(sandbox, tmp_path):
@@ -248,8 +251,9 @@ def test_every_part_has_one_machine(sandbox):
         assert where[part] == "sim", part
     for part in ("link_drone", "slam_drone", "flight_drone", "survey_drone"):
         assert where[part] == "drone", part
-    for part in ("link_rover", "odom_rover", "map_rover", "drive_rover", "dispatch_rover"):
+    for part in ("odom_rover", "map_rover", "drive_rover", "dispatch_rover"):
         assert where[part] == "rover", part
+    assert "link_rover" not in where          # the rover has no PX4 (step U)
     assert where["mission"] == "ground"
 
 
@@ -264,10 +268,23 @@ def test_a_real_drone_runs_its_own_parts_with_its_drivers(sandbox):
     assert not any(cmd.split()[0] in ("sim.sh", "clock.sh", "bridge.sh") for *_, cmd in parts)
 
 
-def test_the_real_rover_is_refused_until_step_u(sandbox):
+def test_a_real_rover_runs_its_own_parts_with_its_drivers(sandbox):
     env, _ = sandbox
-    done, _ = _parts(env, "real", "rover")
-    assert done.returncode == 2 and "step U" in done.stderr and "no PX4" in done.stderr
+    done, parts = _parts(dict(env, SURVEY="0"), "real", "rover")
+    assert done.returncode == 0, done.stderr
+    names = [part for _, part, _, _ in parts]
+    assert names == ["drivers_rover", "odom_rover", "map_rover", "drive_rover", "dispatch_rover"]
+    assert all(machine == "rover" for _, _, machine, _ in parts)
+
+
+def test_run_real_rover_names_its_missing_drivers(sandbox):
+    env, calls = sandbox
+    done = run(["./run", "real", "rover"], env)
+    assert done.returncode == 2, done.stdout
+    for sensor in ("base", "lidar_2d", "camera"):
+        assert f"rover.{sensor}.driver is not set" in done.stderr
+    assert "/rover/base/cmd_vel" in done.stderr
+    assert "new-session" not in calls.read_text()
 
 
 def test_the_ground_pc_runs_the_mission_only(sandbox):

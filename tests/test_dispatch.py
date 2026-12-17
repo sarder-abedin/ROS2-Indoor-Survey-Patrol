@@ -273,8 +273,8 @@ def test_truth_check_is_started_and_bridged():
     # run 20261207_145040: dynamic_pose/info has no names; the model's own PosePublisher instead
     assert '"/{model}/pose"' in bridge and "rover/truth/pose" in bridge
     assert "dynamic_pose" not in bridge.split("Not /world")[0]
-    sdf = open(os.path.join(REPO, "src", "survey_patrol_bringup", "models", "r1_rover_survey",
-                            "model.sdf")).read()
+    sdf = open(os.path.join(REPO, "src", "survey_patrol_bringup", "models", "ugv_rover",
+                            "model.sdf.in")).read()
     assert "gz-sim-pose-publisher-system" in sdf
     assert "<publish_model_pose>true</publish_model_pose>" in sdf
     rover = open(os.path.join(REPO, "scripts", "rover.sh")).read()

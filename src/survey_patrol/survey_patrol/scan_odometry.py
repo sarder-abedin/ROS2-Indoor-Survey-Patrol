@@ -6,7 +6,7 @@ mean speed was about 0.07 m/s (left -7 rad/s, right 9 rad/s). Before that, at 15
 moved 2.2 m in a turn while the wheels gave 0.000 m/s; the map position (AMCL) then stayed
 behind and was lost (7 to 9 m off). The lidar sees the walls move, slip or not.
 
-  in   localization/scan  sensor_msgs/LaserScan  the 2D lidar, stamped now (rover_scan)
+  in   scan               sensor_msgs/LaserScan  the 2D lidar (frame rover/lidar_link)
   out  scan/odometry      nav_msgs/Odometry  twist only (vx, vy, turn rate in <id>/base_link);
                           robot_localization fuses vx and vy (config/ekf_rover.yaml)
 
@@ -117,7 +117,7 @@ def main(args=None):
             self.velocity = (0.0, 0.0, 0.0)
             self.rejected = 0
             self.pub = self.create_publisher(Odometry, "scan/odometry", 10)
-            self.create_subscription(LaserScan, "localization/scan", self.on_scan,
+            self.create_subscription(LaserScan, "scan", self.on_scan,
                                      qos_profile_sensor_data)
 
         def on_scan(self, msg):

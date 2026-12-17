@@ -86,7 +86,7 @@ wait_odometry() {
             --field header.stamp >/dev/null 2>&1; do
         if [ "$SECONDS" -ge "${ODOM_WAIT_S:-300}" ]; then
             echo "No odometry after ${ODOM_WAIT_S:-300} s. Look at the odom_rover lines" \
-                 "(robot_localization reads /rover/wheel/odometry and /rover/mavros/imu/data)." >&2
+                 "(robot_localization reads /rover/wheel/odometry and /rover/imu/data)." >&2
             exit 1
         fi
     done

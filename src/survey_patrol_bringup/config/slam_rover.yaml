@@ -1,11 +1,11 @@
 # slam_toolbox's settings for the rover's survey (launch/rover_survey.launch.py, docs/PLAN.md
-# option B): the rover maps the floor level with its 2D lidar (0.26 m above the floor) while the
+# option B): the rover maps the floor level with its 2D lidar (hardware.yaml rover.lidar_2d) while the
 # drone maps the upper levels.
 #
 # slam_toolbox 2.10.0's own standard online settings (config/mapper_params_online_async.yaml),
 # copied unchanged, except these (the drone used the same file until step 5a; it now uses MOLA):
-#   frames, topics      the rover's: rover/*, the scan /rover/localization/scan (rover_scan:
-#                       stamped now, frame rover/lidar_link), the map /rover/map
+#   frames, topics      the rover's: rover/*, the scan /rover/scan (frame rover/lidar_link),
+#                       the map /rover/map
 #   map_name            the default is the absolute /map, whatever the namespace (lesson 5)
 #   use_lifecycle_manager false   scripts/slam_activate.sh configures and activates it, and keeps
 #                       asking until it is active (a one-shot request can be lost)
@@ -27,7 +27,7 @@
     odom_frame: rover/odom
     map_frame: rover/map
     base_frame: rover/base_link
-    scan_topic: /rover/localization/scan
+    scan_topic: /rover/scan
     map_name: /rover/map
     use_lifecycle_manager: false
     use_map_saver: true

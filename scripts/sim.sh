@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The `sim` part of ./run: Gazebo with the warehouse, and one PX4 SITL instance per robot of
-# scenario.yaml (the drone, then the rover), each spawned on its dock. Copied from
-# ROS2-Gazebo-Simulation (src/px4_sim_bringup/scripts/run_fleet.sh) and made smaller.
+# The `sim` part of ./run: Gazebo with the warehouse, the drone's PX4 SITL, and the two robots on
+# their docks (scenario.yaml). Copied from ROS2-Gazebo-Simulation
+# (src/px4_sim_bringup/scripts/run_fleet.sh) and made smaller.
 #
-# PX4 starts Gazebo itself (its px4-rc.gzsim): the first instance finds no world and starts the
-# server with PX4_GZ_WORLD; the second finds it running and only spawns its model.
+# PX4 starts Gazebo itself (its px4-rc.gzsim): it finds no world, starts the server with
+# PX4_GZ_WORLD and spawns the drone. The rover has no PX4 (step U): once the world is up, it is
+# spawned through Gazebo's /world/warehouse/create service.
 #   HEADLESS=1   no Gazebo window          DRY_RUN=1   print what would start, start nothing
 set -eo pipefail
 
@@ -35,7 +36,7 @@ if [ -f "$PX4_BUILD/rootfs/gz_env.sh" ] && [ -z "${DRY_RUN:-}" ]; then
     sed -i -e '/^export PX4_GZ_MODELS=/d' -e '/^export PX4_GZ_WORLDS=/d' "$PX4_BUILD/rootfs/gz_env.sh"
 fi
 
-# Where Gazebo finds models (ours, then PX4's: x500, r1_rover, OakD-Lite ...) and the world; the
+# Where Gazebo finds models (ours, then PX4's: x500, OakD-Lite ...) and the world; the
 # server's systems (physics, sensors, IMU ...) come from PX4's server.config.
 export GZ_SIM_RESOURCE_PATH="$BRINGUP/models:$PX4_DIR/Tools/simulation/gz/models:$BRINGUP/worlds"
 export GZ_SIM_SERVER_CONFIG_PATH="$PX4_DIR/src/modules/simulation/gz_bridge/server.config"
@@ -70,7 +71,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo "Stopping..."; exit 130' INT TERM HUP
 
-start_px4() {  # $1 = robot id
+start_px4() {  # $1 = robot id (the drone)
     local id="$1" n model autostart pose
     n="$(cfg vehicle "$id" instance)"
     model="$(cfg vehicle "$id" model)"
@@ -95,12 +96,9 @@ start_px4() {  # $1 = robot id
     # Without it PX4 looks for etc/ in the empty working folder and stops ("cannot open
     # etc/init.d-posix/rcS"). PX4 fills both in by itself only when none of -s, -w and the data
     # folder is given (v1.17.0 platforms/posix/src/px4/common/main.cpp).
-    local args=(-d -i "$n" -w "$PX4_BUILD/rootfs/$n")
-    if [ "$id" = drone ]; then
-        # the drone's own start script: PX4's rcS, then NAV_DLL_ACT 0 (px4_rcS_drone.sh says why)
-        args+=(-s "$BRINGUP/scripts/px4_rcS_drone.sh")
-    fi
-    args+=("$PX4_BUILD/etc")
+    # -s: the drone's own start script: PX4's rcS, then NAV_DLL_ACT 0 (px4_rcS_drone.sh says why)
+    local args=(-d -i "$n" -w "$PX4_BUILD/rootfs/$n" -s "$BRINGUP/scripts/px4_rcS_drone.sh"
+                "$PX4_BUILD/etc")
     echo "Starting PX4 for '$id' (instance $n, model $model, pose $pose)"
     if [ -n "${DRY_RUN:-}" ]; then
         echo "WOULD RUN: env ${envs[*]} $PX4_BUILD/bin/px4 ${args[*]}"
@@ -111,7 +109,23 @@ start_px4() {  # $1 = robot id
     PIDS+=("$!")
 }
 
-wait_for_world() {  # the first PX4 starts the world; the second must find it, not start another
+spawn_rover() {  # the rover's model on its dock (no PX4 spawns it)
+    local req
+    req="$(cfg spawn rover)"
+    echo "Spawning the rover ($(cfg vehicle rover gz_model)) on its dock"
+    if [ -n "${DRY_RUN:-}" ]; then
+        echo "WOULD RUN: gz service -s /world/warehouse/create --req '$req'"
+        return
+    fi
+    if ! gz service -s /world/warehouse/create --reqtype gz.msgs.EntityFactory \
+            --reptype gz.msgs.Boolean --timeout 10000 --req "$req" | grep -q 'data: true'; then
+        echo "Gazebo did not spawn the rover (its model: $(cfg vehicle rover model); was it" \
+             "built? ./run builds it from hardware.yaml)." >&2
+        exit 1
+    fi
+}
+
+wait_for_world() {  # PX4 starts the world: wait until it is up
     [ -n "${DRY_RUN:-}" ] && { echo "WOULD WAIT: for /world/warehouse/clock"; return; }
     echo "Waiting for the Gazebo world..."
     local tries=90
@@ -149,16 +163,10 @@ start_gui() {
     fi
 }
 
-first=1
-while read -r id; do
-    [ -z "$id" ] && continue
-    start_px4 "$id"
-    if [ "$first" = 1 ]; then
-        wait_for_world
-        start_gui
-        first=0
-    fi
-done < <(cfg ids)
+start_px4 drone
+wait_for_world
+start_gui
+spawn_rover
 
 [ -n "${DRY_RUN:-}" ] && exit 0
 echo "Simulation running: Gazebo + $(cfg ids | paste -sd' ' -). Stop everything with ./run stop."

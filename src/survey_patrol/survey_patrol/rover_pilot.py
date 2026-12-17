@@ -1,104 +1,85 @@
-"""The rover's pilot (step 5): Nav2's speed commands to PX4, with OFFBOARD and arming.
-The logic is drive.Driver; this node only moves messages.
+"""The rover's pilot (step U): Nav2's speed commands to the rover's base. The rover has no PX4.
+The rule is drive.base_command; this node only moves messages.
 
-  in   cmd_vel                       geometry_msgs/TwistStamped  Nav2's controller (MPPI,
-                                     diff-drive; Nav2 1.5.3 publishes it stamped)
-       slam/px4_agrees               std_msgs/Bool  slam_to_px4: PX4 uses the map position (AMCL)
-       mavros/state                  mavros_msgs/State  armed, mode
-       mavros/local_position/pose    geometry_msgs/PoseStamped  PX4's heading
-  out  mavros/setpoint_raw/local     mavros_msgs/PositionTarget, 20 times a second once PX4 uses
-                                     the map position: a horizontal velocity (drive.py says how
-                                     PX4 drives it). PX4 stays in OFFBOARD only while setpoints
-                                     keep coming (COM_OF_LOSS_T 1 s)
-       pilot/state                   std_msgs/String  waiting, engaging, ready, driving,
-                                     px4_control (the scenario tab shows it)
-  services (called)  mavros/set_mode, mavros/cmd/arming
+  in   cmd_vel               geometry_msgs/TwistStamped  Nav2 (controller and recoveries)
+       odometry/filtered     nav_msgs/Odometry  robot_localization: the rover knows where it is
+  out  base/cmd_vel          geometry_msgs/Twist, 20 times a second: the command within the
+                             rover's limits (hardware.yaml rover.limits), 0 when Nav2's commands
+                             stop for 0.5 s. Gazebo's DiffDrive takes it in the simulation
+                             (config/bridge_rover.yaml), the base driver on the real rover
+       pilot/state           std_msgs/String  waiting (no odometry yet), ready, driving (the
+                             scenario tab shows it; rover.sh and the dispatcher wait for it)
 
-yaw_gain: PX4's RO_YAW_P (5 in the 4009_gz_r1_rover airframe).
+It is the one place every speed of the rover passes: the emergency stop comes here (step G3).
 """
 
-import time
+import math
 
 import rclpy
-from geometry_msgs.msg import PoseStamped, TwistStamped
-from mavros_msgs.msg import PositionTarget, State
-from mavros_msgs.srv import CommandBool, SetMode
+from geometry_msgs.msg import Twist, TwistStamped
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from std_msgs.msg import Bool, String
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile
+from std_msgs.msg import String
 
-from survey_patrol.drive import MASK_ROVER_VELOCITY, Driver
-from survey_patrol.flight import FRAME_LOCAL_NED, yaw_of
+from survey_patrol import hardware
+from survey_patrol.drive import base_command
 
 LATCHED = QoSProfile(depth=1, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
+RATE_HZ = 20.0
 
 
 class RoverPilot(Node):
     def __init__(self):
         super().__init__("rover_pilot")
-        p = self.declare_parameter
-        self.driver = Driver(yaw_gain=float(p("yaw_gain", 5.0).value),
-                             command_timeout_s=float(p("command_timeout_s", 0.5).value))
-        self.setpoints = self.create_publisher(PositionTarget, "mavros/setpoint_raw/local", 10)
+        limits = hardware.load()["rover"]["limits"]
+        self.speed_max = float(limits["speed"])
+        self.turn_max = math.radians(float(limits["yaw_rate"]))
+        self.command, self.command_ns = None, None
+        self.odometry = False
+        self.state = None
+        self.base = self.create_publisher(Twist, "base/cmd_vel", 10)
         self.state_pub = self.create_publisher(String, "pilot/state", LATCHED)
-        self.mode_client = self.create_client(SetMode, "mavros/set_mode")
-        self.arm_client = self.create_client(CommandBool, "mavros/cmd/arming")
         self.create_subscription(TwistStamped, "cmd_vel", self.on_cmd, 10)
-        self.create_subscription(Bool, "slam/px4_agrees",
-                                 lambda m: self.driver.uses_map(m.data), 10)
-        self.create_subscription(State, "mavros/state",
-                                 lambda m: self.driver.px4_state(m.armed, m.mode), 10)
-        self.create_subscription(PoseStamped, "mavros/local_position/pose",
-                                 lambda m: self.driver.pose(yaw_of(m.pose.orientation)),
-                                 qos_profile_sensor_data)
-        self.create_timer(0.05, self.tick)
-        self.published_state = None
-        self.get_logger().info("pilot: waiting until PX4 uses the map position (AMCL); then "
-                               "OFFBOARD and arming")
+        self.odom_sub = self.create_subscription(Odometry, "odometry/filtered", self.on_odom, 10)
+        self.create_timer(1.0 / RATE_HZ, self.tick)
+        self.set_state("waiting", "pilot: waiting for the rover's odometry "
+                                  "(/rover/odometry/filtered, the odom_rover part)")
 
     def on_cmd(self, msg):
-        self.driver.command(time.monotonic(), msg.twist.linear.x, msg.twist.angular.z)
+        self.command = (msg.twist.linear.x, msg.twist.angular.z)
+        self.command_ns = self.get_clock().now().nanoseconds
+
+    def on_odom(self, _msg):
+        self.odometry = True
+        self.destroy_subscription(self.odom_sub)
 
     def tick(self):
-        setpoint, action = self.driver.tick(time.monotonic())
-        if setpoint is not None:
-            msg = PositionTarget()
-            msg.header.stamp = self.get_clock().now().to_msg()
-            msg.coordinate_frame = FRAME_LOCAL_NED
-            msg.type_mask = MASK_ROVER_VELOCITY
-            msg.velocity.x, msg.velocity.y = setpoint
-            self.setpoints.publish(msg)
-        if action == "engage":
-            self.engage()
-        for line in self.driver.take_lines():
-            self.get_logger().info(line)
-        if self.driver.state != self.published_state:
-            self.published_state = self.driver.state
-            self.state_pub.publish(String(data=self.driver.state))
-
-    def engage(self):
-        """OFFBOARD, then arm. Setpoints are already flowing (PX4 refuses OFFBOARD without)."""
-        def armed(future):
-            answer = future.result()
-            if answer is None or not answer.success:
-                self.get_logger().warning("PX4 refused to arm (the reason is in the sim tab); "
-                                          "trying again in 5 s")
-
-        def mode_set(future):
-            answer = future.result()
-            if answer is None or not answer.mode_sent:
-                self.get_logger().warning("PX4 did not take OFFBOARD; trying again in 5 s")
-                return
-            self.call(self.arm_client, CommandBool.Request(value=True), "arming", armed)
-
-        self.call(self.mode_client, SetMode.Request(custom_mode="OFFBOARD"), "OFFBOARD", mode_set)
-
-    def call(self, client, request, what, done):
-        if not client.service_is_ready():
-            self.get_logger().warning(f"{what}: MAVROS's service {client.srv_name} is not there "
-                                      "(is the link_rover part running?)")
+        age = None
+        if self.command_ns is not None:
+            age = (self.get_clock().now().nanoseconds - self.command_ns) / 1e9
+        vx, wz = base_command(self.command, age, self.speed_max, self.turn_max)
+        out = Twist()
+        if self.odometry:      # nothing moves before the rover knows where it is
+            out.linear.x, out.angular.z = vx, wz
+        self.base.publish(out)
+        if not self.odometry:
             return
-        client.call_async(request).add_done_callback(done)
+        if vx or wz:
+            self.set_state("driving", "driving (Nav2)")
+        elif self.state == "driving":
+            self.set_state("ready", "stopped: waiting for goals (Nav2)")
+        elif self.state == "waiting":
+            self.set_state("ready", f"ready: the odometry is there; Nav2's commands are driven "
+                                    f"(at most {self.speed_max:g} m/s, "
+                                    f"{math.degrees(self.turn_max):g} deg/s)")
+
+    def set_state(self, state, line):
+        if state == self.state:
+            return
+        self.state = state
+        self.get_logger().info(line)
+        self.state_pub.publish(String(data=state))
 
 
 def main(args=None):

@@ -71,8 +71,9 @@ def test_the_recordings_use_gazebos_time():
 
 
 def test_the_scans_keep_their_own_stamp():
-    # before step 4 rover_scan and drone_frames put the arrival time on each scan
-    for name in ("rover_scan.py", "drone_frames.py"):
+    # before step 4 drone_frames (and rover_scan, removed in step U) put the arrival time on
+    # each scan
+    for name in ("drone_frames.py",):
         text = open(os.path.join(NODES, name)).read()
         assert "get_clock().now()" not in text, name
     frames = open(os.path.join(NODES, "drone_frames.py")).read()
