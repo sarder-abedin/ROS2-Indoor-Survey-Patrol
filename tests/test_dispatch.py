@@ -86,6 +86,7 @@ def test_path_helpers_and_suspects():
     assert [a["id"] for a in dispatch.suspects(listing)] == ["motor_1"]
     assert "confirmed" in dispatch.stop_line(listing["assets"][0], "confirmed")
     assert "could not reach motor_1" in dispatch.stop_line(listing["assets"][0], "not reached")
+    assert "no close-up" in dispatch.stop_line(listing["assets"][0], dispatch.NOT_SURE)
 
 
 def test_report_page_tells_results_and_the_fault_table():

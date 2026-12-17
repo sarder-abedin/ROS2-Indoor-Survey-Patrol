@@ -218,10 +218,16 @@ def suspects(asset_list):
     return [a for a in asset_list.get("assets", []) if a.get("suspect")]
 
 
+NOT_SURE = "not sure of its place"   # a stop's result: reached, but no close-up (step L)
+
+
 def stop_line(asset, result):
     """The scenario tab's line for one visit."""
     if result == "not reached":
         return f"rover: could not reach {asset['id']}: no close-up"
+    if result == NOT_SURE:
+        return (f"rover: at {asset['id']}, but not sure where it stands (step L): no close-up "
+                "(a picture tied to a wrong place is worse than none)")
     return (f"rover: at {asset['id']}, close-up taken: {result} "
             f"(suspected: {asset['suspect']})")
 

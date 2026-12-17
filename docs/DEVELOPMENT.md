@@ -193,6 +193,15 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step L, first run on gen1 (20261217_141841): the dispatch stopped at pump_2,
+  although the rover stood 0.014 m from its true place. The rule needed AMCL's spread within
+  0.20 m; after a 28 m aisle it was 1.2 m and took 70 s standing still to shrink. AMCL's spread
+  is its own estimate, not a measurement. Now the scan decides where it can: it is slid along 8
+  directions, and where walls cross a direction the place is fixed along it (and the offset of
+  AMCL's pose measured); AMCL's spread decides only along a direction the scan cannot fix (the
+  middle of a long aisle). An unsure rover drives on (no close-up); a lost one stops. Checked on
+  the true layouts with `tools/where_sure.py`: the scan alone fixes the place on 69 to 76 % of
+  the floor in gen1 to gen3; at pump_2's viewing place it is sure at once.
 - 2026-12-17, step R passed on gen1 (SURVEY=1): the rover map lies on the true warehouse (94% of
   its wall cells within 0.10 m), AMCL 0.05 m off at the end. Step L, the rover (docs/PLAN.md
   0.5, "As built (step L)"): `localization_check` says sure, unsure or lost from the share of
@@ -786,14 +795,17 @@ Newest first:
 
 ### Next step
 
-0. Step L: `git pull`, `./run setup`, then
-   `./run WAREHOUSE=gen1 SURVEY=0` to the end (the rover map of your last gen1 survey). The dispatch must run as
-   before (no stop). Then `grep "localization:" ~/survey_logs/latest/map_rover.log | tail -20`
+0. Step L (after the pinning fix): `git pull`, `./run setup`, then
+   `./run WAREHOUSE=gen1 SURVEY=0` to the end. The dispatch must visit every asset and dock;
+   no stop says "not sure of its place". Then
+   `grep -E "localization: [a-z]+ -> |not sure" ~/survey_logs/latest/map_rover.log ~/survey_logs/latest/mission.log`
    and `grep "AMCL error" ~/survey_logs/latest/odom_rover.log | tail -3` ("sure while more than
    0.5 m off" must be 0.0 s). Then the forced failures, in a second run while the rover drives:
-   move it in Gazebo (the Gazebo window: select the rover, the move tool, drag it 1 m), and cover
-   its lidar (put a box over it). Each time the rover tab must say "localization: ... -> lost"
-   within 2 s and "stopped: the rover is lost", and the rover must stand still.
+   cover its lidar (a box over it): "-> lost" within 2 s, "stopped: the rover is lost", and the
+   rover stands still. Move it about 2 m across, into the next aisle (the Gazebo window: select
+   the rover, the move tool): within 2 s the state must leave "sure" ("lost" when its scan no
+   longer fits the walls there). Optional, no ROS: `python3 tools/where_sure.py gen1` (where the
+   scan alone fixes the place).
    Before (done): step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
    must stay on its dock while the drone flies. After the landing the rover tab says the
    `shared:` lines, a `start_place:` line and "AMCL on .../shared/rover_map.yaml at x ...", then

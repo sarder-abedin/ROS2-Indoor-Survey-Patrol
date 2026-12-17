@@ -1,25 +1,37 @@
 """Is the rover's position right? (step L, docs/PLAN.md). No ROS here: tests/test_localization.py.
 
-Two measures, at every lidar scan:
+Three measures, at every lidar scan, all from the map, the lidar and the rover's size:
 
   on walls  the share of the scan's points that end on the map's walls, with the scan placed at
-            the rover's pose (AMCL). A wrong pose (the rover was moved, AMCL took a look-alike
-            place) puts the points beside the walls. A blocked or broken lidar gives no points.
-  spread    AMCL's own spread of its position (2 sigma of its covariance, the larger axis).
+            AMCL's pose. A wrong pose (the rover was moved, AMCL took a look-alike place) puts
+            the points beside the walls. A blocked or broken lidar gives no points.
+  pinning   in which directions this scan fixes the position (pinning()). The scan is slid along
+            DIRECTIONS directions (over 180 deg) and counted on the walls at each offset. Where
+            walls cross a direction, the count has a clear peak: the scan fixes the position
+            along it, and the peak's offset is how far AMCL's pose is off along it. Where all
+            walls run along a direction (a long aisle seen from its middle), the count stays
+            flat: the scan cannot tell where the rover is along it.
+  spread    AMCL's own spread (2 sigma, the larger axis). Only an estimate from AMCL's settings,
+            so it is used only along a direction the scan cannot fix.
 
-Three states, from these:
+Three states:
 
-  sure      the points fit (share_sure) and the spread is within keep_away
-  unsure    neither sure nor lost: the rover takes no new goal
+  sure      the points fit (share_sure) and the position is known within keep_away: by the scan
+            in every direction, or, where the scan cannot fix a direction, by AMCL's spread
+  unsure    the rover drives on (Nav2 avoids obstacles with the live lidar whatever AMCL
+            believes, and AMCL needs motion to correct itself), but takes no close-up
   lost      the points do not fit (below share_lost), the lidar sees almost nothing, or no scan
             came for scan_timeout_s: the rover stops
 
 The limits (limits()) come from hardware.yaml, not from a run:
   near_m        a point is on a wall when a wall cell is within 3 x the lidar's noise (1 sigma),
-                plus the map's cell, plus keep_away (below): a pose that far off still fits
-  spread_sure_m keep_away: Nav2 keeps this much room beyond the footprint, so a position error
-                within it does not bring the body to a wall. Both measures allow the same error
-  min_points    a tenth of the lidar's beams: fewer, and the scan cannot tell where the rover is
+                plus the map's cell, plus keep_away: a pose that far off still fits
+  tight_m       for the pinning: 3 x the noise, plus the map's cell, plus the rover's travel
+                during one scan (its top speed / the lidar's rate)
+  keep_away     Nav2 keeps this much room beyond the footprint: a position error within it does
+                not bring the body to a wall
+  min_points    a tenth of the lidar's beams: fewer, and the scan tells nothing (a blocked lidar;
+                a direction with fewer points that leave the walls when slid is not fixed)
   share_sure, share_lost: PROPOSALS (0.5 and 0.25), not from the sensor or the size: how much of
                 what the lidar sees is on the map depends on what was moved since the survey
                 (people, pallets). The run logs the share, so the limits can be checked.
@@ -34,6 +46,7 @@ import numpy as np
 SURE, UNSURE, LOST = "sure", "unsure", "lost"
 RANK = {SURE: 0, UNSURE: 1, LOST: 2}
 OCCUPIED = 65                 # map_server's trinary map: 100 occupied, 0 free, -1 unknown
+DIRECTIONS = 8                # slid along every 22.5 deg: an aisle is at most 11.25 deg from one
 
 
 def limits(hw, resolution_m):
@@ -41,7 +54,9 @@ def limits(hw, resolution_m):
     body, lidar = rover["body"], rover["lidar_2d"]
     return {
         "near_m": 3 * float(lidar["noise"]) + resolution_m + float(body["keep_away"]),
-        "spread_sure_m": float(body["keep_away"]),
+        "tight_m": 3 * float(lidar["noise"]) + resolution_m
+        + float(rover["limits"]["speed"]) / float(lidar["rate"]),
+        "keep_away_m": float(body["keep_away"]),
         "min_points": max(1, int(lidar["samples"]) // 10),
         "share_sure": 0.5,
         "share_lost": 0.25,
@@ -66,17 +81,8 @@ def near_walls(cells, width, height, resolution_m, near_m):
 
 
 def share_on_walls(points, near, origin_xy, resolution_m):
-    """The share of points (N x 2, map frame) on a cell of near (near_walls). Points off the
-    map count as off the walls."""
-    if len(points) == 0:
-        return 0.0
-    i = np.floor((points[:, 0] - origin_xy[0]) / resolution_m).astype(int)
-    j = np.floor((points[:, 1] - origin_xy[1]) / resolution_m).astype(int)
-    h, w = near.shape
-    inside = (i >= 0) & (i < w) & (j >= 0) & (j < h)
-    hits = np.zeros(len(points), dtype=bool)
-    hits[inside] = near[j[inside], i[inside]]
-    return float(hits.mean())
+    """The share of points (N x 2, map frame) on a cell of near (near_walls)."""
+    return float(on_cells(points, near, origin_xy, resolution_m).mean()) if len(points) else 0.0
 
 
 def scan_in_map(ranges, angle_min, angle_increment, range_min, range_max, pose):
@@ -97,8 +103,46 @@ def spread_m(covariance):
     return 2 * math.sqrt(max(largest, 0.0))
 
 
-def judge(share, points, spread, lim):
-    """(state, reason) of one scan. spread None: AMCL has not reported one yet."""
+def on_cells(points, near, origin_xy, resolution_m):
+    """For points (... x 2, map frame): True where the point is on a cell of near. Points off
+    the map are not."""
+    i = np.floor((points[..., 0] - origin_xy[0]) / resolution_m).astype(int)
+    j = np.floor((points[..., 1] - origin_xy[1]) / resolution_m).astype(int)
+    h, w = near.shape
+    inside = (i >= 0) & (i < w) & (j >= 0) & (j < h)
+    hits = np.zeros(points.shape[:-1], dtype=bool)
+    hits[inside] = near[j[inside], i[inside]]
+    return hits
+
+
+def pinning(points, tight, origin_xy, resolution_m, tight_m, keep_away_m, min_points):
+    """Per direction (DIRECTIONS, 0 to 180 deg in the map): (angle_deg, fixed, offset_m).
+    The scan (points N x 2, map frame) is slid along the direction, -3 to +3 keep_away; at each
+    offset its points on tight (near_walls at tight_m) are counted. The offsets where the count
+    is within min_points of its best form the band where the scan fits: its middle is how far
+    AMCL's pose is off along this direction. A scan always fits over 2 tight_m (its tolerance);
+    the direction is fixed when the band is at most 2 (tight_m + keep_away) wide and does not
+    reach the ends of the slide (walls only along the direction keep the count flat; look-alike
+    places side by side give two far bands)."""
+    k = int(round(3 * keep_away_m / resolution_m))
+    offsets = resolution_m * np.arange(-k, k + 1)
+    out = []
+    for d in range(DIRECTIONS):
+        a = math.pi * d / DIRECTIONS
+        u = np.array([math.cos(a), math.sin(a)])
+        shifted = points[None, :, :] + offsets[:, None, None] * u
+        counts = on_cells(shifted, tight, origin_xy, resolution_m).sum(axis=1)
+        good = np.nonzero(counts >= counts.max() - min_points)[0]
+        lo, hi = offsets[good[0]], offsets[good[-1]]
+        fixed = (good[0] > 0 and good[-1] < 2 * k
+                 and hi - lo <= 2 * (tight_m + keep_away_m) + 1e-9)
+        out.append((math.degrees(a), bool(fixed), float((lo + hi) / 2)))
+    return out
+
+
+def judge(share, points, spread, pins, lim):
+    """(state, reason) of one scan. spread None: AMCL has not reported one yet. pins: pinning()
+    of this scan."""
     if points < lim["min_points"]:
         return LOST, f"the lidar sees almost nothing ({points} points, fewer than " \
                      f"{lim['min_points']})"
@@ -108,12 +152,22 @@ def judge(share, points, spread, lim):
     if share < lim["share_sure"]:
         return UNSURE, f"{share:.0%} of the lidar's points on the map's walls (sure from " \
                        f"{lim['share_sure']:.0%})"
+    keep = lim["keep_away_m"]
+    off = max((abs(o) for _, fixed, o in pins if fixed), default=0.0)
+    if off > keep:
+        return UNSURE, f"the scan fits best {off:.2f} m from AMCL's pose (sure within " \
+                       f"{keep:.2f} m)"
+    loose = [a for a, fixed, _ in pins if not fixed]
+    if not loose:
+        return SURE, f"{share:.0%} of the lidar's points on the map's walls; the scan fixes " \
+                     f"the place in every direction, within {off:.2f} m of AMCL's pose"
+    along = f"the scan cannot fix the place along {', '.join(f'{a:.0f}' for a in loose)} deg " \
+            f"(walls only along it, as in a long aisle)"
     if spread is None:
-        return UNSURE, "no spread from AMCL yet"
-    if spread > lim["spread_sure_m"]:
-        return UNSURE, f"AMCL's spread {spread:.2f} m (sure up to {lim['spread_sure_m']:.2f} m)"
-    return SURE, f"{share:.0%} of the lidar's points on the map's walls, AMCL's spread " \
-                 f"{spread:.2f} m"
+        return UNSURE, f"{along}, and AMCL has no spread yet"
+    if spread > keep:
+        return UNSURE, f"{along}, and AMCL's spread is {spread:.2f} m (sure up to {keep:.2f} m)"
+    return SURE, f"{along}; AMCL's spread {spread:.2f} m"
 
 
 class Hold:
