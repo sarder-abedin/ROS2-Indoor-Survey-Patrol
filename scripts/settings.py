@@ -7,8 +7,8 @@
     settings.py spawn rover            Gazebo's request that puts the rover on its dock (sim.sh)
     settings.py bridge <id>            the robot's ros_gz_bridge config (YAML) on stdout
     settings.py rover_map              the saved map the rover drives on (rover_map: a path, or
-                                       latest: the newest survey's map in ~/survey_logs: its
-                                       shared/rover_map.yaml if it has one, else its map.yaml)
+                                       latest: the newest survey's shared/rover_map.yaml of
+                                       the same warehouse in ~/survey_logs)
     settings.py survey_folder <map>    the survey folder of such a map
     settings.py rover_start            "x y yaw": the rover's dock in that map's frame
     settings.py warehouse <key>        a path of the chosen warehouse: source (its description),
