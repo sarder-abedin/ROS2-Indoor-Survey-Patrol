@@ -193,6 +193,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step U passed on gen1 (run 20261217_125753): AMCL 0.04 to 0.27 m off (worst
+  0.48 m), panel_1 cleared, motor_1 and gauge_3 confirmed, back on the dock. Step P: the rover's
+  camera is now the real one, a 175 deg wide-angle camera on a pan-tilt (the user). The model
+  has `pan` and `tilt` joints with position controllers; the dispatcher aims the camera at each
+  asset and, as the pan turns all the way round, arrives with the heading its path comes in
+  with (no turn on the spot in narrow aisles such as motor_1's). The pan-tilt is the rover's
+  fourth real driver (`./run real rover` lists 4). Not yet seen in Gazebo: the wide-angle
+  picture, the controllers' topics, the tilt's sign.
 - 2026-12-17, step U, first runs (20261217_122302, _125137): the rover drove as commanded, but
   AMCL was 12 to 17 m off within a minute and every Nav2 goal failed ("Start occupied"). The
   probe on the live scans showed the cause: the lidar odometry used every 3rd beam, which suited
@@ -757,13 +765,20 @@ Newest first:
 
 ### Next step
 
-0. Steps W, S2 and U: `git pull`, `./run setup` (it builds the new rover model), then
+0. Step P: `git pull`, `./run setup` (it builds the new rover model), then
+   `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=~/survey_logs/20261216_154343/survey/shared/rover_map.yaml`
+   to the end. Look in the Gazebo window: at each asset the camera turns to it. Then look at
+   `~/survey_logs/latest/dispatch/closeups/*.jpg` (the asset must be in the picture; a
+   wide-angle picture is round at the edges) and `pan_tilt_deg` in `dispatch.yaml`. If the
+   camera does not move: `gz topic -l | grep cmd_pos` (the controllers' topics). If it looks
+   up instead of down: the tilt's sign.
+   Before (done): steps W, S2 and U: `git pull`, `./run setup` (it builds the new rover model), then
    `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=~/survey_logs/20261216_154343/survey/shared/rover_map.yaml`
    to the end. The rover (its new `dispatch_rover` part) visits the suspicious assets and drives
    back to its dock; the scenario tab shows the dispatch lines and the report as before. Then
    `DRY_RUN=1 ./run real drone` (only the drone's parts, no Gazebo) and `./run real drone`
    (it must stop before it starts and list the missing drivers and the missing PX4 port), and
-   `./run real rover` (it must list the 3 missing rover drivers). In the simulation the sim tab
+   `./run real rover` (it must list the 4 missing rover drivers). In the simulation the sim tab
    says "Spawning the rover (ugv_rover_2)"; the scenario tab says "rover: IMU arriving" and
    "rover: wheels arriving". Then step R with L (the rover on the drone's map).
 1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then

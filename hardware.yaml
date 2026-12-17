@@ -106,7 +106,7 @@ rover:
     length: 0.30                            # guess: measure, the longest part, wheels included
     width: 0.25                             # guess: measure, the widest part, wheels included
     height: 0.20                            # guess: measure, floor to the top of the lidar
-    mass: 1.874                             # datasheet: without the pan-tilt (2.190 with it)
+    mass: 2.190                             # datasheet: with the pan-tilt (1.874 without it)
     position_margin: 0.05                   # choice: for the position error; with the body it
                                             # is Nav2's hard limit (the footprint)
     keep_away: 0.20                         # choice: Nav2 keeps this much further away, as a
@@ -131,16 +131,26 @@ rover:
   imu:
     model: ICM20948                         # datasheet (UGV02 driver board; to confirm)
     source: base                            # the ESP32 sends it with the wheel data (base.driver)
+  pan_tilt:
+    driver: none                            # open (H0): the ESP32 board moves it (the base
+                                            # driver can do it). Must take /rover/pan_tilt/pan and
+                                            # /rover/pan_tilt/tilt (Float64, rad; tilt + = down)
+                                            # and publish joints pan and tilt in
+                                            # /rover/joint_states
+    mount: [0.08, 0.0, 0.16, 0, 0, 0]       # guess: measure, the pan axis on the body's top
+    tilt_height: 0.04                       # guess: measure, the tilt axis above the mount
+    pan_range: [-180, 180]                  # datasheet: 360 deg across
+    tilt_range: [-45, 90]                   # guess: up 45, down 90 (+ = down)
+    speed: 90                               # guess: deg/s
   camera:
-    model: Luxonis OAK-D Lite               # datasheet: the ROS 2 kit's camera
-    driver: none                            # open (H0): depthai-ros. Must publish
-                                            # /rover/camera/image_raw in frame rover/camera_link
-    mount: [0.08, 0.0, 0.18, 0, 0, 0]       # guess: measure
-    width: 1920
-    height: 1080
-    horizontal_fov: 69
-    rate: 30
-    depth: true
+    model: wide-angle 5 MP camera           # datasheet: on the pan-tilt, 175 deg
+    driver: none                            # open (H0). Must publish /rover/camera/image_raw in
+                                            # frame rover/camera_link
+    offset: [0.02, 0.0, 0.0]                # guess: measure, the lens from the tilt axis
+    width: 2592                             # guess: 5 MP (2592 x 1944)
+    height: 1944                            # guess
+    horizontal_fov: 175                     # datasheet
+    rate: 30                                # guess
 
 ground:
   os: linux                                 # choice (PLAN.md 0.8 item 7): Ubuntu with ROS 2 Lyrical

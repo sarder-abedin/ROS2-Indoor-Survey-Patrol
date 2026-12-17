@@ -49,7 +49,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Image, LaserScan
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Float64, String
 
 from survey_patrol import dispatch, hardware
 
@@ -90,6 +90,14 @@ class Dispatcher(Node):
         self.lidar_x = hardware.mount(hw, "rover.lidar_2d")[0][0]
         self.view_clearance = math.hypot(*hardware.footprint(hw)[0]) + VIEW_ROOM_M
         self.speed = float(p("speed_m_s", float(hw["rover"]["limits"]["speed"])).value)
+        # the pan-tilt points the camera at the asset; the tilt axis is the pivot
+        pt = hw["rover"]["pan_tilt"]
+        (mx, my, mz), _ = hardware.mount(hw, "rover.pan_tilt")
+        self.pivot = (mx, my, mz + float(pt["tilt_height"]))
+        self.pan_range, self.tilt_range = pt["pan_range"], pt["tilt_range"]
+        self.pan_tilt_speed = math.radians(float(pt["speed"]))
+        self.pan_pub = self.create_publisher(Float64, "pan_tilt/pan", 10)
+        self.tilt_pub = self.create_publisher(Float64, "pan_tilt/tilt", 10)
         self.grid = None
         self.pilot = None
         self.image = None
@@ -267,12 +275,18 @@ class Dispatcher(Node):
         if status != GoalStatus.STATUS_SUCCEEDED:
             say(f"rover: the move away did not finish (status {status})")
 
+    def point(self, pan, tilt):
+        """Send the pan-tilt to (pan, tilt) rad and wait until it can be there."""
+        for pub, angle in ((self.pan_pub, pan), (self.tilt_pub, tilt)):
+            pub.publish(Float64(data=float(angle)))
+        time.sleep(math.pi / self.pan_tilt_speed)   # the longest turn: half a circle
+
     def close_up(self, asset, result):
         """The rover's camera picture now, with a banner; its path in out_dir, or None."""
         import cv2
         import numpy as np
 
-        time.sleep(self.settle_s)          # stand still: no blur, the camera faces the asset
+        time.sleep(self.settle_s)          # stand still: no blur, the camera points at the asset
         self.image = None
         sub = self.create_subscription(Image, "camera/image_raw", self.on_image,
                                        qos_profile_sensor_data)
@@ -382,6 +396,11 @@ class Dispatcher(Node):
             say(f"rover: driving to {asset['id']} ({asset['class']})")
             tries = options[asset["id"]]
             for n, goal in enumerate(tries, 1):
+                if dispatch.pans_all_round(self.pan_range):
+                    # the camera turns to the asset: arrive as the path comes in (no turn on the
+                    # spot in a narrow aisle); the first place's path is the planned one
+                    path = paths.get((previous, k)) if n == 1 else None
+                    goal = (goal[0], goal[1], dispatch.arrival_heading(path, goal[2]))
                 reached, why = self.drive(goal)
                 if reached:
                     break
@@ -394,8 +413,16 @@ class Dispatcher(Node):
                     "path": [[round(x, 2), round(y, 2)] for x, y in
                              dispatch.thin(paths.get((previous, k)) or [])]}
             if reached:
+                pan, tilt, in_reach = dispatch.aim(goal, self.pivot, asset["at_map"],
+                                                   self.pan_range, self.tilt_range)
+                stop["pan_tilt_deg"] = [round(math.degrees(pan)), round(math.degrees(tilt))]
+                if not in_reach:
+                    say(f"rover: {asset['id']} is past the pan-tilt's reach from here: the "
+                        "camera points as near as it can")
+                self.point(pan, tilt)
                 stop["result"] = asset["close_up"]
                 stop["close_up"] = self.close_up(asset, stop["result"])
+                self.point(0.0, 0.0)
                 previous = k
             else:
                 stop["result"] = "not reached"

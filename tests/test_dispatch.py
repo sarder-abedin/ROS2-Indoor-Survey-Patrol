@@ -422,3 +422,32 @@ def test_scan_odometry_is_started_and_fused():
     assert ekf["odom1_config"][6:8] == [True, True]
     setup = open(os.path.join(REPO, "src", "survey_patrol", "setup.py")).read()
     assert "scan_odometry = survey_patrol.scan_odometry:main" in setup
+
+
+def test_the_pan_tilt_points_the_camera_at_the_asset():
+    rad = math.radians
+    full, tilt_range = [-180, 180], [-45, 90]
+    # the asset straight to the rover's left, at the camera's height: pan +90, no tilt
+    pan, tilt, ok = dispatch.aim((0.0, 0.0, 0.0), (0.0, 0.0, 0.2), (0.0, 2.0, 0.2),
+                                 full, tilt_range)
+    assert ok and abs(pan - rad(90)) < 1e-9 and abs(tilt) < 1e-9
+    # behind the rover, facing +y: the asset at -y is behind; 1 m up at 1 m away: tilt -45 (up)
+    pan, tilt, ok = dispatch.aim((0.0, 0.0, math.pi / 2), (0.0, 0.0, 0.2), (0.0, -1.0, 1.2),
+                                 full, tilt_range)
+    assert ok and abs(abs(pan) - math.pi) < 1e-9 and abs(tilt - rad(-45)) < 1e-9
+    # the pivot sits ahead of the body's centre: the angle is from the pivot, not the centre
+    pan, _, _ = dispatch.aim((0.0, 0.0, 0.0), (1.0, 0.0, 0.2), (1.0, 1.0, 0.2), full, tilt_range)
+    assert abs(pan - rad(90)) < 1e-9
+    # past the ranges: cut, and said
+    pan, tilt, ok = dispatch.aim((0.0, 0.0, 0.0), (0.0, 0.0, 0.2), (-2.0, 0.1, 5.0),
+                                 [-90, 90], tilt_range)
+    assert not ok and abs(pan - rad(90)) < 1e-9 and abs(tilt - rad(-45)) < 1e-9
+
+
+def test_with_an_all_round_pan_the_rover_arrives_as_its_path_comes_in():
+    assert dispatch.pans_all_round([-180, 180])
+    assert not dispatch.pans_all_round([-90, 90])
+    path = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.2), (1.0, 1.0)]
+    assert abs(dispatch.arrival_heading(path, 0.5) - math.pi / 2) < 1e-9
+    assert dispatch.arrival_heading([(0.0, 0.0), (0.1, 0.0)], 0.5) == 0.5
+    assert dispatch.arrival_heading(None, 0.5) == 0.5
