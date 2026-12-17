@@ -29,7 +29,13 @@ def gz(service, reqtype, req, reptype="gz.msgs.Boolean"):
 
 
 def rover_name():
-    settings = Path(__file__).resolve().parents[1] / "scripts" / "settings.py"
+    # the repository holding this file, or the working folder (when run from a copy in /tmp)
+    for repo in (Path(__file__).resolve().parents[1], Path.cwd()):
+        settings = repo / "scripts" / "settings.py"
+        if settings.is_file():
+            break
+    else:
+        sys.exit("scripts/settings.py not found: run this from the repository folder")
     return subprocess.run([sys.executable, str(settings), "vehicle", "rover", "gz_model"],
                           capture_output=True, text=True, check=True).stdout.strip()
 
