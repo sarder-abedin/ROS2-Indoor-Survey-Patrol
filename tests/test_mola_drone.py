@@ -59,9 +59,9 @@ def test_the_drones_slam_part_is_mola_and_flat_map_not_slam_toolbox():
     # one IMU cleaner only: the survey part no longer starts its own
     assert 'executable="imu_without_truth"' not in read("src", "survey_patrol_bringup", "launch",
                                                         "drone_survey.launch.py")
-    # the rover keeps slam_toolbox
-    assert "slam_rover.yaml" in read("src", "survey_patrol_bringup", "launch",
-                                     "rover_slam.launch.py")
+    # nor the rover (step R: it localizes on the drone's map)
+    assert not os.path.exists(os.path.join(REPO, "src", "survey_patrol_bringup", "launch",
+                                           "rover_slam.launch.py"))
 
 
 def test_the_new_nodes_are_installed():

@@ -16,8 +16,9 @@ Updated with every pull request.
 | W | Nav2's hard limit is the body (the room is a cost); racks collide as they are seen | [x] | [ ] gen1 |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [x] drone, ground | [ ] gen1 |
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
-| P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [ ] gen1: camera works; aim from the real pose to check |
-| R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
+| P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [x] gen1: all 3 close-ups centred (after PR #72) |
+| R | The rover makes no map; it finds its place with AMCL on the map made from the drone's survey | [x] from the dock | [ ] gen1 SURVEY=1 |
+| L | Each robot knows when it is unsure or lost, and stops | [ ] | [ ] |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
@@ -29,6 +30,16 @@ Updated with every pull request.
 | 6 .. 9 | Picture poses at their moment; asset error parts; fix the largest; train on several warehouses | [ ] | [ ] |
 | X1 .. X5 | Real tests: bench, carried by hand, rover, drone in a net, full mission | [ ] | [ ] |
 | 10 | The final test on the held-back maps | [ ] | [ ] |
+
+## R in detail
+
+- [x] The rover's survey removed (`survey_rover` part, rover_slam, rover_survey, slam_rover.yaml, start_pose)
+- [x] `shared_map --rover-at`: the rover on its dock is left out of its own map
+- [x] Walls without holes (each voxel marked at its size on the finer grid)
+- [x] `rover.sh map`: waits for the drone's survey, builds the map, start_place, then AMCL; stops if the map fails
+- [x] `rover_map: latest` takes only a rover map, never the drone's map.yaml
+- [ ] Run: `./run WAREHOUSE=gen1 SURVEY=1` to the end
+- [ ] A start that is not the dock (PLAN 1.3, step R items 1 and 2)
 
 ## S1 in detail
 

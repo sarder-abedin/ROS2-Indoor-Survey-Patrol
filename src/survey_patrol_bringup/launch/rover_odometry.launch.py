@@ -1,6 +1,6 @@
 """The rover's odometry (steps 5 and 6): the `odom_rover` part of the rover tab. It runs the
-whole run; the map frame comes from the rover's survey (slam_toolbox, rover_survey.launch.py) or
-from AMCL on the shared map (rover_localization.launch.py).
+whole run; the map frame comes from AMCL on the rover map made from the drone's survey
+(rover_localization.launch.py, docs/PLAN.md step R).
 
     ros2 launch survey_patrol_bringup rover_odometry.launch.py x:=0.0 y:=12.0 yaw:=0.0
 
@@ -15,9 +15,7 @@ The chain, all in the namespace /rover, every frame starting with rover/. The ro
   /rover/imu/data (the base's IMU)         the turn rate
     -> robot_localization (ekf_node)       rover/odom -> rover/base_link, /rover/odometry/filtered.
                                            It starts at x, y, yaw: the rover's dock in the drone's
-                                           map frame (initial_state). slam_toolbox starts its map
-                                           at that pose, so the rover's survey map is in the
-                                           drone's frame (docs/PLAN.md, section 3).
+                                           map frame (initial_state), where AMCL starts too.
   static transforms                        rover/base_link -> rover/lidar_link, rover/pan_link
                                            (hardware.yaml rover.lidar_2d.mount, pan_tilt.mount)
   static transform drone/map -> rover/map  identity: both maps start at the drone's dock, so

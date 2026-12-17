@@ -61,10 +61,10 @@ def test_rover_layer_marks_low_objects_and_track():
     g, _ = room_grid()
     floor = np.array([[x, y] for x in np.arange(1, 9, 0.1) for y in np.arange(1, 7, 0.1)])
     layer = S.rover_layer(g, low_obstacles=np.array([[3.0, 3.0]]), floor_seen=floor,
-                          track_xy=np.array([[9.5, 7.5]]))
+                          rover_xy=np.array([[9.5, 7.5]]))
     assert layer.lookup(np.array([[3.0, 3.0]]))[0] == S.OCCUPIED     # the pump
     assert layer.lookup(np.array([[2.0, 2.0]]))[0] == S.FREE         # floor seen
-    assert layer.lookup(np.array([[9.5, 7.5]]))[0] == S.FREE         # the rover drove there
+    assert layer.lookup(np.array([[9.5, 7.5]]))[0] == S.FREE         # the rover stood there
     assert layer.lookup(np.array([[9.5, 1.5]]))[0] == S.UNKNOWN      # nobody saw it
 
 
@@ -111,27 +111,20 @@ def test_shared_map_build(tmp_path, monkeypatch):
     from screening import shared_map as SM
     rng = np.random.default_rng(2)
     survey = tmp_path / "survey"
-    (survey / "rover").mkdir(parents=True)
+    survey.mkdir()
     drone, _ = room_grid()
-    drone.data[(drone.data == S.FREE)] = S.FREE
     S.write_map(drone, str(survey / "map.yaml"))
-    # the drone map has no pump (it is below the slice); the rover's map has it, 0.2 m off
-    rover, room = room_grid()
-    rover = S.Grid(np.full((300, 240), S.FREE, dtype=np.int8), rover.res, rover.origin)
-    rover.mark(room, S.OCCUPIED)
-    # and a wall drawn 3.5 m north of the room's (the rover's SLAM pose jumped there)
-    ghost = room[np.isclose(room[:, 1], 8.0)] + np.array([0.0, 3.5])
-    rover.mark(ghost, S.OCCUPIED)
-    rover = SM.moved_grid(rover, (0.2, 0.0, 0.0))
-    S.write_map(rover, str(survey / "rover" / "map.yaml"))
-    (survey / "rover" / "track.csv").write_text("t,x,y,yaw\n1,2.0,6.0,0\n2,3.0,6.0,0\n")
     (survey / "bag").mkdir()
     (survey / "bag" / "metadata.yaml").write_text("x: 1\n")
     # keyframes: one right, one whose pose was 0.4 m off when it was taken, and two whose height
     # was 0.3 m too high (PX4's barometer drift): their floor must not become an obstacle
-    high = _room_cloud(rng) + np.array([0.0, 0.0, 0.3])
-    frames = [(1.0, (5, 4, 1.8), _room_cloud(rng)),
-              (2.0, (5, 4, 1.8), _room_cloud(rng, (0.4, 0))),
+    # The rover stands on its dock at (2, 6) through the drone's survey: a 0.4 m high box in
+    # every keyframe. It is the rover, not an obstacle (step R).
+    rover = np.array([(2 + dx, 6 + dy, z) for dx in (-0.1, 0.0, 0.1) for dy in (-0.1, 0.0, 0.1)
+                      for z in np.arange(-0.2, 0.25, 0.1)])
+    high = np.vstack([_room_cloud(rng), rover]) + np.array([0.0, 0.0, 0.3])
+    frames = [(1.0, (5, 4, 1.8), np.vstack([_room_cloud(rng), rover])),
+              (2.0, (5, 4, 1.8), np.vstack([_room_cloud(rng, (0.4, 0)), rover + [0.4, 0, 0]])),
               (3.0, (5, 4, 2.1), high), (4.0, (5, 4, 2.1), high.copy())]
     # slam_toolbox's nodes: node 2 (t 1.9) was at (5, 4) when added; a loop closure later moved
     # it 0.4 m west (the last pose graph). Node 3 came after the closure: not in that graph.
@@ -145,7 +138,7 @@ def test_shared_map_build(tmp_path, monkeypatch):
         "t,true_x,true_y,true_yaw,amcl_x,amcl_y,amcl_yaw,error_m\n"
         "1.0,5,4,0,5,4,0,0\n2.0,4.6,4,0,5,4,0,0.4\n3.0,5,4,0,5,4,0,0\n4.0,5,4,0,5,4,0,0\n"
         "4.1,9,9,0,9,9,0,0\n")                    # the drone moved on: not the keyframe's error
-    lines = SM.build(str(tmp_path), height_m=2.0, log=lambda *_: None)
+    lines = SM.build(str(tmp_path), height_m=2.0, rover_at=(2.0, 6.0), log=lambda *_: None)
     text = "\n".join(lines)
     assert "drone keyframes 4, SLAM nodes 3, pose graphs 1" in text
     assert "largest 0.40 m, turn largest 0.0 deg" in text      # only the second keyframe moved
@@ -156,13 +149,14 @@ def test_shared_map_build(tmp_path, monkeypatch):
     assert "made worse by more than 0.2 m: 0" in truth
     assert "largest 0.40 m; after" in truth                    # the second keyframe's 0.4 m
     assert float(truth.split("after: median ")[1].split()[0]) < 0.05
-    assert "(applied)" in text
-    assert "1 failed and LEFT OUT" in text and "x 0..10 y 10..20" in text
     out = S.read_map(str(survey / "shared" / "rover_map.yaml"))
     near_pump = np.array([[x, 3.5] for x in np.arange(5.9, 6.15, 0.05)])
     assert (out.lookup(near_pump) == S.OCCUPIED).any()                 # the pump
     assert out.lookup(np.array([[3.0, 2.0]]))[0] == S.FREE             # floor the drone saw
-    assert (out.lookup(ghost[ghost[:, 0] < 9.5]) != S.OCCUPIED).all()  # the wall drawn off
+    near_rover = np.array([[2 + dx, 6 + dy] for dx in np.arange(-0.3, 0.31, 0.05)
+                           for dy in np.arange(-0.3, 0.31, 0.05)])
+    assert (out.lookup(near_rover) != S.OCCUPIED).all()                # the rover on its dock
+    assert out.lookup(np.array([[2.0, 6.0]]))[0] == S.FREE                # is not an obstacle
     occ = out.centres(out.data == S.OCCUPIED)
     in_open = ((occ[:, 0] > 1.0) & (occ[:, 0] < 5.5) & (occ[:, 1] > 0.6) & (occ[:, 1] < 2.5))
     assert not in_open.any()                                    # the high keyframes' floor
@@ -218,38 +212,6 @@ def test_keyframes_move_as_slam_moved_its_nodes():
     assert geo.correction_at(rows, 11.0) == (0.0, 0.0, 0.0)
 
 
-def test_a_part_of_the_rover_map_drawn_off_is_left_out():
-    # run 20261208_152130: the rover's SLAM jumped 2.2 m; 3 % of its walls were drawn again,
-    # 1 to 2 m off, and the whole map's median stayed 0.05 m. Square by square it shows.
-    g, pts = room_grid()
-    matcher = S.MapMatcher(g)
-    ghost = pts[np.isclose(pts[:, 1], 8.0)] + np.array([0.0, 1.5])   # the north wall again
-    both = np.vstack([pts, ghost])
-    assert S.agreement(both, matcher)[0] < 0.05                # the whole map looks good
-    squares = S.check_squares(both, pts, matcher, size_m=3.0)
-    off = sorted(k for k, v in squares.items() if v[0] == "off")
-    assert off == [(0.0, 9.0), (3.0, 9.0), (6.0, 9.0), (9.0, 9.0)]
-    assert all(squares[k][2] == 0.0 for k in off)
-    assert not any(v[0] == "off" for v in S.check_squares(pts, pts, matcher, 3.0).values())
-    # the rover's data there is left out, the rest is kept
-    rover = S.Grid(np.full((260, 240), S.FREE, dtype=np.int8), 0.05, (-1.0, -1.0))
-    rover.mark(both, S.OCCUPIED)
-    cut = S.without_squares(rover, off, size_m=3.0)
-    assert (cut.lookup(ghost) == S.UNKNOWN).all()
-    assert (cut.lookup(pts[pts[:, 1] < 8.5]) == S.OCCUPIED).all()
-    assert cut.lookup(np.array([[4.0, 4.0]]))[0] == S.FREE
-
-
-def test_rover_walls_where_the_drone_saw_nothing_are_kept():
-    # the rover sees under things; where the drone has no wall at all, nothing can be compared
-    g, pts = room_grid()
-    matcher = S.MapMatcher(g)
-    far = pts[np.isclose(pts[:, 1], 0.0)] + np.array([0.0, 30.0])    # 30 m north of the room
-    squares = S.check_squares(np.vstack([pts, far]), pts, matcher, size_m=10.0)
-    assert squares[(0.0, 30.0)][0] == "not checked"
-    assert squares[(0.0, 0.0)][0] == "ok"
-
-
 def _seen_from(walls, pose, reach_m=8.0):
     """The wall points within reach of pose, in the rover's base frame (a scan stand-in)."""
     near = walls[np.hypot(*(walls - np.array(pose[:2])).T) <= reach_m]
@@ -258,8 +220,8 @@ def _seen_from(walls, pose, reach_m=8.0):
     return np.stack([c * rel[:, 0] - s * rel[:, 1], s * rel[:, 0] + c * rel[:, 1]], axis=1)
 
 
-def test_the_rover_finds_its_place_when_its_slam_pose_is_off():
-    # check 2, run 20261208_152130: the SLAM pose was 2.2 m off; the scan shows where it is
+def test_the_rover_finds_its_place_when_its_given_pose_is_off():
+    # run 20261208_152130: the pose AMCL was given was 2.2 m off; the scan shows where it is
     from screening import start_place as SP
     g, pts = room_grid()
     matcher = S.MapMatcher(g)
@@ -269,13 +231,13 @@ def test_the_rover_finds_its_place_when_its_slam_pose_is_off():
     assert moved["status"] == "moved" and moved["share"] > 0.8 and moved["guess_share"] < 0.5
     assert math.hypot(moved["pose"][0] - 3.0, moved["pose"][1] - 4.0) < 0.05
     assert abs(moved["pose"][2] - 0.1) < math.radians(1)
-    kept = SP.place_scan(scan, matcher, (3.05, 3.95, 0.12))     # SLAM right: kept, refined
+    kept = SP.place_scan(scan, matcher, (3.05, 3.95, 0.12))     # given pose right: kept, refined
     assert kept["status"] == "kept" and kept["moved_m"] < 0.1
     noise = np.random.default_rng(4).uniform(-4, 4, (300, 2))  # a scan that fits nowhere
     assert SP.place_scan(noise, matcher, true)["status"] == "no fit"
 
 
-def test_the_rover_keeps_its_slam_pose_where_places_look_alike():
+def test_the_rover_keeps_its_given_pose_where_places_look_alike():
     # a long aisle: every place along it fits the scan as well; moving would be a guess
     from screening import start_place as SP
     walls = np.array([(x, y) for x in np.arange(0, 40, 0.025) for y in (0.0, 3.0)])

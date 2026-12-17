@@ -23,7 +23,6 @@
   <!-- step 2: the drone's slice, odometry, map and flight -->
   <exec_depend>pointcloud_to_laserscan</exec_depend>
   <exec_depend>robot_localization</exec_depend>
-  <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>ros2lifecycle</exec_depend>
   <exec_depend>nav2_controller</exec_depend>
   <exec_depend>nav2_planner</exec_depend>

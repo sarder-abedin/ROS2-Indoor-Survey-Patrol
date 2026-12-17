@@ -125,6 +125,27 @@ Tests in simulation first (Gazebo's truth only scores, 1.2 rule 4): the drone-on
 complete at the rover's height (`./run mapcheck`), and the rover's lidar can fix its place
 along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 
+**As built (step R, 2026-12-17; items 1 to 3. Item 4 is step L, item 5 step G3):**
+
+- With SURVEY=1 only the drone surveys. The rover stands on its dock; its odometry runs, and
+  its lidar sees the walls. The `survey_rover` part, `rover_slam.launch.py`,
+  `rover_survey.launch.py`, `config/slam_rover.yaml` and the `start_pose` node are removed.
+  slam_toolbox is no longer used by any robot.
+- When the drone's survey is saved, the `map_rover` part runs
+  `python -m screening.shared_map <run> --rover-at <dock x> <dock y>`. The rover map is the
+  drone's voxels at 0.1 to 0.7 m (occupied) and the floor the drone's lidar hit (free). The
+  rover itself, on its dock, is in the drone's data: the voxels within the rover's size
+  (`hardware.yaml`: half its diagonal + 0.1 m) of the dock are left out, and that disc is free.
+  Each 0.1 m voxel is marked as a disc of half its size on the 0.05 m grid, so a wall has no
+  holes between voxel centres.
+- Then `screening.start_place` matches the rover's lidar to that map near the dock (the
+  odometry creeps a little while the rover stands), and AMCL starts there.
+- If the map cannot be built, the rover stops ("The shared map FAILED"). It never falls back to
+  the drone's `map.yaml`: that is the slice at the flying height, not what the rover's lidar sees.
+- With SURVEY=0, `rover_map: latest` takes only a `survey/shared/rover_map.yaml` of the same
+  warehouse.
+- Still to do in step R: items 1 and 2 of "Step R" in part 1.3 (a start that is not the dock).
+
 ## 0.6 The order from here
 
 5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> C (remove unused code) -> W (the hard limit is
@@ -989,27 +1010,29 @@ cut from the drone's 3D lidar at the flying height (1.5 to 2.3 m).
 
 ## 4. The run with SURVEY=1 (what happens, in order)
 
-1. Both robots start. The drone flies and explores (explore_lite, as before). The rover explores
-   the floor at the same time (slam_toolbox mapping, explore_lite, Nav2).
+Changed by step R (part 0.5): the rover no longer surveys.
+
+1. Both robots start. The drone flies and explores (explore_lite). The rover stands on its dock.
 2. The drone records its pictures and, at each keyframe, a thinned 3D lidar cloud with its
    origin (`survey/cloud`, `survey/cloud_origin`).
-3. Each robot goes back to its dock. The drone lands. The rover saves its map
-   (`survey/rover/map.yaml`), its driven track (`survey/rover/track.csv`) and its end pose.
-4. The shared-map program (`python -m screening.shared_map`) builds `survey/shared/`:
-   * `rover_map.yaml/.pgm`: the rover's map. Occupied: the rover's own map, plus the drone's
-     voxels at 0.1 to 0.7 m. Free: where the rover drove or its lidar saw free floor, or where
-     the drone's lidar hit the floor. Unknown elsewhere.
+3. The drone goes back to its dock, lands and saves its map (`survey/map.yaml`).
+4. The shared-map program (`python -m screening.shared_map <run> --rover-at x y`) builds
+   `survey/shared/`:
+   * `rover_map.yaml/.pgm`: the rover's map. Occupied: the drone's voxels at 0.1 to 0.7 m, less
+     the rover itself on its dock. Free: where the drone's lidar hit the floor, and the rover's
+     place. Unknown elsewhere.
    * `voxels.npz`: the occupied voxels (for the screening's checks).
    * `corrections.csv`: the drone's keyframe poses corrected against its final map.
-   * `shared.txt`: the numbers (map agreement, corrections) for the run log.
-5. The rover's localization starts on `rover_map.yaml` (map_server + AMCL), at its end pose.
+   * `shared.txt`: the numbers for the run log.
+5. `screening.start_place` finds the rover's place on that map near its dock with its lidar;
+   the rover's localization starts there (map_server + AMCL).
 6. The screening puts each detection on the map with the corrected pose, drops the ones the
    voxels forbid, keeps an asset only if 2 camera places at least 1 m apart saw it, and writes
    one line per view to `survey/views.csv`.
-7. The dispatch and the report, as before, on the shared map.
+7. The dispatch and the report, as before, on the rover map.
 
-With SURVEY=0 the rover drives on the newest saved `shared/rover_map.yaml` (or, for an older
-survey without it, on `map.yaml`).
+With SURVEY=0 the rover drives on the newest saved `shared/rover_map.yaml` of the same
+warehouse.
 
 ## 5. Phases and tests
 

@@ -117,17 +117,6 @@ def write_map(grid, map_yaml):
         yaml.safe_dump(meta, handle, default_flow_style=None, sort_keys=False)
 
 
-def union_grid(grids, res):
-    """An empty (unknown) grid at res that covers every grid in grids."""
-    x0 = min(g.origin[0] for g in grids)
-    y0 = min(g.origin[1] for g in grids)
-    x1 = max(g.origin[0] + g.shape[1] * g.res for g in grids)
-    y1 = max(g.origin[1] + g.shape[0] * g.res for g in grids)
-    shape = (int(math.ceil((y1 - y0) / res)), int(math.ceil((x1 - x0) / res)))
-    return Grid(np.full(shape, UNKNOWN, dtype=np.int8), res, (x0, y0))
-
-
-# ------------------------------------------------------------------ rigid motions (2D)
 def transform(points, motion):
     """points (N x 2, or N x 3: z kept) turned by th about the origin, then moved by (tx, ty)."""
     tx, ty, th = motion
@@ -345,8 +334,8 @@ def band(centres, low_m, high_m):
 
 
 def remove_near_track(centres, track_xy, radius_m=0.35, below_m=0.8):
-    """Leave out voxels lower than below_m within radius_m of where the rover drove: the rover
-    itself, seen by the drone's lidar, is not an obstacle."""
+    """Leave out voxels lower than below_m within radius_m of where the rover stood (track_xy):
+    the rover itself, seen by the drone's lidar, is not an obstacle."""
     if len(track_xy) == 0 or len(centres) == 0:
         return centres
     keep = np.ones(len(centres), dtype=bool)
@@ -373,103 +362,19 @@ def disc_mark(grid, points, radius_m, value):
         grid.data[r[ok], c[ok]] = value
 
 
-def rover_layer(shape_grid, low_obstacles, floor_seen, rover_map=None, track_xy=(),
-                rover_radius_m=0.3):
+def rover_layer(shape_grid, low_obstacles, floor_seen, rover_xy=(), rover_radius_m=0.3,
+                voxel_m=0.1):
     """The rover's map: a copy of shape_grid's size, all unknown, then
       free      where the drone's lidar hit the floor (floor_seen, x y; each hit frees its cell
-                and the 8 around it), where the rover's own map is free, and under its track
-      occupied  the drone's voxels at the rover's height (low_obstacles, x y) and the rover's
-                own map's occupied cells (both win over free)."""
+                and the 8 around it), and where the rover stood (rover_xy)
+      occupied  the drone's voxels at the rover's height (low_obstacles, their centres x y; wins
+                over free). A voxel is larger than a cell: each marks the cells within half a
+                voxel, so a wall has no holes between its voxels' centres."""
     g = Grid(np.full(shape_grid.shape, UNKNOWN, dtype=np.int8), shape_grid.res, shape_grid.origin)
     disc_mark(g, floor_seen, 1.5 * g.res, FREE)
-    if rover_map is not None:
-        g.mark(rover_map.centres(rover_map.data == FREE), FREE)
-    disc_mark(g, track_xy, rover_radius_m, FREE)
-    g.mark(low_obstacles, OCCUPIED)
-    if rover_map is not None:
-        g.mark(rover_map.centres(rover_map.data == OCCUPIED), OCCUPIED)
+    disc_mark(g, rover_xy, rover_radius_m, FREE)
+    disc_mark(g, low_obstacles, max(voxel_m / 2, g.res / 2), OCCUPIED)
     return g
-
-
-def agreement(points, matcher, within_m=0.1, near_m=0.5):
-    """How well points (N x 2) lie on matcher's walls: (median distance m, share within
-    within_m) over the points that have a wall within near_m."""
-    q, _, ok = matcher.pairs(points)
-    d = np.hypot(*(points - q).T)
-    ok &= d <= near_m
-    if not ok.any():
-        return math.inf, 0.0
-    return float(np.median(d[ok])), float((d[ok] <= within_m).mean())
-
-
-SQUARE_M = 10.0            # the rover's map is checked in squares this large ...
-SQUARE_NEAR_M = 0.3        # ... a rover wall agrees when a drone wall is this near ...
-SQUARE_GOOD_SHARE = 0.5    # ... and a square fails when fewer of its walls agree
-SQUARE_MIN_WALLS = 20      # a square with fewer rover wall cells (1 m of wall) is not judged
-SQUARE_DRONE_MARGIN_M = 2.0  # the drone saw a square when it has walls in it or this near
-
-
-def check_squares(rover_walls, drone_walls, matcher, size_m=SQUARE_M, near_m=SQUARE_NEAR_M,
-                  good_share=SQUARE_GOOD_SHARE, min_walls=SQUARE_MIN_WALLS,
-                  margin_m=SQUARE_DRONE_MARGIN_M):
-    """The rover's map against the drone's, square by square: {(x0, y0): (status, n, share)}
-    for each size_m square that holds rover walls.
-
-    The drone's map is the reference (it passed its truth check in every run). One fit over the
-    whole map hides a part that is metres off when that part is small: run 20261208_152130, the
-    rover's SLAM jumped 2.2 m and drew its walls again 1 to 2 m off, and the whole map's median
-    stayed 0.05 m. Square by square it shows. status:
-      "ok"           at least good_share of the square's rover walls (N x 2) have a drone wall
-                     (matcher, the drone's walls at the rover's height) within near_m
-      "off"          fewer: the rover's pose was wrong while it drew them
-      "not checked"  the drone has no wall (drone_walls, N x 2) in the square or within
-                     margin_m of it: nothing to compare with
-      "few"          fewer than min_walls rover walls: too few to judge"""
-    pts = np.asarray(rover_walls, dtype=float).reshape(-1, 2)
-    if not len(pts):
-        return {}
-    drone = np.asarray(drone_walls, dtype=float).reshape(-1, 2)
-    q, _, ok = matcher.pairs(pts)
-    near = ok & (np.hypot(*(pts - q).T) <= near_m)
-    keys = np.floor(pts / size_m).astype(np.int64)
-    out = {}
-    for key in sorted({tuple(int(v) for v in k) for k in keys}):
-        inside = (keys[:, 0] == key[0]) & (keys[:, 1] == key[1])
-        n = int(inside.sum())
-        share = float(near[inside].mean())
-        x0, y0 = key[0] * size_m, key[1] * size_m
-        seen = ((drone[:, 0] >= x0 - margin_m) & (drone[:, 0] < x0 + size_m + margin_m)
-                & (drone[:, 1] >= y0 - margin_m) & (drone[:, 1] < y0 + size_m + margin_m))
-        if not seen.any():
-            status = "not checked"
-        elif n < min_walls:
-            status = "few"
-        else:
-            status = "ok" if share >= good_share else "off"
-        out[(x0, y0)] = (status, n, share)
-    return out
-
-
-def in_squares(points, squares, size_m=SQUARE_M):
-    """Which points (N x 2) lie in one of the squares (their (x0, y0) corners)."""
-    pts = np.asarray(points, dtype=float).reshape(-1, 2)
-    if not len(pts) or not squares:
-        return np.zeros(len(pts), dtype=bool)
-    keys = np.floor(pts / size_m).astype(np.int64)
-    wanted = np.array([[round(x / size_m), round(y / size_m)] for x, y in squares], dtype=np.int64)
-    big = 1 << 20
-    return np.isin(keys[:, 0] * big + keys[:, 1], wanted[:, 0] * big + wanted[:, 1])
-
-
-def without_squares(grid, squares, size_m=SQUARE_M):
-    """grid with every cell in the squares set to unknown (a copy)."""
-    out = Grid(grid.data.copy(), grid.res, grid.origin)
-    if squares:
-        rows, cols = np.indices(grid.shape)
-        centres = np.stack([grid.origin[0] + (cols.ravel() + 0.5) * grid.res,
-                            grid.origin[1] + (rows.ravel() + 0.5) * grid.res], axis=1)
-        out.data.ravel()[in_squares(centres, squares, size_m)] = UNKNOWN
-    return out
 
 
 # ------------------------------------------------------------------ line of sight

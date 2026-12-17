@@ -193,6 +193,15 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step P passed on gen1: after the aim fix, the close-ups of panel_1, motor_1 and
+  gauge_3 all have the asset in the centre. Step R (docs/PLAN.md 0.5, "As built"): the rover
+  makes no map of its own. With SURVEY=1 it waits on its dock; when the drone's survey is saved,
+  the map_rover part builds the rover map from the drone's voxels at 0.1 to 0.7 m
+  (`shared_map --rover-at`: the rover itself on its dock is left out), start_place finds its
+  place, and AMCL starts. Removed: the survey_rover part, rover_slam and rover_survey launch
+  files, slam_rover.yaml, start_pose, slam_activate.sh and the slam_toolbox dependency. A gap
+  found on the way: the 0.1 m voxels marked on the 0.05 m grid left holes between them in the
+  walls; each voxel is now marked at its size. Not yet seen in Gazebo.
 - 2026-12-17, step P, first run on gen1: the wide-angle camera, the pan-tilt controllers and
   the tilt's sign work, and the angles match the asset places. But the dispatcher aimed from
   the goal, and Nav2 stops up to 0.25 m and 0.25 rad away: gauge_3 was off the centre. Now it
@@ -770,7 +779,13 @@ Newest first:
 
 ### Next step
 
-0. Step P (again, after the aim fix): `git pull`, `./run setup` (it builds the new rover model), then
+0. Step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
+   must stay on its dock while the drone flies. After the landing the rover tab says the
+   `shared:` lines, a `start_place:` line and "AMCL on .../shared/rover_map.yaml at x ...", then
+   the dispatch runs. Then `./run mapcheck ~/survey_logs/latest/survey/shared/rover_map.yaml`
+   (the walls must lie on the true warehouse) and `grep "AMCL error" ~/survey_logs/latest/odom_rover.log | tail -5`.
+   Then step L (the rover knows when it is lost).
+   Before (done): step P (again, after the aim fix): `git pull`, `./run setup` (it builds the new rover model), then
    `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=~/survey_logs/20261216_154343/survey/shared/rover_map.yaml`
    to the end. Look in the Gazebo window: at each asset the camera turns to it. Then look at
    `~/survey_logs/latest/dispatch/closeups/*.jpg` (the asset must be in the picture; a

@@ -2,7 +2,8 @@
 
     python -m screening.shared_map [RUN_FOLDER]      (default: ~/survey_logs/latest)
 
-scripts/rover.sh runs it (the map_rover part) when the drone's and the rover's surveys are over.
+scripts/rover.sh runs it (the map_rover part) when the drone's survey is over. The rover makes no
+map of its own (docs/PLAN.md 0.5, step R): its map is the drone's data at the rover's height.
 
 Reads, in <run>/survey/:
   map.yaml                the drone's SLAM map (the slice at the flying height), final
@@ -11,18 +12,15 @@ Reads, in <run>/survey/:
                           slam_toolbox's own poses (slam_toolbox/new_node_event: each new scan's
                           pose when it was added; slam_toolbox/pose_graph: all of them as
                           corrected, after each loop closure)
-  rover/map.yaml          the rover's SLAM map (the floor level, at its lidar's height)
-  rover/track.csv         where the rover drove
 Writes <run>/survey/shared/:
   corrections.csv         per SLAM scan (node): the motion SLAM itself gave that pose since it was
                           added (its loop closures). A keyframe or a picture was stamped with
                           SLAM's pose of its moment, so it moves with the last node before it.
                           The screening corrects the pictures' poses with it.
-  voxels.npz              the occupied 0.1 m voxels (keys, voxel_m), from the corrected keyframes,
-                          without the rover where it drove
-  rover_map.yaml/.pgm     the rover's map: occupied where the rover's map or the drone's voxels at
-                          0.1 to 0.7 m have something; free where the rover drove or saw free
-                          floor, or the drone's lidar hit the floor; unknown elsewhere
+  voxels.npz              the occupied 0.1 m voxels (keys, voxel_m), from the corrected keyframes
+  rover_map.yaml/.pgm     the rover's map: occupied where the drone's voxels at 0.1 to 0.7 m have
+                          something (but the rover itself, on its dock: --rover-at); free where
+                          the drone's lidar hit the floor, and under the rover; unknown elsewhere
   shared.txt              the numbers, one "shared: ..." line each (the scenario tab shows them)
 
 No ROS is needed but rosbag2_py for the keyframes (a run without them gets no voxels).
@@ -50,8 +48,6 @@ SLICE_BELOW_M, SLICE_ABOVE_M = 0.5, 0.3     # launch/drone_slam.launch.py: the m
 # above the floor (shared.floor_height finds the floor's z in the map frame)
 LOW_BAND_M = (0.1, 0.7)                     # what the rover bumps into (body, mast, camera)
 FLOOR_BAND_M = (-0.08, 0.06)                # a lidar hit here is the floor: free below the drone
-GOOD_SHARE = 0.5                            # the rover map's match is used above this share
-ROVER_MAX_SHIFT_M, ROVER_MAX_TURN = 1.0, math.radians(5)
 FLOOR_MIN_POINTS = 50                       # a keyframe's floor: at least this many hits in it
 TRUTH_GAP_S = 0.6                           # drone_truth.csv has a row each 0.5 s
 
@@ -114,14 +110,6 @@ def cloud_xyz(msg):
                      for c in "xyz"], axis=1).astype(float)
 
 
-def read_track(path):
-    if not os.path.isfile(path):
-        return np.zeros((0, 2))
-    with open(path) as handle:
-        rows = list(csv.DictReader(handle))
-    return np.array([[float(r["x"]), float(r["y"])] for r in rows]).reshape(-1, 2)
-
-
 def moved_by(motion, origin):
     """How far motion moves the point origin (x, y): the keyframe's own correction, m."""
     here = np.asarray(origin[:2], dtype=float).reshape(1, 2)
@@ -155,7 +143,7 @@ def write_corrections(rows, path):
             handle.write(f"{stamp:.3f},{tx:.4f},{ty:.4f},{th:.5f},{node}\n")
 
 
-def build(run, height_m, log=print):
+def build(run, height_m, rover_at=None, rover_radius_m=0.35, log=print):
     survey = os.path.join(run, "survey")
     out_dir = os.path.join(survey, "shared")
     os.makedirs(out_dir, exist_ok=True)
@@ -216,69 +204,21 @@ def build(run, height_m, log=print):
     if truth:
         say(truth)
 
-    rover_map, rover_note = None, "no rover map (the rover's survey did not save one)"
-    off_note = None
-    rover_yaml = os.path.join(survey, "rover", "map.yaml")
-    track = read_track(os.path.join(survey, "rover", "track.csv"))
-    centres = S.remove_near_track(level.centres(level.occupied()), track)
+    # the rover stood on its dock through the drone's survey (docs/PLAN.md 0.5): the drone's
+    # lidar saw it there, and it is no obstacle (step R). Its place is free floor.
+    dock = np.zeros((0, 2)) if rover_at is None else np.array([rover_at[:2]], dtype=float)
+    centres = S.remove_near_track(level.centres(level.occupied()), dock, rover_radius_m)
     low = S.band(centres, LOW_BAND_M[0], LOW_BAND_M[1])
     floor = S.band(level.centres(np.array(list(level.hits), dtype=np.int64).reshape(-1, 3)),
                    FLOOR_BAND_M[0], FLOOR_BAND_M[1])
-    if os.path.isfile(rover_yaml):
-        rover_map = S.read_map(rover_yaml)
-        rover_occ = rover_map.centres(rover_map.data == S.OCCUPIED)
-        if len(low) >= 50:
-            low_grid = S.union_grid([drone_map, rover_map], 0.1)
-            low_grid.data[:] = S.FREE
-            low_grid.mark(low, S.OCCUPIED)
-            matcher = S.MapMatcher(low_grid)
-            before = S.agreement(rover_occ, matcher)
-            motion, _, share = matcher.match(rover_occ)
-            ok = (share >= GOOD_SHARE and math.hypot(motion[0], motion[1]) <= ROVER_MAX_SHIFT_M
-                  and abs(motion[2]) <= ROVER_MAX_TURN)
-            if ok:
-                rover_map = moved_grid(rover_map, motion)
-                track = S.transform(track, motion) if len(track) else track
-            after = S.agreement(S.transform(rover_occ, motion) if ok else rover_occ, matcher)
-            rover_note = (f"rover map against the drone's voxels at {LOW_BAND_M[0]:g} to "
-                          f"{LOW_BAND_M[1]:g} m: median {before[0]:.2f} m, {100 * before[1]:.0f}% "
-                          f"within 0.10 m; best fit ({motion[0]:+.2f}, {motion[1]:+.2f}) m "
-                          f"{math.degrees(motion[2]):+.1f} deg "
-                          f"({'applied' if ok else 'NOT applied: a poor match'}); after: "
-                          f"median {after[0]:.2f} m, {100 * after[1]:.0f}% within 0.10 m")
-            # check 1: the rover's map square by square against the drone's; the rover's data
-            # in a square that fails is left out (walls, free floor and track)
-            squares = S.check_squares(rover_map.centres(rover_map.data == S.OCCUPIED), low,
-                                      matcher)
-            off = sorted(k for k, v in squares.items() if v[0] == "off")
-            unchecked = sorted(k for k, v in squares.items() if v[0] == "not checked")
-            if off:
-                rover_map = S.without_squares(rover_map, off)
-                if len(track):
-                    track = track[~S.in_squares(track, off)]
-            judged = sum(1 for v in squares.values() if v[0] in ("ok", "off"))
-            off_note = (f"rover map checked against the drone's in {S.SQUARE_M:.0f} m squares "
-                        f"(map frame): {judged} judged, {len(off)} failed"
-                        + (f" and LEFT OUT (the rover's pose was wrong while it drew them): "
-                           f"{named_squares(off, squares)}" if off else "")
-                        + (f"; not checked (the drone saw nothing there): "
-                           f"{named_squares(unchecked, squares)}"
-                           if unchecked else ""))
-        else:
-            rover_note = "rover map used as it is (too few drone voxels to compare)"
-    say(rover_note)
-    if off_note:
-        say(off_note)
-
-    shape = S.union_grid([g for g in (drone_map, rover_map) if g is not None], drone_map.res)
-    layer = S.rover_layer(shape, low, floor, rover_map, track)
+    layer = S.rover_layer(drone_map, low, floor, dock, rover_radius_m, level.voxel_m)
     S.write_map(layer, os.path.join(out_dir, "rover_map.yaml"))
     np.savez_compressed(os.path.join(out_dir, "voxels.npz"), keys=keys,
                         voxel_m=np.array(voxels.voxel_m), floor_z=np.array(floor_z))
     cell_m2 = layer.res ** 2
     say(f"rover's map: {(layer.data == S.FREE).sum() * cell_m2:.0f} m2 free, "
         f"{(layer.data == S.OCCUPIED).sum() * cell_m2:.0f} m2 occupied "
-        f"({len(low)} drone voxels at the rover's height, rover track {len(track)} poses): "
+        f"({len(low)} drone voxels at the rover's height): "
         f"{os.path.join(out_dir, 'rover_map.yaml')}")
     with open(os.path.join(out_dir, "shared.txt"), "w") as handle:
         handle.write("\n".join(lines) + "\n")
@@ -327,30 +267,22 @@ def keyframe_truth(path, keyframes, motions):
             f"made worse by more than 0.2 m: {worse}")
 
 
-def named_squares(keys, squares):
-    return ", ".join(f"x {x:.0f}..{x + S.SQUARE_M:.0f} y {y:.0f}..{y + S.SQUARE_M:.0f} "
-                     f"({squares[(x, y)][1]} walls, {100 * squares[(x, y)][2]:.0f}% agree)"
-                     for x, y in keys)
-
-
-def moved_grid(grid, motion):
-    """grid moved by motion (its occupied and free cells; a new grid of the same size)."""
-    out = S.Grid(np.full(grid.shape, S.UNKNOWN, dtype=np.int8), grid.res, grid.origin)
-    for value in (S.FREE, S.OCCUPIED):
-        out.mark(S.transform(grid.centres(grid.data == value), motion), value)
-    return out
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("run", nargs="?", default=os.path.join(common.LOGS, "latest"),
                         help="the run's folder (default: ~/survey_logs/latest)")
+    parser.add_argument("--rover-at", nargs=2, type=float, metavar=("X", "Y"),
+                        help="where the rover stood during the drone's survey (its dock, in the "
+                             "map frame): the drone's voxels there are the rover, not an obstacle")
     args = parser.parse_args(argv)
     run = os.path.realpath(args.run)
     common.need_file(os.path.join(run, "survey", "map.yaml"),
                      "No survey map there. Run a survey first: ./run")
     height = common.settings(run)["flight_height_m"]
-    build(run, height)
+    from survey_patrol import hardware
+    # the rover's body, from hardware.yaml, and one voxel more: the voxels that hold it
+    corner = hardware.footprint(hardware.load())[0]
+    build(run, height, args.rover_at, math.hypot(*corner) + 0.1)
     return 0
 
 

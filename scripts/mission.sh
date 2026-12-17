@@ -44,8 +44,8 @@ if [ "${SURVEY:-0}" = 1 ]; then
         fi
         sleep 5
     done
-    # the shared map (docs/PLAN.md): the map_rover part builds it once both surveys are over;
-    # the screening checks the detections against its voxels, the dispatch drives on it
+    # the shared map (docs/PLAN.md step R): the map_rover part builds it once the drone's survey is
+    # over; the screening checks the detections against its voxels, the dispatch drives on it
     say "mission: waiting for the shared map (the map_rover part) ..."
     until [ -f "$survey/shared/shared.txt" ] || grep -qE 'shared map FAILED|STOPPED' \
             "$LOG/map_rover.log" 2>/dev/null; do
