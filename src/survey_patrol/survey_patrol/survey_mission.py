@@ -3,8 +3,8 @@
   in   explore/status        explore_lite_msgs/ExploreStatus  explore_lite: "exploration_complete"
                              when no unmapped edge is left (or every one failed)
        pilot/state           std_msgs/String  drone_pilot: flying, landing, landed, ...
-       map                   nav_msgs/OccupancyGrid  the flat map (the drone: flat_map; the rover:
-                             slam_toolbox): how much is known
+       map                   nav_msgs/OccupancyGrid  the drone's flat map (flat_map): how much is
+                             known
        survey/camera_pose    one per survey picture (survey_camera): counted
   out  survey/events         std_msgs/String  the story, one line per event (the scenario tab)
        explore/resume        std_msgs/Bool  false: explore_lite stops (time is up)
@@ -21,15 +21,7 @@ other parts, and rosbag2 closes the recording.
 
 Parameters: out_dir (where the map goes), floor_m2 (the floor area for the "% mapped" lines),
 timeout_min (the longest exploration), dock_x, dock_y, dock_yaw (the dock in the map; the drone's
-is the map's origin), lands (false for the rover).
-
-The rover's survey (docs/PLAN.md option B, launch/rover_survey.launch.py) uses this node too, with
-lands false and these:
-  track_csv          the rover's map pose twice a second (t, x, y, yaw): where it drove is free
-                     floor for the shared map
-  end_pose_file      its last map pose (x, y, yaw), where AMCL starts after the survey
-  unknown_planner    the planner server whose GridBased.allow_unknown is true during the survey
-                     (explore_lite's goals lie on the edge of unknown space) and false after it
+is the map's origin). The rover makes no survey of its own (step R, docs/PLAN.md 0.5).
 """
 
 import math
@@ -45,12 +37,11 @@ from nav2_msgs.srv import SaveMap
 from nav_msgs.msg import OccupancyGrid
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from rclpy.parameter import Parameter
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
-from survey_patrol.flight import known_area_m2, yaw_of
+from survey_patrol.flight import known_area_m2
 from survey_patrol.survey import Survey
 
 
@@ -66,12 +57,7 @@ class SurveyMission(Node):
         self.map_frame = str(p("map_frame", f"{self.get_namespace().strip('/')}/map").value)
         self.dock = tuple(float(p(k, 0.0).value) for k in ("dock_x", "dock_y", "dock_yaw"))
         self.survey = Survey(float(p("floor_m2", 1200.0).value),
-                             timeout_s=60.0 * float(p("timeout_min", 30.0).value),
-                             lands=bool(p("lands", True).value))
-        self.track_csv = os.path.expanduser(str(p("track_csv", "").value))
-        self.end_pose_file = os.path.expanduser(str(p("end_pose_file", "").value))
-        self.unknown_planner = str(p("unknown_planner", "").value)
-        self.base_frame = f"{self.get_namespace().strip('/')}/base_link"
+                             timeout_s=60.0 * float(p("timeout_min", 30.0).value))
         os.makedirs(self.out_dir, exist_ok=True)
         self.events = self.create_publisher(String, "survey/events", latched(50))
         self.resume = self.create_publisher(Bool, "explore/resume", 10)
@@ -86,25 +72,6 @@ class SurveyMission(Node):
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.pictures = 0
         self.finished = False
-        self.last_pose = None
-        self.track = None
-        if self.track_csv or self.end_pose_file:
-            from tf2_ros import Buffer, TransformListener
-            self.tf_buffer = Buffer()
-            self.tf_listener = TransformListener(self.tf_buffer, self)
-            if self.track_csv:
-                self.track = open(self.track_csv, "a", buffering=1)
-                if self.track.tell() == 0:
-                    self.track.write("t,x,y,yaw\n")
-            self.create_timer(0.5, self.record_pose)
-        self.planner_client = None
-        self.unknown_wanted = None      # the allow_unknown the planner should have now
-        self.unknown_set = None         # the one it was set to
-        if self.unknown_planner:
-            from rclpy.parameter_client import AsyncParameterClient
-            self.planner_client = AsyncParameterClient(self, self.unknown_planner)
-            self.unknown_wanted = True
-            self.create_timer(2.0, self.set_unknown)
         self.survey.start(time.monotonic())
         self.create_timer(0.5, self.tick)
 
@@ -117,35 +84,6 @@ class SurveyMission(Node):
 
     def on_picture(self, _msg):
         self.pictures += 1
-
-    def record_pose(self):
-        from rclpy.time import Time
-        try:
-            tf = self.tf_buffer.lookup_transform(self.map_frame, self.base_frame, Time())
-        except Exception:      # tf2 TransformException: no pose yet
-            return
-        t, r = tf.transform.translation, tf.transform.rotation
-        self.last_pose = (t.x, t.y, yaw_of(r))
-        if self.track is not None and self.survey.state != "done":
-            stamp = self.get_clock().now().nanoseconds * 1e-9   # Gazebo's time (step 4)
-            self.track.write(f"{stamp:.2f},{t.x:.3f},{t.y:.3f},{self.last_pose[2]:.4f}\n")
-
-    def set_unknown(self):
-        """GridBased.allow_unknown of the planner as wanted (retried until it is set)."""
-        if self.unknown_wanted is None or self.unknown_wanted == self.unknown_set:
-            return
-        if not self.planner_client.services_are_ready():
-            return
-        want = self.unknown_wanted
-        future = self.planner_client.set_parameters(
-            [Parameter("GridBased.allow_unknown", value=want)])
-
-        def done(f):
-            result = f.result()
-            if result is not None and all(r.successful for r in result.results):
-                self.unknown_set = want
-                self.get_logger().info(f"{self.unknown_planner}: GridBased.allow_unknown {want}")
-        future.add_done_callback(done)
 
     def tick(self):
         for action in self.survey.tick(time.monotonic()):
@@ -213,15 +151,6 @@ class SurveyMission(Node):
         self.lander.call_async(Trigger.Request())
 
     def do_done(self):
-        if self.end_pose_file and self.last_pose is not None:
-            x, y, yaw = self.last_pose
-            with open(self.end_pose_file, "w") as handle:
-                handle.write(f"# where the survey ended, in {self.map_frame}\n"
-                             f"x: {x:.3f}\ny: {y:.3f}\nyaw: {yaw:.4f}\n")
-        if self.track is not None:
-            self.track.close()
-            self.track = None
-        self.unknown_wanted = False if self.planner_client is not None else None
         self.finished = True
 
 
@@ -231,15 +160,9 @@ def main(args=None):
     try:
         while rclpy.ok() and not node.finished:
             rclpy.spin_once(node, timeout_sec=0.2)
-        # the last lines out (and the planner back to allow_unknown false), then end: the
-        # launch file stops the survey's other parts
+        # the last lines out, then end: the launch file stops the survey's other parts
         end = time.monotonic() + 2.0
-        if node.unknown_wanted is not None:
-            end += 8.0
-            node.set_unknown()
         while rclpy.ok() and time.monotonic() < end:
-            if node.unknown_wanted is not None and node.unknown_set == node.unknown_wanted:
-                end = min(end, time.monotonic() + 1.0)
             rclpy.spin_once(node, timeout_sec=0.2)
     except KeyboardInterrupt:
         pass

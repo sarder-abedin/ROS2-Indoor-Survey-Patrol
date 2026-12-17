@@ -1,18 +1,19 @@
-"""Check 2 (docs/PLAN.md): before the dispatch, the rover finds its place on the shared map with
-its lidar, and does not trust the pose its SLAM ended with.
+"""Before AMCL starts, the rover finds its place on its map (made from the drone's data, step R)
+with its lidar, and does not trust the pose it is given.
 
     python -m screening.start_place MAP_YAML X Y YAW OUT_FILE
 
-scripts/rover.sh runs it at the switch from the rover's SLAM to AMCL. X Y YAW is the pose the
-rover's SLAM ended with (end_pose.yaml); OUT_FILE gets "x y yaw", the pose AMCL starts from.
+scripts/rover.sh runs it when the rover's map is built. X Y YAW is the given pose (the rover's
+dock); OUT_FILE gets "x y yaw", the pose AMCL starts from.
 
-Why: run 20261208_152130, the rover's SLAM jumped 2.2 m in one scan in the middle of its survey
-and kept the error; AMCL started from that pose and the whole dispatch was 2.1 m off.
+Why: run 20261208_152130, AMCL started from a pose 2.1 m off (then the rover's own SLAM pose),
+and the whole dispatch was 2.1 m off. A dock that is not quite where the settings say, or a rover
+that was moved, does the same.
 
 How: one lidar scan (/rover/scan) is placed on the map's walls at many poses around
-the SLAM pose (up to REACH_M and TURN_RAD away); the best few are refined by scan matching
-(shared.MapMatcher). The SLAM pose is kept unless another place fits clearly better (BETTER):
-in a warehouse many places look alike, and a jump to a look-alike is what went wrong.
+the given pose (up to REACH_M and TURN_RAD away); the best few are refined by scan matching
+(shared.MapMatcher). The given pose is kept unless another place fits clearly better (BETTER):
+in a warehouse many places look alike, and a jump to a look-alike is the worse mistake.
 
 The search (place_scan) has no ROS in it: tests/test_shared.py tests it.
 """
@@ -29,7 +30,7 @@ if __package__ in (None, ""):
 from screening import shared as S  # noqa: E402
 
 NS = "rover"
-REACH_M, STEP_M = 3.0, 0.25           # the search: positions up to REACH_M from the SLAM pose
+REACH_M, STEP_M = 3.0, 0.25           # the search: positions up to REACH_M from the given pose
 TURN_RAD, TURN_STEP_RAD = math.radians(15), math.radians(5)   # ... and headings
 NEAR_M = 0.15                         # a scan point on a wall: one within this distance
 GOOD_SHARE = 0.5                      # a place fits when this share of the scan is on walls
@@ -54,10 +55,10 @@ def on_walls(points, matcher):
 def place_scan(points, matcher, guess, reach_m=REACH_M, step_m=STEP_M, turn=TURN_RAD,
                turn_step=TURN_STEP_RAD):
     """Where the scan (points N x 2 in the rover's base frame) fits the map best, near guess
-    (x, y, yaw: the SLAM pose). Returns {"pose", "share", "guess_share", "moved_m", "status"}:
-      "kept"   the SLAM pose fits (refined by scan matching), no other place clearly better
+    (x, y, yaw: the given pose). Returns {"pose", "share", "guess_share", "moved_m", "status"}:
+      "kept"   the given pose fits (refined by scan matching), no other place clearly better
       "moved"  another place fits clearly better (BETTER) and well (GOOD_SHARE)
-      "no fit" no place fits well: the SLAM pose is returned as it is"""
+      "no fit" no place fits well: the given pose is returned as it is"""
     pts = np.asarray(points, dtype=float).reshape(-1, 2)
 
     def refine(start):
@@ -145,22 +146,22 @@ def main(argv=None):
     points = read_scan()
     if points is None or len(points) < 20:
         print("start_place: WARN no lidar scan in 30 s (/rover/scan): AMCL starts "
-              "from the SLAM pose, NOT checked")
+              "from the given pose, NOT checked")
         return 1
     result = place_scan(points, S.MapMatcher(S.read_map(map_yaml)), guess)
     x, y, yaw = result["pose"]
-    head = (f"start_place: the SLAM pose ({guess[0]:.2f}, {guess[1]:.2f}) m "
+    head = (f"start_place: the given pose ({guess[0]:.2f}, {guess[1]:.2f}) m "
             f"{math.degrees(guess[2]):.0f} deg: {100 * result['guess_share']:.0f}% of the scan on "
             f"the map's walls; the best place within {REACH_M:g} m: "
             f"{100 * result['best_share']:.0f}%, {result['best_m']:.2f} m away")
     if result["status"] == "moved":
-        print(f"{head}. WARN: the rover is NOT where its SLAM says: AMCL starts at ({x:.2f}, "
+        print(f"{head}. WARN: the rover is NOT where it was told: AMCL starts at ({x:.2f}, "
               f"{y:.2f}) m {math.degrees(yaw):.0f} deg, {result['moved_m']:.2f} m from it")
     elif result["status"] == "kept":
-        print(f"{head}. The SLAM pose is right: AMCL starts at ({x:.2f}, {y:.2f}) m "
+        print(f"{head}. The given pose is right: AMCL starts at ({x:.2f}, {y:.2f}) m "
               f"{math.degrees(yaw):.0f} deg")
     else:
-        print(f"{head}. WARN: no place fits the scan well: AMCL starts from the SLAM pose, NOT "
+        print(f"{head}. WARN: no place fits the scan well: AMCL starts from the given pose, NOT "
               "checked")
     with open(out, "w") as handle:
         handle.write(f"{x:.3f} {y:.3f} {yaw:.4f}\n")

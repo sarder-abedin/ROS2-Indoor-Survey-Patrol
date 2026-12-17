@@ -197,21 +197,6 @@ def test_survey_ends_when_the_drone_never_reports_landed():
     assert actions == ["done"] and "map NOT saved" in lines[0]
 
 
-def test_the_rovers_survey_ends_on_its_dock_without_landing():
-    # docs/PLAN.md option B: the rover surveys the floor; it has nothing to land
-    s = Survey(1200.0, lands=False)
-    s.start(0.0)
-    assert "drives there" in " ".join(s.take_lines())
-    s.explore_status("exploration_complete")
-    assert s.tick(1.0) == ["go_dock"]
-    assert "driving back" in " ".join(s.take_lines())
-    s.dock_reached(True)
-    assert s.tick(2.0) == ["save_map"]                         # no pause: the rover maps on
-    assert "back on the dock" in " ".join(s.take_lines())
-    s.map_saved(True, "/x/rover/map.yaml")
-    assert s.tick(3.0) == ["done"] and s.state == "done"
-
-
 def _survey_cloud_module():
     """survey_cloud.py with stand-ins for ROS (only its own logic is tested)."""
     import importlib

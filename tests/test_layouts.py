@@ -159,14 +159,14 @@ def test_a_run_is_scored_in_its_own_warehouse(tmp_path):
 
 def test_the_rover_takes_the_latest_map_of_its_own_warehouse(tmp_path):
     for run, name in (("20261211_090000", "gen1"), ("20261211_100000", "warehouse")):
-        (tmp_path / run / "survey").mkdir(parents=True)
-        (tmp_path / run / "survey" / "map.yaml").write_text("image: map.pgm\n")
+        (tmp_path / run / "survey" / "shared").mkdir(parents=True)
+        (tmp_path / run / "survey" / "shared" / "rover_map.yaml").write_text("image: m.pgm\n")
         (tmp_path / run / "warehouse.txt").write_text(name)
-    os.utime(tmp_path / "20261211_090000" / "survey" / "map.yaml", (1, 1))
+    os.utime(tmp_path / "20261211_090000" / "survey" / "shared" / "rover_map.yaml", (1, 1))
     s = settings.load(environ={"WAREHOUSE": "gen1"})
     assert "20261211_090000" in settings.rover_map(s, str(tmp_path))
     s = settings.load(environ={"WAREHOUSE": "gen2"})
-    with pytest.raises(SettingsError, match="no saved map of warehouse 'gen2'"):
+    with pytest.raises(SettingsError, match="no rover map of warehouse 'gen2'"):
         settings.rover_map(s, str(tmp_path))
 
 

@@ -87,8 +87,7 @@ def test_rover_launches_have_no_bond_and_no_tf_remap():
     container = open(os.path.join(BRINGUP, "..", "survey_patrol", "survey_patrol",
                                   "nav2_container.py")).read()
     assert '"bond_timeout": 0.0' in container and "remappings" not in container
-    for name in ("rover_localization.launch.py", "rover_drive.launch.py",
-                 "rover_survey.launch.py"):
+    for name in ("rover_localization.launch.py", "rover_drive.launch.py"):
         text = open(os.path.join(BRINGUP, "launch", name)).read()
         assert '"bond_timeout": 0.0' in text or "nav2_container.container(" in text, name
         assert "remappings" not in text, name
@@ -104,13 +103,13 @@ def test_the_rover_starts_at_its_dock_in_the_drones_map():
 
 def test_rover_map_latest_path_and_none(tmp_path):
     s = settings.load(environ={})
-    with pytest.raises(settings.SettingsError, match="no saved map"):
+    with pytest.raises(settings.SettingsError, match="no rover map"):
         settings.rover_map(s, logs_root=str(tmp_path))
     maps = []
     for run in ("run_a", "run_b"):
-        path = tmp_path / run / "survey" / "map.yaml"
+        path = tmp_path / run / "survey" / "shared" / "rover_map.yaml"
         path.parent.mkdir(parents=True)
-        path.write_text("image: map.pgm\n")
+        path.write_text("image: rover_map.pgm\n")
         maps.append(path)
     now = time.time()
     os.utime(maps[0], (now, now))
@@ -154,12 +153,15 @@ def test_wheels_do_not_outvote_the_lidar():
     assert 'rover["lidar_2d"]["rate"]' in text and "min_period_ns" in text
 
 
-def test_rover_map_latest_prefers_the_shared_map(tmp_path):
+def test_rover_map_latest_is_a_rover_map_never_the_drones(tmp_path):
+    # step R: the drone's map.yaml is a slice at the flying height, not what the rover's lidar
+    # sees; "latest" takes only a rover map made from the drone's data
     s = settings.load(environ={})
     path = tmp_path / "run_a" / "survey" / "map.yaml"
     path.parent.mkdir(parents=True)
     path.write_text("image: map.pgm\n")
-    assert settings.rover_map(s, logs_root=str(tmp_path)) == str(path)
+    with pytest.raises(settings.SettingsError, match="no rover map"):
+        settings.rover_map(s, logs_root=str(tmp_path))
     shared = path.parent / "shared" / "rover_map.yaml"
     shared.parent.mkdir()
     shared.write_text("image: rover_map.pgm\n")
@@ -168,12 +170,7 @@ def test_rover_map_latest_prefers_the_shared_map(tmp_path):
     assert settings.survey_folder(str(path)) == str(path.parent)
 
 
-def test_rover_slam_is_in_the_drones_frame():
-    p = load("slam_rover.yaml")["/**"]["ros__parameters"]
-    assert (p["map_frame"], p["odom_frame"], p["base_frame"]) == (
-        "rover/map", "rover/odom", "rover/base_link")
-    assert p["scan_topic"] == "/rover/scan" and p["map_name"] == "/rover/map"
-    assert p["mode"] == "mapping"
+def test_the_rover_odometry_starts_on_its_dock():
     text = open(os.path.join(BRINGUP, "launch", "rover_odometry.launch.py")).read()
     assert '"initial_state": initial_state(x, y, yaw)' in text
 
@@ -187,13 +184,6 @@ def test_the_ekf_holds_the_pose_while_the_wheels_stand_still():
     assert "odom2_twist_rejection_threshold" not in p           # it must not be dropped
     text = open(os.path.join(REPO, "src/survey_patrol/survey_patrol/wheel_odometry.py")).read()
     assert '"wheel/still"' in text
-
-
-def test_start_pose_error():
-    from survey_patrol.start_pose import pose_error
-    metres, degrees = pose_error((0.313, 11.583, 0.0), (0.0, 12.0, 0.0))
-    assert abs(metres - 0.521) < 0.001 and degrees == 0.0
-    assert abs(pose_error((0, 0, math.pi - 0.01), (0, 0, -math.pi + 0.01))[1] - 1.146) < 0.01
 
 
 def test_nav2_hard_limit_is_the_rovers_body_and_the_room_is_a_cost():

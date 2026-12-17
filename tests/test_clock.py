@@ -37,7 +37,7 @@ def test_a_real_robot_runs_on_the_computers_clock():
 
 
 def test_every_launch_file_puts_its_nodes_on_gazebos_time():
-    assert len(LAUNCHES) >= 9
+    assert len(LAUNCHES) >= 7
     for path in LAUNCHES:
         text = open(path).read()
         name = os.path.basename(path)
@@ -90,10 +90,10 @@ def test_the_ros2_run_commands_take_the_clock_from_the_mode(sandbox):
     found = 0
     for name in ("mission.sh", "rover.sh"):
         for line in open(os.path.join(REPO, "scripts", name)):
-            if re.search(r"\(ros2 run survey_patrol (dispatcher|start_pose)", line):
+            if re.search(r"\(ros2 run survey_patrol dispatcher", line):
                 found += 1
                 assert "use_sim_time:=$SIM_TIME" in line, (name, line)
-    assert found == 2
+    assert found == 1
     env, _ = sandbox
     for mode, value in (("sim", "true"), ("real", "false")):
         done = run(["scripts/rover.sh", "dispatch"], dict(env, DRY_RUN="1", SURVEY_MODE=mode))

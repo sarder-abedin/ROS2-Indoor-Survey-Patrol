@@ -31,7 +31,6 @@ setup(
             "dispatcher = survey_patrol.dispatcher:main",
             "nav2_watch = survey_patrol.nav2_watch:main",
             "truth_check = survey_patrol.truth_check:main",
-            "start_pose = survey_patrol.start_pose:main",
             "imu_without_truth = survey_patrol.imu_without_truth:main",
             "mola_frames = survey_patrol.mola_frames:main",
             "flat_map = survey_patrol.flat_map:main",

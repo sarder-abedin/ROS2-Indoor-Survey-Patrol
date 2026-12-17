@@ -108,8 +108,7 @@ One file for each part:
 | `survey_drone.log` | explore_lite, the survey, the recording (SURVEY=1 only) | frontiers, "survey done", the saved map |
 | `slam_drone.log` (truth_check) | the drone's true-pose check | `grep truth_check`: how far the SLAM pose is from Gazebo's (section 12) |
 | `odom_rover.log` | the rover's EKF, wheel_odometry, scan_odometry, truth_check | the rover's odometry and its position error (sections 4, 5) |
-| `map_rover.log` | the rover's map frame: slam_toolbox during the survey, then the shared map's build and map_server + AMCL | "Switching from SLAM to AMCL", the `shared:` lines (section 12) |
-| `survey_rover.log` | the rover's survey of the floor: explore_lite, survey_mission (SURVEY=1 only) | frontiers, "back on the dock", the rover's saved map |
+| `map_rover.log` | the rover's map frame: with SURVEY=1 it waits for the drone's survey, builds the rover map, finds the rover's place (start_place); then map_server + AMCL | the `shared:` and `start_place:` lines, "The shared map FAILED", "AMCL on ... at x" (section 12) |
 | `shared_map.log` | `python -m screening.shared_map` | shared-map errors (section 12) |
 | `drive_rover.log` | the rover's Nav2 (one component container) and rover_pilot | goals, behaviors (spin, drive_on_heading), the pilot's mode |
 | `readiness.log` | the readiness check | which part is not ready yet |

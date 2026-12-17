@@ -37,33 +37,32 @@ def test_run_without_the_survey_has_no_survey_part(sandbox):
         assert f"part {part}:" in done.stdout
 
 
-def test_run_with_the_survey_has_the_rovers_survey(sandbox):
-    # docs/PLAN.md option B: the rover maps the floor while the drone flies
+def test_run_with_the_survey_has_no_rover_survey(sandbox):
+    # step R: only the drone surveys; the rover waits on its dock for the drone's map
     env, _ = sandbox
     done = run(["./run", "SURVEY=1"], dict(env, DRY_RUN="1"))
     assert done.returncode == 0, done.stderr
-    for part in ("odom_rover", "map_rover", "drive_rover", "survey_rover", "survey_drone"):
+    for part in ("odom_rover", "map_rover", "drive_rover", "survey_drone"):
         assert f"part {part}:" in done.stdout
-    assert "part loc_rover:" not in done.stdout
+    assert "survey_rover" not in done.stdout
 
 
 def test_rover_sh_dry_run(sandbox):
     env, _ = sandbox
-    for what, want in (("odom", "rover_odometry.launch.py"), ("survey", "rover_survey.launch.py"),
-                       ("drive", "rover_drive.launch.py")):
+    for what, want in (("odom", "rover_odometry.launch.py"), ("drive", "rover_drive.launch.py")):
         done = run(["scripts/rover.sh", what], dict(env, DRY_RUN="1", SURVEY="1"))
         assert done.returncode == 0, done.stderr
         assert want in done.stdout and "y:=12.000" in done.stdout or what == "drive"
     done = run(["scripts/rover.sh", "map"], dict(env, DRY_RUN="1", SURVEY="1"))
     assert done.returncode == 0, done.stderr
-    assert "rover_slam.launch.py" in done.stdout
+    # step R: AMCL on the map made from the drone's data, the rover's dock left out of it
+    assert "rover_localization.launch.py" in done.stdout and "rover_slam" not in done.stdout
     assert "screening.shared_map" in done.stdout and "shared/rover_map.yaml" in done.stdout
-    assert "screening.start_place" in done.stdout                # check 2 before AMCL
-    assert text_index("screening.start_place") < text_index("Switching from SLAM to AMCL")
-    # the anchor: the odometry is set to the dock before SLAM starts
-    assert "start_pose" in done.stdout and "y 12.000" in done.stdout
-    text = open(os.path.join(REPO, "scripts", "rover.sh")).read()
-    assert text.index('"${anchor[@]}" ||') < text.index('"${cmd[@]}" &')
+    assert "--rover-at 0.000 12.000" in done.stdout
+    assert "screening.start_place" in done.stdout                # its place before AMCL
+    assert text_index("screening.start_place") < text_index('echo "AMCL on $map at x')
+    assert text_index("python -m screening.shared_map") < text_index("screening.start_place")
+    assert run(["scripts/rover.sh", "survey"], dict(env, DRY_RUN="1")).returncode == 2
 
 
 def text_index(part):

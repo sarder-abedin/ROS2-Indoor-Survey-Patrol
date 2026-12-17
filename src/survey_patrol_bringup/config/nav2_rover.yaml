@@ -1,7 +1,7 @@
 # Nav2's settings for the rover: its position on the saved map (map_server, AMCL:
 # launch/rover_localization.launch.py) and its driving (launch/rover_drive.launch.py). The
-# saved map is the shared map's rover layer (survey/shared/rover_map.yaml, docs/PLAN.md); during
-# the survey the map is the rover's own SLAM map (launch/rover_slam.launch.py).
+# saved map is the shared map's rover layer (survey/shared/rover_map.yaml, docs/PLAN.md step R),
+# made from the drone's survey: the rover makes no map of its own.
 #
 # The navigation servers are config/nav2_drone.yaml's (Nav2 1.5.3's sample, checked there) with
 # these changes:

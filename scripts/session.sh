@@ -8,10 +8,9 @@
 #             its map and position (slam_drone), Nav2 and pilot   drone.sh slam|flight|survey)
 #             (flight_drone), the survey (survey_drone)
 #   rover     everything of the rover: sensor bridge (no PX4),   (bridge.sh,
-#             its odometry (odom_rover), its map frame: SLAM in   rover.sh odom|map|drive|survey)
-#             the survey, then AMCL on the shared map (map_rover),
-#             Nav2 and pilot (drive_rover), its survey of the floor
-#             (survey_rover, docs/PLAN.md)
+#             its odometry (odom_rover), its map frame: AMCL on   rover.sh odom|map|drive)
+#             the map made from the drone's survey (map_rover),
+#             Nav2 and pilot (drive_rover)
 #   scenario  the story of the run, one short line per event    (survey_patrol's readiness node,
 #             and the mission: screening, dispatch, report)       scripts/mission.sh)
 #

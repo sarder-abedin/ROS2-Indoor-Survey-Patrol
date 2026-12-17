@@ -313,8 +313,10 @@ def bridge_yaml(vehicle):
 
 
 def rover_map(settings, logs_root=None):
-    """The saved map's yaml the rover drives on: rover_map as a path, or for "latest" the newest
-    <run>/survey/map.yaml under logs_root (a finished survey's map, scripts/drone.sh)."""
+    """The saved map's yaml the rover drives on: rover_map as a path, or for "latest" the rover's
+    map of the newest survey under logs_root that has one (<run>/survey/shared/rover_map.yaml,
+    made from the drone's data at the rover's height, step R). Never the drone's own map.yaml:
+    that is a slice at the flying height, not what the rover's lidar sees."""
     want = settings["rover_map"].strip()
     if want != "latest":
         path = os.path.abspath(os.path.expanduser(want))
@@ -327,17 +329,15 @@ def rover_map(settings, logs_root=None):
     except OSError:
         runs = []
     # only a map of the same warehouse: another building's map would put the rover anywhere
-    maps = [os.path.join(root, r, "survey", "map.yaml") for r in runs if r != "latest"
-            and run_warehouse(os.path.join(root, r)) == settings["warehouse"]]
+    maps = [os.path.join(root, r, "survey", "shared", "rover_map.yaml") for r in runs
+            if r != "latest" and run_warehouse(os.path.join(root, r)) == settings["warehouse"]]
     maps = [m for m in maps if os.path.isfile(m)]
     if not maps:
-        raise SettingsError(f"rover_map latest: no saved map of warehouse "
-                            f"{settings['warehouse']!r} in {root}/*/survey/map.yaml. "
-                            "Run a survey first (./run), or set rover_map to a map.yaml.")
-    newest = max(maps, key=os.path.getmtime)
-    # the shared map's rover layer when that survey has one (docs/PLAN.md option B)
-    shared = os.path.join(os.path.dirname(newest), "shared", "rover_map.yaml")
-    return shared if os.path.isfile(shared) else newest
+        raise SettingsError(f"rover_map latest: no rover map of warehouse "
+                            f"{settings['warehouse']!r} in {root}/*/survey/shared/"
+                            "rover_map.yaml. Run a survey first (./run with survey: true), or "
+                            "set rover_map to a rover_map.yaml.")
+    return max(maps, key=os.path.getmtime)
 
 
 def run_warehouse(run):
@@ -424,12 +424,10 @@ def parts(settings, mode, machine=None):
                     (rid, "flight_drone", rid, "drone.sh flight")]
             if settings["survey"]:
                 out.append((rid, "survey_drone", rid, "drone.sh survey"))
-        if rid == "rover":      # odometry, map frame, driving; its survey (option B)
+        if rid == "rover":      # odometry, map frame (the drone's map, step R), driving
             out += [(rid, "odom_rover", rid, "rover.sh odom"),
                     (rid, "map_rover", rid, "rover.sh map"),
                     (rid, "drive_rover", rid, "rover.sh drive")]
-            if settings["survey"]:
-                out.append((rid, "survey_rover", rid, "rover.sh survey"))
             if settings["dispatch"]:    # step 6: it visits the assets the ground PC found
                 out.append((rid, "dispatch_rover", rid, "rover.sh dispatch"))
     if sim:

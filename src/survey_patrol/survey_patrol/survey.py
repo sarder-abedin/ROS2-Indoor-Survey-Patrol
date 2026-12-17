@@ -24,7 +24,7 @@ class Survey:
         exploring    explore_lite sends Nav2 to the nearest unmapped edge, again and again
         to_dock      explore_lite has none left (or time is up): Nav2 goes back to the start,
                      the dock (0, 0 in the map)
-        landing      the pilot lands it (not with lands=False: the rover, docs/PLAN.md)
+        landing      the pilot lands it
         settling     landed: the drone's flat map takes no more scans ("freeze_map"); this
                      waits settle_s, so that the published map (flat_map: each 1 s) has the
                      last scans
@@ -48,14 +48,12 @@ class Survey:
     """
 
     def __init__(self, floor_m2, timeout_s=1800.0, report_step_pct=10, dock_tries=2,
-                 landing_timeout_s=90.0, lands=True, settle_s=6.0):
+                 landing_timeout_s=90.0, settle_s=6.0):
         self.floor_m2 = float(floor_m2)
         self.timeout_s = float(timeout_s)
         self.step = int(report_step_pct)
         self.dock_tries = int(dock_tries)
         self.landing_timeout_s = float(landing_timeout_s)
-        # False for the rover (docs/PLAN.md option B): back on its dock, the survey is done
-        self.lands = bool(lands)
         self.landing_since = None
         self.settle_s = float(settle_s)
         self.settle_since = None
@@ -73,7 +71,7 @@ class Survey:
     def start(self, t):
         self.state, self.started = "exploring", t
         self.lines.append("started: exploring by itself (explore_lite picks the nearest "
-                          f"unmapped edge, Nav2 {'flies' if self.lands else 'drives'} there)")
+                          "unmapped edge, Nav2 flies there)")
 
     def percent(self):
         return 100.0 * self.area_m2 / self.floor_m2 if self.floor_m2 > 0 else 0.0
@@ -130,12 +128,6 @@ class Survey:
             self.lines.append("Nav2 did not reach the dock: trying again")
             self.actions.append("go_dock")
             return
-        if not self.lands:
-            self.state = "saving_map"
-            self.lines.append("back on the dock: saving the map" if ok else
-                              "Nav2 could not reach the dock: saving the map where the rover is")
-            self.actions.append("save_map")
-            return
         self.state = "landing"
         self.lines.append("over the dock: landing" if ok else
                           "Nav2 could not reach the dock: landing where the drone is")
@@ -174,8 +166,7 @@ class Survey:
         share = (f", {self.percent():.0f}% of the floor (shelves, walls and places the drone "
                  "cannot reach stay unknown)" if self.floor_m2 > 0 else "")
         self.lines.append(f"exploration done: {why}; {self.area_m2:.0f} m2 known{share}")
-        self.lines.append(("flying" if self.lands else "driving") + " back to the dock (the map "
-                          "is saved there, at the end)")
+        self.lines.append("flying back to the dock (the map is saved there, at the end)")
         self.actions.append("go_dock")
 
     def _settle(self):
