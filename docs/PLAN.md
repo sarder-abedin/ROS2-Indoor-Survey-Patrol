@@ -145,6 +145,32 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 - With SURVEY=0, `rover_map: latest` takes only a `survey/shared/rover_map.yaml` of the same
   warehouse.
 - Still to do in step R: items 1 and 2 of "Step R" in part 1.3 (a start that is not the dock).
+- Run on gen1 (SURVEY=1, 2026-12-17): the rover map lies on the true warehouse (94% of its wall
+  cells within 0.10 m; the rover's own SLAM map had 81%); AMCL 0.05 m off at the end.
+
+**As built (step L, the rover; 2026-12-17):** `localization_check` runs next to AMCL
+(`survey_patrol/localization.py` has the rules, without ROS). At every scan:
+
+- **On walls**: the scan is placed at AMCL's pose (at the scan's own time) and the share of its
+  points within `near_m` of a wall is counted. `near_m` = 3 x the lidar's noise + one map cell
+  + `keep_away`: a pose up to `keep_away` off still fits.
+- **Spread**: AMCL's 2 sigma (larger axis) from `amcl_pose`.
+- `sure`: at least 50 % on walls and the spread within `keep_away`. `lost`: below 25 %, fewer
+  points than a tenth of the lidar's beams (blocked or broken lidar), or no scan for 1 s.
+  `unsure` otherwise. A state gets worse after 1 s, better after 2 s.
+- The 50 % and 25 % are proposals (they depend on how much was moved since the survey, not on
+  the sensor or the size); the log gives the measured share every 10 s, to check them.
+- The reactions: `rover_pilot` stops the rover while `lost` (its state says "lost"); the
+  dispatcher gives a goal, and takes a close-up, only when `sure`. After 60 s without `sure` it
+  stops the dispatch where the rover is. While not sure, `localization_check` asks AMCL to update
+  without motion (`request_nomotion_update`, once a second): a stopped rover can become sure
+  again when AMCL's guesses still hold the true place.
+- `truth_check` logs the state with its error, and counts the seconds `sure` while more than
+  0.5 m off (in the simulation only; this must stay 0).
+- Not seen by this check: an error along a long aisle while the lidar sees only the aisle's
+  side walls (the points still fit). AMCL's spread is the only sign then. Not done: a kidnapped
+  rover finds its place again (global localization, step R items 1 and 2); the drone's part of
+  step L (MOLA's match quality, with step 5e).
 
 ## 0.6 The order from here
 

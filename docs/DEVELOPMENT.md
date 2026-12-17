@@ -193,6 +193,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step R passed on gen1 (SURVEY=1): the rover map lies on the true warehouse (94% of
+  its wall cells within 0.10 m), AMCL 0.05 m off at the end. Step L, the rover (docs/PLAN.md
+  0.5, "As built (step L)"): `localization_check` says sure, unsure or lost from the share of
+  each scan on the map's walls and AMCL's spread; `rover_pilot` stops the rover while lost, the
+  dispatcher drives and takes close-ups only when sure. Found on the way: AMCL updates only
+  after the rover moves, so a rover stopped because it is lost could never recover; the check
+  now asks AMCL to update without motion while not sure. Not yet seen in Gazebo.
 - 2026-12-17, step P passed on gen1: after the aim fix, the close-ups of panel_1, motor_1 and
   gauge_3 all have the asset in the centre. Step R (docs/PLAN.md 0.5, "As built"): the rover
   makes no map of its own. With SURVEY=1 it waits on its dock; when the drone's survey is saved,
@@ -779,7 +786,15 @@ Newest first:
 
 ### Next step
 
-0. Step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
+0. Step L: `git pull`, `./run setup`, then
+   `./run WAREHOUSE=gen1 SURVEY=0` to the end (the rover map of your last gen1 survey). The dispatch must run as
+   before (no stop). Then `grep "localization:" ~/survey_logs/latest/map_rover.log | tail -20`
+   and `grep "AMCL error" ~/survey_logs/latest/odom_rover.log | tail -3` ("sure while more than
+   0.5 m off" must be 0.0 s). Then the forced failures, in a second run while the rover drives:
+   move it in Gazebo (the Gazebo window: select the rover, the move tool, drag it 1 m), and cover
+   its lidar (put a box over it). Each time the rover tab must say "localization: ... -> lost"
+   within 2 s and "stopped: the rover is lost", and the rover must stand still.
+   Before (done): step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
    must stay on its dock while the drone flies. After the landing the rover tab says the
    `shared:` lines, a `start_place:` line and "AMCL on .../shared/rover_map.yaml at x ...", then
    the dispatch runs. Then `./run mapcheck ~/survey_logs/latest/survey/shared/rover_map.yaml`

@@ -81,6 +81,8 @@ def main(args=None):
     from rclpy.time import Time
     from geometry_msgs.msg import PoseStamped
     from nav_msgs.msg import Odometry
+    from rclpy.qos import QoSDurabilityPolicy, QoSProfile
+    from std_msgs.msg import String
     from tf2_ros import Buffer, TransformException, TransformListener
 
     class TruthCheck(Node):
@@ -127,6 +129,12 @@ def main(args=None):
                                      qos_profile_sensor_data)
             self.create_subscription(Odometry, "scan/odometry", self.on_scan,
                                      qos_profile_sensor_data)
+            # step L: what the robot says of its place, scored here against the truth
+            self.located = None
+            self.sure_but_off = 0.0        # seconds "sure" while more than warn_m off
+            self.create_subscription(
+                String, "localization/state", self.on_located,
+                QoSProfile(depth=1, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL))
             self.create_timer(0.5, self.check)
             self.get_logger().info(
                 f"comparing {self.map_frame} -> {self.base_frame} with Gazebo's pose of "
@@ -145,6 +153,9 @@ def main(args=None):
                 stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
                 self.stamped.write(f"{stamp:.3f},{self.truth[0]:.4f},{self.truth[1]:.4f},"
                                    f"{t.z:.4f},{self.truth[2]:.5f},{roll:.5f},{pitch:.5f}\n")
+
+        def on_located(self, msg):
+            self.located = msg.data
 
         def on_wheels(self, msg):
             self.wheel_speed = msg.twist.twist.linear.x
@@ -175,6 +186,8 @@ def main(args=None):
             amcl = (t.x, t.y, yaw_of((r.x, r.y, r.z, r.w)))
             metres, rad = error(self.truth, amcl)
             self.worst = max(self.worst, metres)
+            if self.located == "sure" and metres > self.warn_m:
+                self.sure_but_off += 0.5           # the timer's period
             if self.out is not None:
                 # the node's clock: Gazebo's time since step 4, as every stamp in the run
                 t_now = self.get_clock().now().nanoseconds * 1e-9
@@ -196,7 +209,10 @@ def main(args=None):
                 self.last_report = now
                 self.get_logger().info(
                     f"{self.source} error {metres:.2f} m, {math.degrees(rad):.0f} deg (worst "
-                    f"{self.worst:.2f} m); true ({self.truth[0]:.2f}, {self.truth[1]:.2f})")
+                    f"{self.worst:.2f} m); true ({self.truth[0]:.2f}, {self.truth[1]:.2f})"
+                    + ("" if self.located is None else
+                       f"; it says {self.located} (sure while more than {self.warn_m:g} m off: "
+                       f"{self.sure_but_off:.1f} s)"))
 
     rclpy.init(args=args)
     node = TruthCheck()

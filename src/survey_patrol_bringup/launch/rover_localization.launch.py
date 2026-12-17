@@ -50,6 +50,9 @@ def _nodes(context):
              name="lifecycle_manager_localization", namespace=NS, output="screen",
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,
                                   "node_names": ["map_server", "amcl"]}]),
+        # step L: sure, unsure or lost, from the scan on the map and AMCL's spread
+        Node(package="survey_patrol", executable="localization_check",
+             name="localization_check", namespace=NS, output="screen", parameters=[common]),
     ]
 
 
