@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Forced-failure test of the rover's localization check (step L), simulation only.
 
-  python3 tools/break_place.py cover          walls round the rover's lidar (it sees only them)
-  python3 tools/break_place.py uncover        removes those walls
+  python3 tools/break_place.py cover          walls round the rover's lidar for 15 s (they move
+                                              with the rover; it sees only them), then removed
+  python3 tools/break_place.py uncover        removes those walls (if cover was stopped early)
   python3 tools/break_place.py move DX DY DEG moves the rover by DX, DY m (world) and turns it
 
 Expected (docs/CHECKLIST.md, step L): cover -> "localization: ... -> lost" within 2 s and the
@@ -13,11 +14,13 @@ import math
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 WORLD = "/world/warehouse"
 COVER = "lidar_cover"
 HALF = 0.7          # m from the rover's centre to each wall; a rack face is further away
+COVER_S = 15.0      # s the walls follow the rover
 
 
 def gz(service, reqtype, req, reptype="gz.msgs.Boolean"):
@@ -52,17 +55,30 @@ def rover_pose(name):
 
 
 def cover(name):
+    """Walls round the rover that follow it (moved to its pose a few times a second): the
+    walls cannot be hit, so walls that stood still would be left behind as it drives on."""
     x, y, _, _ = rover_pose(name)
     walls = ""
     for i, (dx, dy, sx, sy) in enumerate(((HALF, 0, 0.05, 2 * HALF), (-HALF, 0, 0.05, 2 * HALF),
                                           (0, HALF, 2 * HALF, 0.05), (0, -HALF, 2 * HALF, 0.05))):
         walls += (f"<visual name='w{i}'><pose>{dx} {dy} 0.4 0 0 0</pose><geometry><box>"
                   f"<size>{sx} {sy} 0.8</size></box></geometry></visual>")
-    sdf = (f"<sdf version='1.9'><model name='{COVER}'><static>true</static>"
-           f"<link name='l'>{walls}</link></model></sdf>")
-    req = f'sdf: "{sdf}" pose {{ position {{ x: {x} y: {y} z: 0 }} }}'
-    gz("create", "gz.msgs.EntityFactory", req)
-    print(f"walls {HALF} m round the rover at ({x:.2f}, {y:.2f}); remove them: uncover")
+    sdf = (f"<sdf version='1.9'><model name='{COVER}'><link name='l'><gravity>false</gravity>"
+           f"<kinematic>true</kinematic>{walls}</link></model></sdf>")
+    gz("create", "gz.msgs.EntityFactory",
+       f'sdf: "{sdf}" pose {{ position {{ x: {x} y: {y} z: 0 }} }}')
+    print(f"walls {HALF} m round the rover at ({x:.2f}, {y:.2f}); they follow it"
+          f" for {COVER_S:.0f} s", flush=True)
+    end, moves = time.monotonic() + COVER_S, 0
+    try:
+        while time.monotonic() < end:
+            x, y, _, _ = rover_pose(name)
+            gz("set_pose", "gz.msgs.Pose",
+               f'name: "{COVER}" position {{ x: {x} y: {y} z: 0 }} orientation {{ w: 1 }}')
+            moves += 1
+    finally:
+        gz("remove", "gz.msgs.Entity", f'name: "{COVER}" type: MODEL')
+        print(f"walls moved {moves} times ({moves / COVER_S:.1f} a second), then removed")
 
 
 def move(name, dx, dy, deg):
