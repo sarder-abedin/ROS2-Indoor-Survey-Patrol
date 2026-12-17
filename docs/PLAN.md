@@ -393,8 +393,13 @@ run 20261217_125753: two escape moves). Now:
 * The camera's frame moves now, so only the pan-tilt's base (`rover/pan_link`) has a fixed
   transform. Nothing reads the camera's frame today; the dispatcher aims from `hardware.yaml`.
 
-Not yet checked in Gazebo (the run will show it): the wide-angle camera's picture, the
-controllers' topics (`/model/ugv_rover_2/joint/pan/0/cmd_pos`), and that tilt + looks down.
+First run (2026-12-17, gen1): the wide-angle picture, the controllers and the tilt's sign
+work; the pan and tilt angles in `dispatch.yaml` match the asset places exactly (panel_1
+-18 and -42 deg, gauge_3 -31 and -37 deg). But the angles were worked out from the goal, and
+Nav2 stops up to 0.25 m and 0.25 rad from it (`nav2_rover.yaml`): at 1.1 m that is up to
+27 deg off, and gauge_3 was off the picture's centre. Now the dispatcher aims from where the
+rover stands (the transform map -> base_link, from AMCL); `dispatch.yaml` records it
+(`stood`). motor_1 was not reached in that run (the narrow passage again; open).
 
 After S1 comes step C (the user, 2026-12-16): remove code that is not used or not needed.
 Each removal is checked first: nothing in the run, the tests or the docs uses it.

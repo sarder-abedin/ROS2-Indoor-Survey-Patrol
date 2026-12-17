@@ -48,8 +48,11 @@ from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import Image, LaserScan
 from std_msgs.msg import Bool, Float64, String
+
+from tf2_ros import Buffer, TransformException, TransformListener
 
 from survey_patrol import dispatch, hardware
 
@@ -96,6 +99,10 @@ class Dispatcher(Node):
         self.pivot = (mx, my, mz + float(pt["tilt_height"]))
         self.pan_range, self.tilt_range = pt["pan_range"], pt["tilt_range"]
         self.pan_tilt_speed = math.radians(float(pt["speed"]))
+        # the camera is aimed from where the rover stands, not from the goal: Nav2 stops within
+        # 0.25 m and 0.25 rad of it (nav2_rover.yaml), up to 27 deg off at 1.1 m
+        self.tf = Buffer()
+        self.tf_listener = TransformListener(self.tf, self)
         self.pan_pub = self.create_publisher(Float64, "pan_tilt/pan", 10)
         self.tilt_pub = self.create_publisher(Float64, "pan_tilt/tilt", 10)
         self.grid = None
@@ -275,6 +282,18 @@ class Dispatcher(Node):
         if status != GoalStatus.STATUS_SUCCEEDED:
             say(f"rover: the move away did not finish (status {status})")
 
+    def where(self, fallback):
+        """The rover's pose (x, y, yaw) in the map now, from the transforms; fallback when
+        there is none."""
+        ns = self.frame.split("/")[0]
+        try:
+            t = self.tf.lookup_transform(self.frame, f"{ns}/base_link", Time())
+        except TransformException as error:
+            say(f"rover: no pose from the transforms ({error}): the camera aims from the goal")
+            return fallback
+        q, p = t.transform.rotation, t.transform.translation
+        return (p.x, p.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+
     def point(self, pan, tilt):
         """Send the pan-tilt to (pan, tilt) rad and wait until it can be there."""
         for pub, angle in ((self.pan_pub, pan), (self.tilt_pub, tilt)):
@@ -413,7 +432,9 @@ class Dispatcher(Node):
                     "path": [[round(x, 2), round(y, 2)] for x, y in
                              dispatch.thin(paths.get((previous, k)) or [])]}
             if reached:
-                pan, tilt, in_reach = dispatch.aim(goal, self.pivot, asset["at_map"],
+                here = self.where(goal)
+                stop["stood"] = [round(v, 3) for v in here]
+                pan, tilt, in_reach = dispatch.aim(here, self.pivot, asset["at_map"],
                                                    self.pan_range, self.tilt_range)
                 stop["pan_tilt_deg"] = [round(math.degrees(pan)), round(math.degrees(tilt))]
                 if not in_reach:
