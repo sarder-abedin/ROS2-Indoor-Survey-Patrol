@@ -193,6 +193,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step P, first run on gen1: the wide-angle camera, the pan-tilt controllers and
+  the tilt's sign work, and the angles match the asset places. But the dispatcher aimed from
+  the goal, and Nav2 stops up to 0.25 m and 0.25 rad away: gauge_3 was off the centre. Now it
+  aims from the rover's real pose (map -> base_link); `dispatch.yaml` records it (`stood`).
+  motor_1 was not reached in that run (the narrow passage; open, being looked at).
 - 2026-12-17, step U passed on gen1 (run 20261217_125753): AMCL 0.04 to 0.27 m off (worst
   0.48 m), panel_1 cleared, motor_1 and gauge_3 confirmed, back on the dock. Step P: the rover's
   camera is now the real one, a 175 deg wide-angle camera on a pan-tilt (the user). The model
@@ -765,7 +770,7 @@ Newest first:
 
 ### Next step
 
-0. Step P: `git pull`, `./run setup` (it builds the new rover model), then
+0. Step P (again, after the aim fix): `git pull`, `./run setup` (it builds the new rover model), then
    `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=~/survey_logs/20261216_154343/survey/shared/rover_map.yaml`
    to the end. Look in the Gazebo window: at each asset the camera turns to it. Then look at
    `~/survey_logs/latest/dispatch/closeups/*.jpg` (the asset must be in the picture; a

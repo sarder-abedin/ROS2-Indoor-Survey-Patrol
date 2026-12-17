@@ -16,7 +16,7 @@ Updated with every pull request.
 | W | Nav2's hard limit is the body (the room is a cost); racks collide as they are seen | [x] | [ ] gen1 |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [x] drone, ground | [ ] gen1 |
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
-| P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [ ] gen1 |
+| P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [ ] gen1: camera works; aim from the real pose to check |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
@@ -125,7 +125,8 @@ Updated with every pull request.
 - [x] The model: `pan` and `tilt` joints with position controllers, the wide-angle camera on
       the tilt, no visuals; the bridge sends `/rover/pan_tilt/pan` and `/rover/pan_tilt/tilt`
 - [x] The dispatcher: aims the camera at the asset's point (pan, tilt from the tilt axis),
-      takes the close-up, turns back; with a full-circle pan it arrives as its path comes in
+      takes the close-up, turns back; with a full-circle pan it arrives as its path comes in;
+      it aims from where the rover stands (AMCL's transform), not from the goal
 - [x] Tests: the aim (left, behind and up, pivot ahead of the centre, past the ranges), the
       arrival heading, the model's joints and controllers, the bridge, the checks
 - [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: at each asset the
