@@ -4,9 +4,10 @@ takes least time, then drives back to its dock. Runs in the rover's namespace (/
   in   map                     nav_msgs/OccupancyGrid  the saved map (map_server, latched)
        pilot/state             std_msgs/String  rover_pilot: waiting, ready, driving, ...
        nav2/active             std_msgs/Bool  nav2_watch: every Nav2 server is active (latched)
-       localization/state      std_msgs/String  localization_check (step L): a goal is given and
-                               a close-up taken only when "sure"; when the rover is not sure for
-                               sure_timeout_s, the dispatch stops where the rover is
+       localization/state      std_msgs/String  localization_check (step L): a close-up only
+                               when "sure"; goals also while "unsure" (AMCL needs motion to
+                               correct itself); when "lost" the dispatch stops where the rover is
+                               (rover_pilot has stopped it; a person checks a lost robot)
        camera/image_raw        sensor_msgs/Image  only while a close-up is taken
   calls
        compute_path_to_pose    nav2_msgs/ComputePathToPose  Nav2's planner: can the rover reach a
@@ -31,8 +32,7 @@ saved map (survey_patrol/dispatch.py), the paths from Nav2, the order from Googl
 
 Each line it prints is one event of the scenario tab. Parameters: assets, out_dir, start_x,
 start_y, start_yaw (the rover's dock in the map: scripts/settings.py rover_start), speed_m_s (for
-the time estimate), settle_s (stand still before the picture), ready_timeout_s, goal_timeout_s,
-sure_timeout_s.
+the time estimate), settle_s (stand still before the picture), ready_timeout_s, goal_timeout_s.
 """
 
 import math
@@ -58,7 +58,7 @@ from std_msgs.msg import Bool, Float64, String
 
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from survey_patrol import dispatch, hardware
+from survey_patrol import dispatch, hardware, localization
 
 CANDIDATES = 8          # viewing places per asset that the planner is asked about
 # reachable viewing places kept per asset: the first, and two to try when Nav2 cannot get the
@@ -70,11 +70,7 @@ VIEW_ROOM_M = 0.35
 
 
 class Lost(Exception):
-    """The rover was not sure of its place for sure_timeout_s (step L)."""
-
-    def __init__(self, state):
-        super().__init__(state)
-        self.state = state
+    """The rover is lost (step L): rover_pilot has stopped it."""
 
 
 def say(text):
@@ -96,11 +92,15 @@ class Dispatcher(Node):
         self.settle_s = float(p("settle_s", 1.5).value)
         self.ready_timeout_s = float(p("ready_timeout_s", 900.0).value)
         self.goal_timeout_s = float(p("goal_timeout_s", 300.0).value)
-        self.sure_timeout_s = float(p("sure_timeout_s", 60.0).value)
+        # how long a rover that just stopped may need to be sure: the time a better state must
+        # hold (survey_patrol/localization.py), twice
         self.frame = f"{self.get_namespace().strip('/')}/map"
         # the escape move checks the lidar against the rover's real body, no margin; a viewing
         # place keeps the footprint (with the margin) and VIEW_ROOM_M free (hardware.yaml)
         hw = hardware.load()
+        # how long a rover that just stopped may need to be sure: twice the time a better state
+        # must hold (survey_patrol/localization.py)
+        self.sure_wait_s = 2 * localization.limits(hw, 0.05)["back_s"]
         body = hw["rover"]["body"]
         self.body_half = (float(body["length"]) / 2, float(body["width"]) / 2)
         self.lidar_x = hardware.mount(hw, "rover.lidar_2d")[0][0]
@@ -202,20 +202,19 @@ class Dispatcher(Node):
             return None
         return [(s.pose.position.x, s.pose.position.y) for s in result.path.poses]
 
-    def require_sure(self):
-        """Waits until the rover is sure of its place (step L); raises Lost after
-        sure_timeout_s. A goal driven on a wrong place, or a close-up taken there, is worse
-        than none."""
-        if self.located == "sure":
-            return
-        say(f"rover: not sure of its place ({self.located or 'no state yet'}): waiting up to "
-            f"{self.sure_timeout_s:.0f} s before it goes on")
-        if not self.wait(lambda: self.located == "sure", self.sure_timeout_s):
-            raise Lost(self.located)
+    def sure_here(self):
+        """True when the rover, standing at a viewing place, is sure of its place (step L),
+        after at most sure_wait_s. Raises Lost when it is lost."""
+        self.not_lost()
+        return self.wait(lambda: self.located == "sure", self.sure_wait_s)
+
+    def not_lost(self):
+        if self.located == "lost":
+            raise Lost()
 
     def drive_once(self, goal):
         """Nav2 drives the rover to goal (x, y, yaw): (reached, why, Nav2's error code)."""
-        self.require_sure()
+        self.not_lost()
         request = NavigateToPose.Goal()
         request.pose = self.pose(*goal)
         status, result = self.goal_result(self.nav, request, self.goal_timeout_s)
@@ -235,6 +234,7 @@ class Dispatcher(Node):
         for step in (1, 2):
             if reached:
                 break
+            self.not_lost()             # a lost rover is stopped: no escape move either
             blocked = dispatch.start_blocked(code, why)
             self.unstick(step, dispatch.start_of(why) if blocked else None, why, blocked)
             reached, why, code = self.drive_once(goal)
@@ -369,10 +369,10 @@ class Dispatcher(Node):
         report = {}
         try:
             return self.visit(report)
-        except Lost as lost:
-            report["lost"] = lost.state or "no state"
-            say(f"rover: not sure of its place for {self.sure_timeout_s:.0f} s (localization: "
-                f"{report['lost']}): the dispatch stops, the rover stays where it is")
+        except Lost:
+            report["lost"] = True
+            say("rover: lost (its lidar does not fit the map: see the localization lines): the "
+                "dispatch stops, the rover stands still where it is; a person must check it")
             return self.write(report, 1)
 
     def visit(self, report):
@@ -471,8 +471,10 @@ class Dispatcher(Node):
                     "at_map": asset["at_map"], "view": [round(v, 3) for v in goal],
                     "path": [[round(x, 2), round(y, 2)] for x, y in
                              dispatch.thin(paths.get((previous, k)) or [])]}
-            if reached:
-                self.require_sure()
+            if reached and not self.sure_here():
+                stop["result"] = dispatch.NOT_SURE
+                previous = k
+            elif reached:
                 here = self.where(goal)
                 stop["stood"] = [round(v, 3) for v in here]
                 pan, tilt, in_reach = dispatch.aim(here, self.pivot, asset["at_map"],

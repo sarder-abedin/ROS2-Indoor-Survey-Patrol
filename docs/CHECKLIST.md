@@ -18,7 +18,7 @@ Updated with every pull request.
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
 | P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [x] gen1: all 3 close-ups centred (after PR #72) |
 | R | The rover makes no map; it finds its place with AMCL on the map made from the drone's survey | [x] from the dock | [x] gen1 SURVEY=1: map 94% within 0.10 m, AMCL 0.05 m |
-| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: normal run, then kidnapped and blocked lidar |
+| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: first run showed the AMCL-spread rule too strict; fixed (pinning), to run again |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
@@ -45,7 +45,9 @@ Updated with every pull request.
 
 - [x] `localization.py`: the share of the scan on the walls, AMCL's spread, sure / unsure / lost, the hold
 - [x] `localization_check` next to AMCL; asks AMCL to update while the rover stands not sure
-- [x] `rover_pilot` stops while lost; the dispatcher drives and takes pictures only when sure
+- [x] Pinning: in which directions the scan fixes the place (it decides where it can; AMCL's spread only where it cannot)
+- [x] `rover_pilot` stops while lost; the dispatcher drives on while unsure, takes pictures only when sure
+- [x] `tools/where_sure.py`: where the scan alone fixes the place (gen1 69 %, gen2 73 %, gen3 76 %)
 - [x] `truth_check` scores the state against the truth
 - [ ] Run: a normal gen1 dispatch stays sure (no stop)
 - [ ] Run: the rover moved in Gazebo, and its lidar blocked: lost within 2 s, it stands still

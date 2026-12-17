@@ -6,7 +6,7 @@ next to AMCL (launch/rover_localization.launch.py). The rules: survey_patrol/loc
        amcl_pose             geometry_msgs/PoseWithCovarianceStamped  AMCL's spread
        /tf                   map -> the lidar, at the scan's time (AMCL, the EKF, the mount)
   out  localization/state    std_msgs/String (latched)  sure, unsure, lost. rover_pilot stops the
-                             rover while lost; the dispatcher gives a goal only when sure
+                             rover while lost; the dispatcher takes a close-up only when sure
   calls
        request_nomotion_update  std_srvs/Empty  AMCL's: once a second while not sure. AMCL
                              updates only after the rover moved (update_min_d), and a rover
@@ -14,7 +14,8 @@ next to AMCL (launch/rover_localization.launch.py). The rules: survey_patrol/loc
                              never become sure again
 
 Each change of state is one log line with its reason; every 10 s a line with the share of the
-lidar's points on the walls and AMCL's spread, to check the limits on a run.
+lidar's points on the walls, how often the scan fixed the place in every direction, and AMCL's
+spread, to check the limits on a run.
 """
 
 import math
@@ -50,12 +51,12 @@ class LocalizationCheck(Node):
         self.hw = hardware.load()
         self.ns = self.get_namespace().strip("/")
         self.map_frame = f"{self.ns}/map"
-        self.near, self.origin, self.res, self.lim = None, None, None, None
+        self.near, self.tight, self.origin, self.res, self.lim = None, None, None, None, None
         self.spread = None
         self.hold = None
         self.last_scan_s = None
         self.pending = []           # scans whose transform has not arrived yet
-        self.shares, self.spreads = [], []
+        self.shares, self.spreads, self.fixed = [], [], []
         self.reason = "waiting for the map and the first scan"
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
@@ -79,11 +80,14 @@ class LocalizationCheck(Node):
         self.origin = (i.origin.position.x, i.origin.position.y)
         self.lim = L.limits(self.hw, self.res)
         self.near = L.near_walls(msg.data, i.width, i.height, self.res, self.lim["near_m"])
+        self.tight = L.near_walls(msg.data, i.width, i.height, self.res, self.lim["tight_m"])
         self.hold = L.Hold(self.lim["hold_s"], self.lim["back_s"])
         self.get_logger().info(
             f"localization: limits from hardware.yaml: a point is on a wall within "
             f"{self.lim['near_m']:.2f} m; sure from {self.lim['share_sure']:.0%} of the points "
-            f"on walls and AMCL's spread up to {self.lim['spread_sure_m']:.2f} m; lost below "
+            f"on walls and the place known within {self.lim['keep_away_m']:.2f} m (by the scan, "
+            f"sliding it at {self.lim['tight_m']:.2f} m; or by AMCL's spread along a direction "
+            f"the scan cannot fix); lost below "
             f"{self.lim['share_lost']:.0%}, under {self.lim['min_points']} points, or no scan "
             f"for {self.lim['scan_timeout_s']:g} s")
 
@@ -116,11 +120,14 @@ class LocalizationCheck(Node):
         points = L.scan_in_map(msg.ranges, msg.angle_min, msg.angle_increment, msg.range_min,
                                msg.range_max, (t.x, t.y, yaw_of(q)))
         share = L.share_on_walls(points, self.near, self.origin, self.res)
+        pins = L.pinning(points, self.tight, self.origin, self.res, self.lim["tight_m"],
+                         self.lim["keep_away_m"], self.lim["min_points"])
         self.shares.append(share)
+        self.fixed.append(all(fixed for _, fixed, _ in pins))
         if self.spread is not None:
             self.spreads.append(self.spread)
         self.last_scan_s = self.now_s()
-        state, self.reason = L.judge(share, len(points), self.spread, self.lim)
+        state, self.reason = L.judge(share, len(points), self.spread, pins, self.lim)
         self.update(state)
 
     def tick(self):
@@ -156,11 +163,13 @@ class LocalizationCheck(Node):
                       else "no spread from AMCL yet")
             self.get_logger().info(
                 f"localization: {self.hold.state}; {len(s)} scans in {REPORT_S:g} s, points on "
-                f"walls median {s[len(s) // 2]:.0%}, lowest {s[0]:.0%}; {spread}")
+                f"walls median {s[len(s) // 2]:.0%}, lowest {s[0]:.0%}; the place fixed by the "
+                f"scan in every direction in {sum(self.fixed) / len(self.fixed):.0%} of them; "
+                f"{spread}")
         else:
             self.get_logger().info(f"localization: {self.hold.state}; no scan placed on the "
                                    f"map in {REPORT_S:g} s ({self.reason})")
-        self.shares, self.spreads = [], []
+        self.shares, self.spreads, self.fixed = [], [], []
 
 
 def main(args=None):
