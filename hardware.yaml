@@ -11,18 +11,17 @@
 #   choice      a decision (the reason is in the comment)
 #
 # Units: metres, seconds, degrees, kilograms, hertz. Mounts are x forward, y left, z up, from
-# the robot's base_link (the centre of the body, at the bottom of the body for the rover, at the
-# centre of the frame for the drone), then roll, pitch, yaw in degrees.
+# the robot's base_link (for the drone the centre of the frame; for the rover the centre of the
+# body, on the floor), then roll, pitch, yaw in degrees.
 #
 # A sensor's `driver` is used on the real robot only (./run real <machine>, step S2): the
 # arguments of `ros2 launch` that start its ROS 2 driver, or "none" while it is not chosen. The
 # driver must publish the topic named in the comment, in the frame named there: the robot
 # software reads that topic, the same one the simulation's bridge gives.
 #
-# STATUS (2026-12-16, step S2): the drone section is read by the simulation (the Gazebo model)
-# and by the robot software (sensor mounts, Nav2's size and speeds, the real drivers). The rover
-# section is the Waveshare UGV Rover; it is read from step U on (until then the simulation uses
-# the Aion R1, and ./run real rover refuses).
+# STATUS (2026-12-17, step U): both robot sections are read by the simulation (the Gazebo
+# models) and by the robot software (sensor mounts, sizes, Nav2's footprint and speeds, the real
+# drivers).
 
 drone:
   name: Holybro X500 V2                     # choice (the user, 2026-12-16; may change)
@@ -90,24 +89,40 @@ drone:
 rover:
   name: Waveshare UGV Rover                 # choice (the user, 2026-12-16)
   base:
-    drive: skid_steer                       # datasheet: 6 wheels, 4 driven
+    drive: skid_steer                       # datasheet: 6 wheels, 4 driven (the simulation
+                                            # drives the 4 at the corners)
     controller: waveshare_esp32             # datasheet: speed control on an ESP32 board
-    real_port: /dev/ttyAMA0                 # guess: the Raspberry Pi's serial port to the ESP32
-    length: 0.30                            # guess: measure
-    width: 0.25                             # guess: measure
+    driver: none                            # open (H0, PLAN.md 0.8 item 2): the ESP32 board's
+                                            # ROS 2 driver (on the Raspberry Pi's serial port).
+                                            # It must take /rover/base/cmd_vel (Twist), publish
+                                            # /rover/joint_states (the 4 driven wheels' turn
+                                            # rates, joints wheel_left_front, wheel_left_rear,
+                                            # wheel_right_front, wheel_right_rear; + = forward)
+                                            # and /rover/imu/data (Imu, frame rover/base_link)
+    wheel_separation: 0.20                  # guess: measure, wheel centre to wheel centre across
+    wheel_base: 0.20                        # guess: measure, front axle to rear axle
+    wheel_radius: 0.04                      # guess: measure
+  body:
+    length: 0.30                            # guess: measure, the longest part, wheels included
+    width: 0.25                             # guess: measure, the widest part, wheels included
     height: 0.20                            # guess: measure, floor to the top of the lidar
     mass: 1.874                             # datasheet: without the pan-tilt (2.190 with it)
-    wheel_separation: 0.20                  # guess: measure, centre to centre across
-    wheel_radius: 0.04                      # guess: measure
+    position_margin: 0.05                   # choice: for the position error; with the body it
+                                            # is Nav2's hard limit (the footprint)
+    keep_away: 0.20                         # choice: Nav2 keeps this much further away, as a
+                                            # cost only (inflation)
   limits:
-    speed: 0.3                              # guess: the datasheet's top speed was not found
+    speed: 0.5                              # choice: slow indoors (the datasheet's top speed was
+                                            # not found: check it is not lower)
     yaw_rate: 45                            # guess
     battery_reserve: 0.20                   # choice
   computer:
     name: Raspberry Pi 5                    # datasheet: the ROS 2 kit's host (a Jetson kit exists)
   lidar_2d:
     model: LDROBOT D500                     # datasheet: the ROS 2 kit's lidar
-    driver: ldlidar_ros2                    # guess: to confirm from Waveshare's code
+    driver: none                            # open (H0): e.g. ldlidar_ros2, to confirm from
+                                            # Waveshare's code. Must publish /rover/scan
+                                            # (LaserScan) in frame rover/lidar_link
     mount: [0.0, 0.0, 0.15, 0, 0, 0]        # guess: measure the height of the beam
     rate: 10                                # guess: confirm from the D500 datasheet
     samples: 450                            # guess
@@ -115,9 +130,11 @@ rover:
     noise: 0.01                             # guess
   imu:
     model: ICM20948                         # datasheet (UGV02 driver board; to confirm)
-    source: base                            # the ESP32 sends it with the wheel data
+    source: base                            # the ESP32 sends it with the wheel data (base.driver)
   camera:
     model: Luxonis OAK-D Lite               # datasheet: the ROS 2 kit's camera
+    driver: none                            # open (H0): depthai-ros. Must publish
+                                            # /rover/camera/image_raw in frame rover/camera_link
     mount: [0.08, 0.0, 0.18, 0, 0, 0]       # guess: measure
     width: 1920
     height: 1080

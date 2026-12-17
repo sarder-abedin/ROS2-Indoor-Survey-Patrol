@@ -9,7 +9,7 @@ rover's SLAM ended with (end_pose.yaml); OUT_FILE gets "x y yaw", the pose AMCL 
 Why: run 20261208_152130, the rover's SLAM jumped 2.2 m in one scan in the middle of its survey
 and kept the error; AMCL started from that pose and the whole dispatch was 2.1 m off.
 
-How: one lidar scan (/rover/localization/scan) is placed on the map's walls at many poses around
+How: one lidar scan (/rover/scan) is placed on the map's walls at many poses around
 the SLAM pose (up to REACH_M and TURN_RAD away); the best few are refined by scan matching
 (shared.MapMatcher). The SLAM pose is kept unless another place fits clearly better (BETTER):
 in a warehouse many places look alike, and a jump to a look-alike is what went wrong.
@@ -107,7 +107,7 @@ def read_scan(timeout_s=30.0):
     buffer = Buffer()
     TransformListener(buffer, node)
     got = []
-    node.create_subscription(LaserScan, f"/{NS}/localization/scan", got.append,
+    node.create_subscription(LaserScan, f"/{NS}/scan", got.append,
                              qos_profile_sensor_data)
     end = node.get_clock().now().nanoseconds + timeout_s * 1e9
     points, mount = None, None
@@ -144,7 +144,7 @@ def main(argv=None):
     guess = tuple(float(v) for v in argv[1:4])
     points = read_scan()
     if points is None or len(points) < 20:
-        print("start_place: WARN no lidar scan in 30 s (/rover/localization/scan): AMCL starts "
+        print("start_place: WARN no lidar scan in 30 s (/rover/scan): AMCL starts "
               "from the SLAM pose, NOT checked")
         return 1
     result = place_scan(points, S.MapMatcher(S.read_map(map_yaml)), guess)

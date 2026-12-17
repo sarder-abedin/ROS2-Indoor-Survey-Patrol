@@ -11,7 +11,7 @@ Reads, in <run>/survey/:
                           slam_toolbox's own poses (slam_toolbox/new_node_event: each new scan's
                           pose when it was added; slam_toolbox/pose_graph: all of them as
                           corrected, after each loop closure)
-  rover/map.yaml          the rover's SLAM map (the floor level, lidar at 0.26 m)
+  rover/map.yaml          the rover's SLAM map (the floor level, at its lidar's height)
   rover/track.csv         where the rover drove
 Writes <run>/survey/shared/:
   corrections.csv         per SLAM scan (node): the motion SLAM itself gave that pose since it was

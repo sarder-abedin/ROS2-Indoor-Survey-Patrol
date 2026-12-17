@@ -100,14 +100,14 @@ One file for each part:
 
 | File | The part | Look here for |
 |---|---|---|
-| `sim.log` | Gazebo and the two PX4s | Gazebo start errors, PX4 messages ("Attitude failure", failsafes) |
+| `sim.log` | Gazebo, the drone's PX4, the rover's spawn | Gazebo start errors, PX4 messages ("Attitude failure", failsafes), "Gazebo did not spawn the rover" |
 | `bridge_drone.log`, `bridge_rover.log` | ros_gz_bridge | "Creating GZ->ROS Bridge" lines: which Gazebo topic goes to which ROS topic |
-| `link_drone.log`, `link_rover.log` | MAVROS | the link to PX4 |
+| `link_drone.log` | MAVROS (the drone only: the rover has no PX4) | the link to PX4 |
 | `slam_drone.log` | the drone's SLAM, EKF, slam_to_px4 | "Node not found", SLAM against PX4's position |
 | `flight_drone.log` | the drone's Nav2 and pilot | take-off, landing, holds |
 | `survey_drone.log` | explore_lite, the survey, the recording (SURVEY=1 only) | frontiers, "survey done", the saved map |
 | `slam_drone.log` (truth_check) | the drone's true-pose check | `grep truth_check`: how far the SLAM pose is from Gazebo's (section 12) |
-| `odom_rover.log` | the rover's EKF, wheel_odometry, scan_odometry, slam_to_px4, truth_check | the rover's odometry and its position error (sections 4, 5) |
+| `odom_rover.log` | the rover's EKF, wheel_odometry, scan_odometry, truth_check | the rover's odometry and its position error (sections 4, 5) |
 | `map_rover.log` | the rover's map frame: slam_toolbox during the survey, then the shared map's build and map_server + AMCL | "Switching from SLAM to AMCL", the `shared:` lines (section 12) |
 | `survey_rover.log` | the rover's survey of the floor: explore_lite, survey_mission (SURVEY=1 only) | frontiers, "back on the dock", the rover's saved map |
 | `shared_map.log` | `python -m screening.shared_map` | shared-map errors (section 12) |
@@ -151,26 +151,35 @@ In each log a line starts with the node's name and level, e.g.
   the rover turned too slowly or not at all. Lines with `drone.behavior_server` are the drone's;
   ignore them for the rover.
 
-### `grep -h "mode\|OFFBOARD\|failsafe\|Failsafe" ~/survey_logs/latest/drive_rover.log | tail -20`
+### `grep rover_pilot ~/survey_logs/latest/drive_rover.log | tail -20`
 
 - **When:** the rover does not move, or moves when it should stand.
 - **Output:**
   ```
-  [rover.rover_pilot]: PX4 uses the map position (AMCL): switching PX4 to OFFBOARD and arming
-  [rover.rover_pilot]: ready: armed in OFFBOARD, waiting for goals (Nav2)
-  [rover.rover_pilot]: Nav2 asked to drive backwards: the rover only turns (PX4's OFFBOARD velocity drives forward only)
+  [rover.rover_pilot]: pilot: waiting for the rover's odometry (/rover/odometry/filtered, the odom_rover part)
+  [rover.rover_pilot]: ready: the odometry is there; Nav2's commands are driven (at most 0.5 m/s, 45 deg/s)
+  [rover.rover_pilot]: driving (Nav2)
   ```
-- **How to read it:** "ready: armed in OFFBOARD" must come once, at the start. If the last line
-  is "waiting until PX4 uses the map position", PX4 never accepted the map position (section 6).
-  A failsafe line means PX4 left OFFBOARD: the rover then does not follow Nav2.
+- **How to read it:** "ready" must come once, at the start. If the last line is "waiting for the
+  rover's odometry", look at `odom_rover.log`. "driving" with a rover that stands: the speeds do
+  not reach the base; see the next command.
+
+### `timeout 3 ros2 topic echo /rover/base/cmd_vel --field linear.x` (in `./run shell`)
+
+- **When:** the pilot says "driving" but the rover stands.
+- **Output:** numbers, 20 a second; not 0 while Nav2 drives.
+- **How to read it:** nothing: the pilot is not running (the drive_rover part). Numbers but the
+  rover stands: in the simulation, the bridge does not pass them to Gazebo (`bridge_rover.log`:
+  a line "Creating ROS->GZ Bridge: [rover/base/cmd_vel ...]" must be there); on the real rover,
+  the base driver does not take them.
 
 ### `grep -h "truth" ~/survey_logs/latest/*.log | head -20`
 
 - **When:** truth_check says "no pose ... from Gazebo".
 - **Output:**
   ```
-  [rover_sensor_bridge]: Creating GZ->ROS Bridge: [/r1_rover_survey_2/pose (gz.msgs.Pose) -> rover/truth/pose (geometry_msgs/msg/PoseStamped)] (Lazy 1)
-  [rover.truth_check]: comparing rover/map -> rover/base_link with Gazebo's pose of r1_rover_survey_2 (...)
+  [rover_sensor_bridge]: Creating GZ->ROS Bridge: [/ugv_rover_2/pose (gz.msgs.Pose) -> rover/truth/pose (geometry_msgs/msg/PoseStamped)] (Lazy 1)
+  [rover.truth_check]: comparing rover/map -> rover/base_link with Gazebo's pose of ugv_rover_2 (...)
   ```
 - **How to read it:** the bridge line names the Gazebo topic it reads. That topic must exist
   and have a publisher (section 8, `gz topic -i`). If the bridge line is missing, the bridge part
@@ -203,7 +212,7 @@ What the dispatch's lines mean, and what to run next.
 | `drone.flight_controller.real_port: /dev/ttyTHS1 is not there` | No PX4 on that serial port. | Check the cable and the port name (`ls /dev/tty*`); change `real_port`. |
 | `The driver package X is not installed` (in `drivers_drone.log`) | The driver named in `hardware.yaml` is not in this ROS 2 install. | Install it, or fix the name. |
 | `A sensor driver stopped (exit N)` | A driver ended: the drone's drivers stop, so the drone does not fly with a missing sensor. | The lines before it in `drivers_drone.log`. |
-| `./run: the rover's software still drives the simulated Aion R1 through PX4 ...` | The rover has no real mode yet. | Step U. |
+| `hardware.yaml: rover.base.driver is not set: ...` | The real rover's base driver (the ESP32 board's) is not named in `hardware.yaml`. Nothing was started. | Step H0: write its `ros2 launch` arguments there. The line says what it must take and publish. |
 
 ## 4. The rover's position: truth_check
 
@@ -241,7 +250,7 @@ What the error means:
   [rover.truth_check]: AMCL error 0.32 m, 2 deg (worst 1.23 m); true (29.20, 6.86)
   ```
 - **How to read it:** every 10 s: the error now, the worst so far, and the true position.
-  "no pose of r1_rover_survey_2 from Gazebo on truth/pose in 30 s ... (0 messages arrived)":
+  "no pose of ugv_rover_2 from Gazebo on truth/pose in 30 s ... (0 messages arrived)":
   no comparison; check the topic (section 8).
 
 ### `grep truth_check ~/survey_logs/latest/odom_rover.log | grep -v INFO | tail -20`
@@ -399,7 +408,7 @@ loses the rover.
 
 It moves the rover: run it only when the dispatch has ended.
 
-1. `timeout 5 gz topic -e -t /r1_rover_survey_2/pose -n 1 | grep -A4 "position\|orientation"`
+1. `timeout 5 gz topic -e -t /ugv_rover_2/pose -n 1 | grep -A4 "position\|orientation"`
 2. In `./run shell`:
    ```
    ros2 action send_goal /rover/spin nav2_msgs/action/Spin "{target_yaw: 3.14, time_allowance: {sec: 30}, disable_collision_checks: true}" > ~/spin.txt 2>&1 &
@@ -416,18 +425,19 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 
 ## 6. PX4 and MAVROS
 
-### `ros2 topic echo --once /rover/mavros/state` (or `/drone/mavros/state`)
+### `ros2 topic echo --once /drone/mavros/state`
 
-- **When:** a robot does not move, or moves when it should stand.
+- **When:** the drone does not move, or moves when it should stand. (The rover has no PX4: see
+  section 3, `rover_pilot`.)
 - **Output:**
   ```
   connected: true
   armed: true
   mode: OFFBOARD
   ```
-- **How to read it:** `connected: false`: MAVROS has no link to PX4 (see `link_rover.log`). For
-  the rover during the dispatch: `armed: true` and `mode: OFFBOARD`. Another mode (HOLD,
-  AUTO.RTL ...): PX4 left OFFBOARD (a failsafe) and does not follow Nav2.
+- **How to read it:** `connected: false`: MAVROS has no link to PX4 (see `link_drone.log`).
+  While it flies: `armed: true` and `mode: OFFBOARD`. Another mode (AUTO.LAND, AUTO.RTL ...):
+  PX4 left OFFBOARD (a failsafe) and does not follow Nav2.
 
 ### `ros2 topic echo --once /rover/pilot/state` (or `/drone/pilot/state`)
 
@@ -435,19 +445,19 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **How to read it:** the pilot's own state (waiting, flying or driving, landed ...). If it waits,
   its log line says for what.
 
-### `ros2 topic echo --once /rover/slam/px4_agrees` (or `/drone/...`)
+### `ros2 topic echo --once /drone/slam/px4_agrees`
 
-- **When:** a pilot says "waiting until PX4 uses the map position".
+- **When:** the drone's pilot says "waiting until PX4 uses the map position".
 - **Output:** `data: true` or `data: false`.
 - **How to read it:** `true`: PX4 uses the map position (SLAM or AMCL) we send it; the pilot can
   switch to OFFBOARD. `false` for long: PX4 does not take it; see the slam_to_px4 lines below.
 
-### `grep slam_to_px4 ~/survey_logs/latest/odom_rover.log | tail -20` (drone: `slam_drone.log`)
+### `grep slam_to_px4 ~/survey_logs/latest/slam_drone.log | tail -20`
 
 - **When:** the map position jumped, or px4_agrees stays false.
 - **Output:** `PX4's position is 9.02 m and 163 deg from the SLAM pose`
 - **How to read it:** PX4's position and the map position disagree by that much. A few cm and
-  deg: fine. Metres: the map position jumped (AMCL lost the rover), and PX4 follows it some
+  deg: fine. Metres: the map position jumped (MOLA lost its place), and PX4 follows it some
   seconds later.
 
 ### `ros2 service call /drone/land std_srvs/srv/Trigger` and `/drone/takeoff`
@@ -492,15 +502,15 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
 - **When:** truth_check gets no pose.
 - **Output:**
   ```
-  /r1_rover_survey_2/pose
+  /ugv_rover_2/pose
   /world/warehouse/dynamic_pose/info
   /world/warehouse/pose/info
   ```
-- **How to read it:** the rover's true pose is on `/r1_rover_survey_2/pose` (its PosePublisher).
+- **How to read it:** the rover's true pose is on `/ugv_rover_2/pose` (its PosePublisher).
   Missing: the plugin did not load (the rover's `model.sdf`). A topic in the list may also be
   there only because something subscribes to it: check with `gz topic -i`.
 
-### `gz topic -i -t /r1_rover_survey_2/pose`
+### `gz topic -i -t /ugv_rover_2/pose`
 
 - **When:** as above.
 - **Output:**
@@ -509,10 +519,10 @@ about 0.3 m: the rover slides in turns. Run 20261207_154321: it moved 3.1 m whil
     tcp://127.0.0.1:42649, gz.msgs.Pose
   ```
 - **How to read it:** a publisher must be listed. "No publishers on topic": nothing sends on this
-  name (run 20261207_150548: the bridge read `/model/r1_rover_survey_2/pose`, which had only
-  subscribers).
+  name (run 20261207_150548, with the rover's earlier model: the bridge read
+  `/model/<model>/pose`, which had only subscribers).
 
-### `timeout 5 gz topic -e -t /r1_rover_survey_2/pose -n 1 | grep -A4 "position\|orientation"`
+### `timeout 5 gz topic -e -t /ugv_rover_2/pose -n 1 | grep -A4 "position\|orientation"`
 
 - **When:** to see where the rover truly is, or if it tipped over.
 - **Output:**

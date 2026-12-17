@@ -15,10 +15,10 @@ Updated with every pull request.
 | C | Remove unused and unneeded code | [x] | [x] the same run |
 | W | Nav2's hard limit is the body (the room is a cost); racks collide as they are seen | [x] | [ ] gen1 |
 | S2 | Split the code by machine (drone, rover, ground PC); `./run real <machine>` | [x] drone, ground | [ ] gen1 |
-| U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [ ] | [ ] |
+| U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [ ] gen1 |
 | R + L | The rover finds its place with AMCL on the drone's map; each robot knows when it is lost | [ ] | [ ] |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
-| H0 | The drone's onboard computer and 3D lidar chosen; `hardware.yaml` updated | [ ] | - |
+| H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
 | B | Battery: back to the dock with a reserve, the next flight goes on | [ ] | [ ] |
 | F | Flight safety: geofence, lost link, manual takeover, test cards | [ ] | [ ] |
@@ -42,7 +42,7 @@ Updated with every pull request.
       typed in the drone's launch files
 - [x] Your run: `./run WAREHOUSE=gen1 SURVEY=1` (20261216_152127): full survey, 110 pictures,
       landed; pictures 0.01 m median, 0.03 m 95 %; mapcheck GOOD, 96 % of the walls within 0.10 m
-- [ ] The rover's part: in step U (the simulation still uses the Aion R1 until then)
+- [x] The rover's part: in step U
 
 ## W in detail
 
@@ -60,7 +60,7 @@ Updated with every pull request.
       the real body and the lidar; Nav2's checks off for that move only
 - [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=1`: the rover visits and drives back to its dock;
       no segmentation fault at the end
-- [ ] The rover's footprint from `hardware.yaml`: in step U
+- [x] The rover's footprint from `hardware.yaml`: in step U
 
 ## S2 in detail
 
@@ -79,9 +79,40 @@ Updated with every pull request.
       hand-over
 - [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: the dispatch lines
       in the scenario tab as before; then `DRY_RUN=1 ./run real drone` and `./run real drone`
-- [ ] `./run real rover`: in step U (the UGV Rover has no PX4)
+- [x] `./run real rover`: in step U (its parts; it stops and names its three missing drivers)
 - [ ] The drone's lidar and camera drivers in `hardware.yaml`: in step H0
 - [ ] Copying the files between the three machines: in step N
+
+## U in detail
+
+- [x] `hardware.yaml` rover section: wheels (separation, base, radius), body (over the wheels),
+      margin and keep_away, limits, lidar, camera, the three real drivers; checks that the sizes
+      fit together (wheels inside the body, lidar above the body and level)
+- [x] The Gazebo model `ugv_rover` built from it (`model.sdf.in` -> `model.sdf`): a body box,
+      six wheels, the four corner ones driven by DiffDrive (skid steering), the wheels' joint
+      states, an IMU, the 2D lidar above the body, the camera, the true pose (truth_check only)
+- [x] No PX4 for the rover: `sim.sh` spawns it on its dock (Gazebo's create service); no
+      `link_rover` part; the readiness check watches its IMU and wheels
+- [x] `rover_pilot`: Nav2's `cmd_vel` -> `/rover/base/cmd_vel` within `hardware.yaml`'s limits,
+      0 when Nav2 stops for 0.5 s; the one place every speed passes (G3 adds the stop there)
+- [x] Wheel odometry: radius, separation and rate from `hardware.yaml`; the EKF's IMU is the
+      base's (`/rover/imu/data`), turn rate only
+- [x] The sensors' frames from their mounts; the lidar's frame set in the model, so
+      `rover_scan` is gone and everything reads `/rover/scan`
+- [x] Nav2: the footprint (body + margin) and the speeds from `hardware.yaml`; the base can
+      reverse (vx_min -0.2)
+- [x] The dispatcher: the escape move's body, the lidar's place, the viewing places' room and
+      the speed from `hardware.yaml`
+- [x] `./run real rover`: its parts (drivers, odometry, map, drive, survey, dispatch); it stops
+      and names the base, lidar and camera drivers that `hardware.yaml` does not give yet
+- [x] Tests: the model (sensors, frames, plugins, no repeated frame names, the lidar above the
+      body), the model follows the file, the size checks, the footprint, the spawn pose, the
+      base command rule, the real rover's parts and drivers
+- [ ] Your run: `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=<a good rover map>`: the rover drives
+      on its new model (sim tab: "Spawning the rover"; scenario tab: "rover: IMU arriving",
+      "rover: wheels arriving", then its visits)
+- [ ] The base, lidar and camera drivers of the real rover in `hardware.yaml`: in step H0
+      (PLAN.md 0.8 item 2: Waveshare's driver or a small one of ours, after reading its code)
 
 ## C in detail
 
@@ -91,8 +122,10 @@ Updated with every pull request.
 - [x] Checked: every node, launch file, config file and module left is used by a run, a
       `./run` command or a test
 - [x] Your run: as for S1
-- Later, when their replacement exists: the rover's own SLAM survey (`rover_slam`,
-  `rover_survey`, step R), the Aion R1 model and the rover's PX4 (step U)
+- [x] Removed in step U: the Aion R1 model, the rover's PX4, MAVROS and `slam_to_px4`, the
+      PX4 driving logic (`drive.Driver`), `rover_scan`
+- Later, when its replacement exists: the rover's own SLAM survey (`rover_slam`,
+  `rover_survey`, step R)
 
 ## What you can measure on the real robots
 

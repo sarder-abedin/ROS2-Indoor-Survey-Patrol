@@ -51,18 +51,15 @@ from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Image, LaserScan
 from std_msgs.msg import Bool, String
 
-from survey_patrol import dispatch
+from survey_patrol import dispatch, hardware
 
 CANDIDATES = 8          # viewing places per asset that the planner is asked about
 # reachable viewing places kept per asset: the first, and two to try when Nav2 cannot get the
 # rover to it (each at least 1 m from the others)
 PLACES = 3
 STEP_AWAY_M = 0.5       # at most this far away from a place where Nav2 will not move the rover
-# The r1_rover's real body, no margin: its 0.40 m base box (its wheels reach 0.20 m to each side).
-# From step U it comes from hardware.yaml (rover.body). The 2D lidar is 0.1 m ahead of base_link.
-BODY_HALF_LENGTH_M = 0.20
-BODY_HALF_WIDTH_M = 0.20
-LIDAR_X_M = 0.1
+# room kept free around a viewing place, beyond the rover's footprint (dispatch.view_poses)
+VIEW_ROOM_M = 0.35
 
 
 def say(text):
@@ -81,11 +78,18 @@ class Dispatcher(Node):
         self.out_dir = os.path.expanduser(str(p("out_dir", "dispatch").value))
         self.start = (float(p("start_x", 0.0).value), float(p("start_y", 0.0).value),
                       float(p("start_yaw", 0.0).value))
-        self.speed = float(p("speed_m_s", 0.4).value)
         self.settle_s = float(p("settle_s", 1.5).value)
         self.ready_timeout_s = float(p("ready_timeout_s", 900.0).value)
         self.goal_timeout_s = float(p("goal_timeout_s", 300.0).value)
         self.frame = f"{self.get_namespace().strip('/')}/map"
+        # the escape move checks the lidar against the rover's real body, no margin; a viewing
+        # place keeps the footprint (with the margin) and VIEW_ROOM_M free (hardware.yaml)
+        hw = hardware.load()
+        body = hw["rover"]["body"]
+        self.body_half = (float(body["length"]) / 2, float(body["width"]) / 2)
+        self.lidar_x = hardware.mount(hw, "rover.lidar_2d")[0][0]
+        self.view_clearance = math.hypot(*hardware.footprint(hw)[0]) + VIEW_ROOM_M
+        self.speed = float(p("speed_m_s", float(hw["rover"]["limits"]["speed"])).value)
         self.grid = None
         self.pilot = None
         self.image = None
@@ -235,8 +239,8 @@ class Dispatcher(Node):
             say(f"rover: Nav2 did not move the rover ({why}); no lidar scan to find a way out")
             return
         move = dispatch.escape_move(list(self.scan.ranges), self.scan.angle_min,
-                                    self.scan.angle_increment, LIDAR_X_M, BODY_HALF_LENGTH_M,
-                                    BODY_HALF_WIDTH_M, max_m=STEP_AWAY_M)
+                                    self.scan.angle_increment, self.lidar_x, *self.body_half,
+                                    max_m=STEP_AWAY_M)
         if move is None:
             say(f"rover: Nav2 did not move the rover{where} ({why}); the lidar shows no safe "
                 "move for its body: it stays")
@@ -337,7 +341,8 @@ class Dispatcher(Node):
         for asset in todo:
             target = asset["at_map"][:2]
             found = []
-            for goal in dispatch.distinct(dispatch.view_poses(self.grid, target))[:CANDIDATES]:
+            for goal in dispatch.distinct(dispatch.view_poses(
+                    self.grid, target, clearance_m=self.view_clearance))[:CANDIDATES]:
                 if self.plan(self.start, goal) is not None:
                     found.append(goal)
                     if len(found) == PLACES:

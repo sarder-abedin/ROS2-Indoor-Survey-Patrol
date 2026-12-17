@@ -5,7 +5,7 @@ and starts AMCL on the shared map (rover_localization.launch.py).
     ros2 launch survey_patrol_bringup rover_slam.launch.py
 
 * slam_toolbox (online async, config/slam_rover.yaml)  the map /rover/map and rover/map ->
-                         rover/odom from /rover/localization/scan. Its map starts at the
+                         rover/odom from /rover/scan. Its map starts at the
                          odometry's pose, which starts at the rover's dock in the drone's frame
                          (rover_odometry.launch.py): rover/map is the drone's map frame.
 * slam_activate          configures and activates slam_toolbox, and keeps asking until it is

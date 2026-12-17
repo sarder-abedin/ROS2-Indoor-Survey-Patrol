@@ -1,11 +1,12 @@
 """The rover's wheel odometry (step 5): the wheels' turn rates -> its speed, for robot_localization.
 
-  in   joint_states       sensor_msgs/JointState  the four wheel joints (Gazebo's
-                          JointStatePublisher of the stock r1_rover, bridged by bridge_rover)
+  in   joint_states       sensor_msgs/JointState  the four driven wheels' turn rates (Gazebo's
+                          JointStatePublisher, config/bridge_rover.yaml; on the real rover the
+                          base driver)
   out  wheel/odometry     nav_msgs/Odometry  twist only (forward speed and turn rate, in
                           <id>/base_link); no pose. robot_localization fuses the forward speed,
                           and the turn rate from the IMU (config/ekf_rover.yaml)
-       wheel/still        nav_msgs/Odometry  only while all four wheels stand still: speed 0
+       wheel/still        nav_msgs/Odometry  only while the driven wheels stand still: speed 0
                           and turn rate 0, with a small variance (a zero-velocity update). The
                           EKF then holds the pose. Run 20261208_100357: the rover stood on its
                           dock, the wheels said 0 m/s, the lidar odometry 0.01 to 0.02 m/s (its
@@ -14,7 +15,8 @@
                           of its own: the wheels' 2-sigma rejection (odom0) would drop it.
 
 The wheel turn rates are what a real rover's wheel encoders give: no position of the simulator is
-read. The arithmetic is drive.wheel_twist (tested without ROS).
+read. The wheels' radius and separation are hardware.yaml's (rover.base). The arithmetic is
+drive.wheel_twist (tested without ROS).
 """
 
 import rclpy
@@ -24,12 +26,13 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import JointState
 
+from survey_patrol import hardware
 from survey_patrol.drive import wheel_twist, wheels_still
 
-# the speed's spread for robot_localization: wheels slip a little on concrete
-# at most the lidar odometry's rate (the 2D lidar, 30 Hz): with more messages, the wheels
-# outvote the lidar in the EKF (run 20261208_091036)
-MAX_RATE_HZ = 30.0
+# the speed's spread for robot_localization: wheels slip a little on concrete.
+# The wheel odometry sends at most as often as the lidar odometry (the 2D lidar's rate,
+# hardware.yaml rover.lidar_2d.rate): with more messages, the wheels outvote the lidar in the EKF
+# (run 20261208_091036).
 SPEED_VARIANCE = 0.01      # (m/s)^2
 TURN_VARIANCE = 0.1        # (rad/s)^2: skid steering, not trusted (the IMU gives the turn rate)
 STILL_VARIANCE = 1e-6      # (m/s)^2 and (rad/s)^2: four still wheels: the rover does not move
@@ -41,8 +44,12 @@ class WheelOdometry(Node):
         prefix = self.get_namespace().strip("/")
         self.odom_frame = self.declare_parameter("odom_frame", f"{prefix}/odom").value
         self.base_frame = self.declare_parameter("base_frame", f"{prefix}/base_link").value
-        rate = float(self.declare_parameter("max_rate", MAX_RATE_HZ).value)
-        self.min_period_ns = int(1e9 / rate) if rate > 0 else 0
+        rover = hardware.load()["rover"]
+        rate = float(rover["lidar_2d"]["rate"])
+        self.min_period_ns = int(1e9 / rate)
+        base = rover["base"]
+        self.radius = float(base["wheel_radius"])
+        self.track = float(base["wheel_separation"])
         self.last_ns = None
         self.pub = self.create_publisher(Odometry, "wheel/odometry", 10)
         self.pub_still = self.create_publisher(Odometry, "wheel/still", 10)
@@ -52,11 +59,11 @@ class WheelOdometry(Node):
 
     def on_joints(self, msg):
         rates = dict(zip(msg.name, msg.velocity))
-        twist = wheel_twist(rates)
+        twist = wheel_twist(rates, self.radius, self.track)
         if twist is None:
             if not self.warned:
                 self.warned = True
-                self.get_logger().warning(f"no turn rates of the four wheels in joint_states "
+                self.get_logger().warning(f"no turn rates of the driven wheels in joint_states "
                                           f"(names: {list(msg.name)}, {len(msg.velocity)} "
                                           "velocities): no wheel odometry")
             return

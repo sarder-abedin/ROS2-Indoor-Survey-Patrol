@@ -1,3 +1,5 @@
+import os
+
 import yaml
 import pytest
 
@@ -89,7 +91,8 @@ def test_bridge_config_is_filled_in():
         for e in entries:
             assert "{" not in e["gz_topic_name"]
             assert e["ros_topic_name"].startswith(vid + "/")
-            assert e["qos_profile"] == "SENSOR_DATA"
+            if e["direction"] == "GZ_TO_ROS":      # sensors: best effort
+                assert e["qos_profile"] == "SENSOR_DATA"
             if "frame_id" in e:
                 assert e["frame_id"].startswith(vid + "/")
     drone = yaml.safe_load(settings.bridge_yaml(fleet["drone"]))
@@ -120,3 +123,15 @@ def test_survey_settings(tmp_path):
         assert "survey_timeout_min" in str(exc)
     else:
         raise AssertionError("a timeout under 1 minute was accepted")
+
+
+def test_the_rover_is_spawned_on_its_dock():
+    # step U: no PX4 spawns the rover; Gazebo's create service puts it on its dock, facing the
+    # dock's heading, with the name the bridge and truth_check use
+    rover = settings.load(environ={})["fleet"]["rover"]
+    rover.heading_deg = 90.0
+    req = rover.spawn_request()
+    assert 'name: "ugv_rover_2"' in req and rover.gz_model == "ugv_rover_2"
+    assert f"x: {rover.x:g} y: {rover.y:g}" in req
+    assert "z: 0.707107 w: 0.707107" in req
+    assert req.split('"')[1].endswith(os.path.join("models", "ugv_rover", "model.sdf"))

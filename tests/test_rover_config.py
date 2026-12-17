@@ -19,13 +19,13 @@ def test_odometry_is_wheels_plus_imu_turn_rate():
     assert (p["odom_frame"], p["base_link_frame"], p["world_frame"]) == (
         "rover/odom", "rover/base_link", "rover/odom")
     assert p["odom0"] == "/rover/wheel/odometry"
-    assert p["imu0"] == "/rover/mavros/imu/data"
+    assert p["imu0"] == "/rover/imu/data"           # the base's IMU (step U)
     odom, imu = p["odom0_config"], p["imu0_config"]
     assert [i for i, on in enumerate(odom) if on] == [6, 7]       # vx, vy
-    assert [i for i, on in enumerate(imu) if on] == [11]          # vyaw only, never PX4's yaw
+    assert [i for i, on in enumerate(imu) if on] == [11]          # vyaw only, never its yaw
 
 
-def test_nav2_is_rover_framed_and_forward_only():
+def test_nav2_is_rover_framed():
     p = load("nav2_rover.yaml")["/**"]
     text = yaml.safe_dump(p)
     assert "drone" not in text and "<ID>" not in text
@@ -35,11 +35,11 @@ def test_nav2_is_rover_framed_and_forward_only():
     # Nav2 1.5.3 loads the motion model as a plugin named under the model's name: without it
     # controller_server fails to configure (your first step-5 run)
     assert follow["DiffDrive"]["plugin"] == "mppi::DiffDriveMotionModel"
-    assert follow["vx_min"] == 0.0, "PX4's OFFBOARD velocity drives forward only (drive.py)"
+    assert -0.3 <= follow["vx_min"] < 0.0, "the base drives backwards too, slowly (step U)"
     assert follow["vy_max"] == 0.0
     glob = p["global_costmap"]["global_costmap"]["ros__parameters"]
     assert glob["static_layer"]["map_topic"] == "/rover/map"
-    assert glob["obstacle_layer"]["scan"]["topic"] == "/rover/localization/scan"
+    assert glob["obstacle_layer"]["scan"]["topic"] == "/rover/scan"
     assert p["planner_server"]["ros__parameters"]["GridBased"]["allow_unknown"] is False
 
 
@@ -48,7 +48,7 @@ def test_amcl_and_map_server():
     amcl = p["amcl"]["ros__parameters"]
     assert (amcl["global_frame_id"], amcl["odom_frame_id"], amcl["base_frame_id"]) == (
         "rover/map", "rover/odom", "rover/base_link")
-    assert amcl["scan_topic"] == "/rover/localization/scan"
+    assert amcl["scan_topic"] == "/rover/scan"
     assert amcl["map_topic"] == "/rover/map"
     assert amcl["set_initial_pose"] is True
     server = p["map_server"]["ros__parameters"]
@@ -79,7 +79,7 @@ def test_one_view_shows_both_robots():
     shown = {d["Name"]: d for d in view["Displays"]}
     assert shown["frames"]["Frames"]["rover/base_link"]["Value"] is True
     lidar = shown["rover 2D lidar (green)"]
-    assert lidar["Enabled"] and lidar["Topic"]["Value"] == "/rover/localization/scan"
+    assert lidar["Enabled"] and lidar["Topic"]["Value"] == "/rover/scan"
 
 
 def test_rover_launches_have_no_bond_and_no_tf_remap():
@@ -130,7 +130,7 @@ def test_rviz_rover_view_clicks_go_to_the_rover():
     assert tools["SetGoal"]["Topic"]["Value"] == "/rover/goal_pose"
     assert tools["SetInitialPose"]["Topic"]["Value"] == "/rover/initialpose"
     topics = {d.get("Topic", {}).get("Value") for d in manager["Displays"]}
-    assert {"/rover/map", "/rover/localization/scan", "/rover/plan"} <= topics
+    assert {"/rover/map", "/rover/scan", "/rover/plan"} <= topics
 
 
 def test_run_view_rover_picks_the_rover_view():
@@ -151,7 +151,7 @@ def test_wheels_do_not_outvote_the_lidar():
     assert "odom1_twist_rejection_threshold" not in p     # the lidar is never dropped
     with open(os.path.join(REPO, "src/survey_patrol/survey_patrol/wheel_odometry.py")) as f:
         text = f.read()
-    assert "MAX_RATE_HZ = 30.0" in text and "min_period_ns" in text
+    assert 'rover["lidar_2d"]["rate"]' in text and "min_period_ns" in text
 
 
 def test_rover_map_latest_prefers_the_shared_map(tmp_path):
@@ -172,7 +172,7 @@ def test_rover_slam_is_in_the_drones_frame():
     p = load("slam_rover.yaml")["/**"]["ros__parameters"]
     assert (p["map_frame"], p["odom_frame"], p["base_frame"]) == (
         "rover/map", "rover/odom", "rover/base_link")
-    assert p["scan_topic"] == "/rover/localization/scan" and p["map_name"] == "/rover/map"
+    assert p["scan_topic"] == "/rover/scan" and p["map_name"] == "/rover/map"
     assert p["mode"] == "mapping"
     text = open(os.path.join(BRINGUP, "launch", "rover_odometry.launch.py")).read()
     assert '"initial_state": initial_state(x, y, yaw)' in text

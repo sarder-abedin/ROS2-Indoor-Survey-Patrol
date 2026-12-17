@@ -79,8 +79,9 @@ def test_settings_builds_the_models(tmp_path, monkeypatch):
     shutil.copytree(MODELS, out, ignore=shutil.ignore_patterns("model.sdf"))
     import settings
     monkeypatch.setattr(settings, "MODELS_DIR", str(out))
-    assert settings.build_models(hardware.load()) == ["x500_survey"]
-    assert (out / "x500_survey" / "model.sdf").read_text().startswith("<?xml")
+    assert settings.build_models(hardware.load()) == ["ugv_rover", "x500_survey"]
+    for name in ("ugv_rover", "x500_survey"):
+        assert (out / name / "model.sdf").read_text().startswith("<?xml")
     done = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "settings.py"),
                            "models"], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
@@ -140,10 +141,58 @@ def test_the_real_problems_name_what_to_fix():
     assert len(found) == 1 and "/dev/ttyTHS1" in found[0]
     assert hardware.serial_device("udp://:14540@") is None
     assert hardware.real_problems(hw, "ground") == []
-    assert "step U" in hardware.real_problems(hw, "rover")[0]
+    # the rover: no PX4, three drivers (its base, its lidar, its camera)
+    found = hardware.real_problems(hw, "rover", exists=lambda _: False)
+    assert len(found) == 3 and all("driver is not set" in f for f in found)
 
 
 def test_the_real_imu_topic_is_checked():
     hw = hardware.load()
     hw["drone"]["imu"]["real_topic"] = "imu data"
     assert any("drone.imu.real_topic" in p for p in hardware.problems(hw))
+
+
+def test_nav2_gets_the_rovers_footprint_and_limits(tmp_path, monkeypatch):
+    # step U: the rover's hard limit is its body over the wheels and the margin, a rectangle
+    changed(tmp_path, monkeypatch, lambda hw: (
+        hw["rover"]["body"].update(length=0.40, width=0.30, position_margin=0.05, keep_away=0.1),
+        hw["rover"]["limits"].update(speed=0.4, yaw_rate=60)))
+    text = open(os.path.join(REPO, "src", "survey_patrol_bringup", "config",
+                             "nav2_rover.yaml")).read()
+    root = yaml.safe_load(hardware.nav2_params(text, hardware.load(), "rover"))["/**"]
+    for costmap in ("local_costmap", "global_costmap"):
+        params = root[costmap][costmap]["ros__parameters"]
+        assert yaml.safe_load(params["footprint"]) == [[0.25, 0.2], [0.25, -0.2], [-0.25, -0.2],
+                                                       [-0.25, 0.2]]
+        assert "robot_radius" not in params
+        assert params["inflation_layer"]["inflation_radius"] == pytest.approx(
+            math.hypot(0.25, 0.2) + 0.1, abs=1e-4)
+    follow = root["controller_server"]["ros__parameters"]["FollowPath"]
+    assert follow["vx_max"] == 0.4 and follow["vx_min"] == -0.2 and follow["vy_max"] == 0.0
+    assert follow["wz_max"] == pytest.approx(math.pi / 3, abs=1e-4)
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda hw: hw["rover"]["base"].update(wheel_separation=0.3), "wheel_separation"),
+    (lambda hw: hw["rover"]["base"].update(wheel_base=0.3), "wheel_base"),
+    (lambda hw: hw["rover"]["lidar_2d"].update(mount=[0, 0, 0.08, 0, 0, 0]), "above the wheels"),
+    (lambda hw: hw["rover"]["lidar_2d"].update(mount=[0, 0, 0.15, 0, 0, 90]), "level lidar"),
+])
+def test_rover_sizes_that_do_not_fit_together_are_named(change, words):
+    hw = hardware.load()
+    change(hw)
+    assert any(words in p for p in hardware.problems(hw))
+
+
+def test_the_rover_model_follows_the_file(tmp_path, monkeypatch):
+    changed(tmp_path, monkeypatch, lambda hw: (
+        hw["rover"]["base"].update(wheel_separation=0.24, wheel_base=0.30, wheel_radius=0.05),
+        hw["rover"]["body"].update(length=0.42, width=0.30, height=0.30),
+        hw["rover"]["lidar_2d"].update(mount=[0.05, 0, 0.25, 0, 0, 0], samples=720)))
+    template = open(os.path.join(MODELS, "ugv_rover", "model.sdf.in")).read()
+    sdf = hardware.rover_sdf(hardware.load(), template)
+    assert '<pose relative_to="base_link">0.15 0.12 0.05 0 0 0</pose>' in sdf   # left front
+    assert '<pose relative_to="base_link">-0.15 -0.12 0.05 0 0 0</pose>' in sdf  # right rear
+    assert "<wheel_separation>0.24</wheel_separation>" in sdf
+    assert '<pose relative_to="base_link">0.05 0 0.25 0 0 0</pose>' in sdf
+    assert "<samples>720</samples>" in sdf

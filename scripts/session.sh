@@ -3,11 +3,11 @@
 # part of the run in order. Copied from ROS2-Gazebo-Simulation (run_session.sh, terminal_group.sh)
 # and made smaller.
 #
-#   sim       Gazebo and both PX4s                              (scripts/sim.sh)
+#   sim       Gazebo, the drone's PX4, both robots              (scripts/sim.sh)
 #   drone     everything of the drone: sensor bridge, MAVROS,    (bridge.sh, link.sh,
 #             its map and position (slam_drone), Nav2 and pilot   drone.sh slam|flight|survey)
 #             (flight_drone), the survey (survey_drone)
-#   rover     everything of the rover: sensor bridge, MAVROS,    (bridge.sh, link.sh,
+#   rover     everything of the rover: sensor bridge (no PX4),   (bridge.sh,
 #             its odometry (odom_rover), its map frame: SLAM in   rover.sh odom|map|drive|survey)
 #             the survey, then AMCL on the shared map (map_rover),
 #             Nav2 and pilot (drive_rover), its survey of the floor

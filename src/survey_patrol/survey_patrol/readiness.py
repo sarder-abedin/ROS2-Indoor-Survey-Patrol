@@ -1,7 +1,8 @@
 """The scenario tab's first story: is every part of the run up?
 
-It only listens. For each robot it watches the link to PX4 (MAVROS's mavros/state: connected)
-and each sensor stream, and prints one short line per event:
+It only listens. It watches the drone's link to PX4 (MAVROS's mavros/state: connected) and each
+sensor stream (the rover has no PX4: its base's IMU and wheels are streams), and prints one short
+line per event:
 
     drone: link to PX4 up
     drone: 3D lidar arriving (/drone/points)
@@ -32,7 +33,8 @@ CHECKS = (
     ("drone_points", "drone", "3D lidar", "/drone/points", "stream", 10.0),
     ("drone_image", "drone", "colour camera", "/drone/camera/image_raw", "stream", None),
     ("drone_depth", "drone", "depth camera", "/drone/camera/depth", "stream", None),
-    ("rover_link", "rover", "link to PX4", "/rover/mavros/state", "link", None),
+    ("rover_imu", "rover", "IMU", "/rover/imu/data", "stream", None),
+    ("rover_wheels", "rover", "wheels", "/rover/joint_states", "stream", None),
     ("rover_scan", "rover", "2D lidar", "/rover/scan", "stream", None),
     ("rover_image", "rover", "camera", "/rover/camera/image_raw", "stream", None),
 )
@@ -96,7 +98,7 @@ class Readiness:
         if not self.all_up and not self.waiting_for():
             self.all_up = True
             self.lines.append(f"everything is up: {len(self.order)} of {len(self.order)} "
-                              "(Gazebo, both PX4s, their MAVROS links and the sensors)")
+                              "(Gazebo, the drone's PX4 and its link, both robots' sensors)")
         if (not self.all_up and not self.timeout_said and t - self.start >= self.timeout):
             self.timeout_said = True
             for name in self.waiting_for():
@@ -130,12 +132,10 @@ PILOT_STATES = {
     "landed": "landed",
 }
 ROVER_STATES = {
-    "waiting": "waiting until PX4 uses its position on the saved map (AMCL)",
-    "engaging": "PX4 uses the map position: arming in OFFBOARD",
-    "ready": "ready on the saved map (goals: the dispatch, or with DISPATCH=0 clicked in RViz: "
+    "waiting": "waiting for its odometry (the odom_rover part)",
+    "ready": "ready on its map (goals: the dispatch, or with DISPATCH=0 clicked in RViz: "
              "./run view rover, '2D Goal Pose')",
     "driving": "driving (Nav2)",
-    "px4_control": "PX4 took over (another mode): look at the sim and rover tabs",
 }
 
 
@@ -144,7 +144,7 @@ class RoverStateLines:
     and starts the rover many times a minute (run 20261207_112007: "ready" and "driving" every
     second next to a pump). The first "ready" (the long help line) is said at once; after it, a
     state is said only when it held for hold_s and differs from the state said last, and "ready"
-    is then just "stopped". Every other state (waiting, engaging, px4_control) is said at once."""
+    is then just "stopped". Every other state (waiting) is said at once."""
 
     QUIET = ("ready", "driving")
 
@@ -202,7 +202,7 @@ def main(args=None):
     from nav_msgs.msg import OccupancyGrid
     from rclpy.node import Node
     from rclpy.qos import QoSDurabilityPolicy, QoSProfile, qos_profile_sensor_data
-    from sensor_msgs.msg import Image, LaserScan, PointCloud2
+    from sensor_msgs.msg import Image, Imu, JointState, LaserScan, PointCloud2
     from std_msgs.msg import String
 
     from survey_patrol.flight import known_area_m2
@@ -210,7 +210,8 @@ def main(args=None):
     latched = QoSProfile(depth=1, durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
 
     from rosgraph_msgs.msg import Clock
-    types = {"/drone/points": PointCloud2, "/rover/scan": LaserScan, "/clock": Clock}
+    types = {"/drone/points": PointCloud2, "/rover/scan": LaserScan, "/clock": Clock,
+             "/rover/imu/data": Imu, "/rover/joint_states": JointState}
 
     class ReadinessNode(Node):
         def __init__(self):

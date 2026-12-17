@@ -84,8 +84,8 @@ def view_poses(grid, target, distances=(1.2, 1.6, 2.0, 2.5), directions=24, clea
     """Places (x, y, yaw) to take a close-up of the asset at target (x, y) from, best first:
     the nearest distance first; at one distance, the free directions in turn. Each place is free
     floor with clearance_m of free floor around it, sees the asset (sight), and faces it (yaw).
-    clearance_m 0.7: the rover's half diagonal 0.35 m (nav2_rover.yaml footprint)
-    and 0.35 m of room. With 0.45 m (run
+    clearance_m: the rover's footprint's half diagonal and 0.35 m of room (the dispatcher gives
+    it from hardware.yaml; 0.7 for the old 0.5 m footprint). With 0.45 m (run
     20261207_112007) a place 0.45 m from Pump 2 lay in Nav2's inflated zone once the rover's own
     lidar saw the pump: the rover stood still next to it ("Failed to make progress")."""
     tx, ty = target[0], target[1]

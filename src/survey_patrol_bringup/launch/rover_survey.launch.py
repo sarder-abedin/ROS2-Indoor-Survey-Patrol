@@ -1,7 +1,7 @@
 """The rover's survey (docs/PLAN.md option B): the `survey_rover` part of the rover tab. While the
-drone maps the upper levels, the rover maps the floor level with its 2D lidar (0.26 m).
-scripts/rover.sh starts it once the rover's pilot is ready; the rover's SLAM runs in the
-`map_rover` part (rover_slam.launch.py).
+drone maps the upper levels, the rover maps the floor level with its 2D lidar (hardware.yaml
+rover.lidar_2d). scripts/rover.sh starts it once the rover's pilot is ready; the rover's SLAM
+runs in the `map_rover` part (rover_slam.launch.py).
 
     ros2 launch survey_patrol_bringup rover_survey.launch.py \
         out_dir:=~/survey_logs/latest/survey/rover x:=0.0 y:=12.0 yaw:=0.0

@@ -5,12 +5,13 @@
 
 Along the rover's true track in RUN (rover_truth.csv, every 2 s while it moves), the scan its
 lidar would see is made from the true warehouse (worlds/*.yaml: the solids at the lidar's
-height, 0.26 m; range 12 m, 360 beams). That scan is then placed on the map at every shift up to
-1 m in x and y (0.1 m steps, true heading), and scored: the share of its points on an occupied
-cell (0.1 m reach). Where many shifts score as well as the best one, the scan does not pin the
-position: the "spread" in x and in y is how far those shifts reach. A long aisle with nothing
-along it gives a large spread along the aisle (run 20261216_141307: the rover's slam_toolbox slid
-1.5 m in y). Also: whether the true position (shift 0) is among the best.
+height, hardware.yaml rover.lidar_2d.mount; range 12 m, 360 beams). That scan is then placed on
+the map at every shift up to 1 m in x and y (0.1 m steps, true heading), and scored: the share of
+its points on an occupied cell (0.1 m reach). Where many shifts score as well as the best one,
+the scan does not pin the position: the "spread" in x and in y is how far those shifts reach. A
+long aisle with nothing along it gives a large spread along the aisle (run 20261216_141307: the
+rover's slam_toolbox slid 1.5 m in y). Also: whether the true position (shift 0) is among the
+best.
 
 No ROS: numpy and the repository's own map and warehouse readers.
 """
@@ -25,13 +26,17 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, os.path.join(REPO, "src", "survey_patrol_bringup", "scripts"))
+sys.path.insert(0, os.path.join(REPO, "src", "survey_patrol"))
 import make_warehouse  # noqa: E402
 import map_check  # noqa: E402
 import settings  # noqa: E402
 
 from screening import shared as S  # noqa: E402
+from survey_patrol import hardware  # noqa: E402
 
-LIDAR_BAND_M = (0.2, 0.35)       # the rover's lidar: 0.26 m above the floor (r1_rover_survey)
+# the solids the rover's lidar sees: those within 0.07 m of its beam's height
+_LIDAR_Z = hardware.mount(hardware.load(), "rover.lidar_2d")[0][2]
+LIDAR_BAND_M = (_LIDAR_Z - 0.07, _LIDAR_Z + 0.07)
 RANGE_M, BEAMS = 12.0, 360
 SHIFT_M, STEP_M = 1.0, 0.1
 TIE = 0.03                       # a shift within this share of the best counts as as good

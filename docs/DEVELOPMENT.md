@@ -3,7 +3,7 @@
 How the project is built, and where it is now. This file is kept up to date as the project
 progresses. The README has only the description and how to run it.
 
-Last updated: 2026-12-08 (step 6: the shared map of docs/PLAN.md is built, in test).
+Last updated: 2026-12-17 (step U: the UGV Rover in simulation, in test).
 
 **Progress: 4 of 6 steps done. 2 steps left (5, 6).** The count changes only when your
 real run of a step passes.
@@ -193,6 +193,16 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-17, step U (docs/PLAN.md, "U as built"): the simulated rover is now the Waveshare UGV
+  Rover, with no PX4 and no MAVROS. Its Gazebo model `ugv_rover` is made from `hardware.yaml`
+  (body, 6 wheels with the 4 at the corners driven, 2D lidar, IMU, camera), like the drone's.
+  `rover_pilot` limits Nav2's speeds to `hardware.yaml` and sends them on `/rover/base/cmd_vel`;
+  it sends zero when no command came for 0.5 s. The base gives back `/rover/joint_states` and
+  `/rover/imu/data`. In the simulation the bridge does this; on the real rover the base driver
+  must (`hardware.yaml`, `rover.base.driver`: open in step H0). `rover_scan` is removed; all
+  nodes read `/rover/scan`. Nav2's footprint is the rover's real body (a rectangle) plus
+  `position_margin`. `./run real rover` now checks the rover's three drivers and starts the
+  rover's parts. The sizes in `hardware.yaml` are guesses until you measure the rover.
 - 2026-12-16, step S2 (split by machine, docs/PLAN.md 0.7 and 0.9): one table now says which
   machine each part runs on (`settings.py parts`). `./run real drone` and `./run real ground`
   start only that machine's parts, with the sensor drivers of `hardware.yaml` in place of the
@@ -741,13 +751,15 @@ Newest first:
 
 ### Next step
 
-0. Steps W and S2: `git pull`, then
+0. Steps W, S2 and U: `git pull`, `./run setup` (it builds the new rover model), then
    `./run WAREHOUSE=gen1 SURVEY=0 ROVER_MAP=~/survey_logs/20261216_154343/survey/shared/rover_map.yaml`
    to the end. The rover (its new `dispatch_rover` part) visits the suspicious assets and drives
    back to its dock; the scenario tab shows the dispatch lines and the report as before. Then
    `DRY_RUN=1 ./run real drone` (only the drone's parts, no Gazebo) and `./run real drone`
-   (it must stop before it starts and list the missing drivers and the missing PX4 port).
-   Then step U (the UGV Rover in simulation).
+   (it must stop before it starts and list the missing drivers and the missing PX4 port), and
+   `./run real rover` (it must list the 3 missing rover drivers). In the simulation the sim tab
+   says "Spawning the rover (ugv_rover_2)"; the scenario tab says "rover: IMU arriving" and
+   "rover: wheels arriving". Then step R with L (the rover on the drone's map).
 1. Step 5a check, gen1 done (passed). Now `git pull`, `./run setup`, then
    `./run WAREHOUSE=gen2 SURVEY=1` and `./run WAREHOUSE=gen3 SURVEY=1`, each to the end
    ("survey: the survey is done"), then `./run stop`, `./run timing` and
@@ -841,7 +853,7 @@ Update it, and the table below, when a step changes what runs where.
 | Robot | Body | Sensors | Dock |
 |---|---|---|---|
 | drone | PX4 x500 | OAK-D Lite camera (colour and depth), 32-beam 3D lidar, optical flow, rangefinder | D1 |
-| rover | PX4 r1_rover | 2D lidar, camera on a mast | D4 |
+| rover | Waveshare UGV Rover (no PX4; Gazebo model `ugv_rover`) | 2D lidar, IMU, camera | D4 |
 
 Neither has GPS. The docks are set in `scenario.yaml`.
 
@@ -917,7 +929,7 @@ together before any robot moves.
 | `scripts/` | `env.sh` (the one environment), `setup.sh`, `doctor.sh`, `session.sh`, `sim.sh`, `bridge.sh`, `link.sh`, `stop.sh`, `logs.sh`, `settings.py`, `weights.py` |
 | `scenario.yaml` | The settings. |
 | `config/fastdds_localhost.xml` | ROS 2 discovery on this computer only. |
-| `src/survey_patrol_bringup/` | The world (`make_warehouse.py`, `worlds/`, `maps/`), the models `x500_survey` and `r1_rover_survey`, the bridge and MAVROS configs, `vehicle_link.launch.py` |
+| `src/survey_patrol_bringup/` | The world (`make_warehouse.py`, `worlds/`, `maps/`), the models `x500_survey` and `ugv_rover` (made from `hardware.yaml`), the bridge and MAVROS configs, `vehicle_link.launch.py` |
 | `src/survey_patrol/` | `readiness.py` |
 | `tools/` | `ci.yml`, `ci_local.py`, `smoke.py` |
 | `tests/` | 45 unit tests |

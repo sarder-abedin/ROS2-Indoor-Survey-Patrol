@@ -1,12 +1,14 @@
-# ros_gz_bridge (parameter_bridge) entries for the rover's sensors: Gazebo -> ROS 2.
-# Same rules as bridge_drone.yaml; the gz topic names come from models/r1_rover_survey/model.sdf.
+# ros_gz_bridge (parameter_bridge) entries for the rover: Gazebo <-> ROS 2.
+# Same rules as bridge_drone.yaml; the gz topic names come from models/ugv_rover/model.sdf.in.
+# Each sensor sets its own frame there (gz_frame_id): rover/lidar_link, rover/camera_link,
+# rover/base_link. On the real rover the drivers of hardware.yaml give these same ROS topics
+# (hardware.py REAL_SENSORS), so the robot software is the same in both.
 - ros_topic_name: "rover/scan"
-  gz_topic_name: "/world/{world}/model/{model}/link/link/sensor/lidar_2d_v2/scan"
+  gz_topic_name: "/world/{world}/model/{model}/link/lidar_link/sensor/lidar/scan"
   ros_type_name: "sensor_msgs/msg/LaserScan"
   gz_type_name: "gz.msgs.LaserScan"
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-  frame_id: "rover/lidar_link"
 
 - ros_topic_name: "rover/camera/image_raw"
   gz_topic_name: "/world/{world}/model/{model}/link/camera_link/sensor/camera/image"
@@ -14,10 +16,17 @@
   gz_type_name: "gz.msgs.Image"
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
-  frame_id: "rover/camera_link"
   lazy: true
 
-# the wheels' angles (the stock r1_rover's JointStatePublisher), for the wheel odometry (step 5)
+# the IMU: robot_localization takes its turn rate (config/ekf_rover.yaml)
+- ros_topic_name: "rover/imu/data"
+  gz_topic_name: "/world/{world}/model/{model}/link/base_link/sensor/imu/imu"
+  ros_type_name: "sensor_msgs/msg/Imu"
+  gz_type_name: "gz.msgs.IMU"
+  direction: GZ_TO_ROS
+  qos_profile: SENSOR_DATA
+
+# the wheels' turn rates (the model's JointStatePublisher), for the wheel odometry
 - ros_topic_name: "rover/joint_states"
   gz_topic_name: "/world/{world}/model/{model}/joint_state"
   ros_type_name: "sensor_msgs/msg/JointState"
@@ -25,12 +34,17 @@
   direction: GZ_TO_ROS
   qos_profile: SENSOR_DATA
 
-# The rover's true pose in Gazebo's world (its PosePublisher, models/r1_rover_survey/model.sdf),
-# for truth_check only (diagnosis: how far AMCL is from the truth; nothing drives on it).
-# Not /world/<world>/dynamic_pose/info: its poses carry entity ids, no names (run 20261207_145040:
-# 1348 messages, no name). The topic is /<model>/pose, not /model/<model>/pose as in gz-sim's
-# source: run 20261207_150548, `gz topic -i` showed the PosePublisher on /r1_rover_survey_2/pose
-# and nobody on /model/r1_rover_survey_2/pose. Lazy: sent only while truth_check listens.
+# the speeds to drive (the rover's pilot, survey_patrol/rover_pilot.py) to Gazebo's DiffDrive
+- ros_topic_name: "rover/base/cmd_vel"
+  gz_topic_name: "/model/{model}/cmd_vel"
+  ros_type_name: "geometry_msgs/msg/Twist"
+  gz_type_name: "gz.msgs.Twist"
+  direction: ROS_TO_GZ
+
+# The rover's true pose in Gazebo's world (its PosePublisher), for truth_check only (diagnosis:
+# how far AMCL is from the truth; nothing drives on it). The topic is /<model>/pose: run
+# 20261207_150548, `gz topic -i` showed the PosePublisher there. Lazy: sent only while
+# truth_check listens.
 - ros_topic_name: "rover/truth/pose"
   gz_topic_name: "/{model}/pose"
   ros_type_name: "geometry_msgs/msg/PoseStamped"

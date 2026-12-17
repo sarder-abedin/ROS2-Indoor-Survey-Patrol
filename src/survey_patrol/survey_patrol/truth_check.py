@@ -7,7 +7,7 @@ pose"), and Nav2 then said "Start occupied" at places where the rover could not 
 not say which position was right. Gazebo knows: this node compares.
 
   in   truth/pose    geometry_msgs/PoseStamped  the rover model's pose in Gazebo's world (its
-                     PosePublisher, models/r1_rover_survey/model.sdf; ros_gz_bridge,
+                     PosePublisher, models/ugv_rover/model.sdf.in; ros_gz_bridge,
                      config/bridge_rover.yaml)
        /tf           <id>/map -> <id>/base_link (AMCL + robot_localization)
        wheel/odometry nav_msgs/Odometry  the speed the wheels give (wheel_odometry)
@@ -87,7 +87,7 @@ def main(args=None):
         def __init__(self):
             super().__init__("truth_check")
             p = self.declare_parameter
-            self.model = str(p("model", "r1_rover_survey_2").value)
+            self.model = str(p("model", "ugv_rover_2").value)
             # what the map position comes from, for the log: AMCL (rover) or SLAM (drone)
             self.source = str(p("source", "AMCL").value)
             self.origin = (float(p("origin_x", 0.0).value), float(p("origin_y", 0.0).value),

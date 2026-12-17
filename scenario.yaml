@@ -50,7 +50,7 @@ record_raw: false
 # every ROS topic and frame of a robot starts with its id (/drone/..., /rover/...).
 fleet:
   drone: {model: x500_survey, dock: D1}
-  rover: {model: r1_rover_survey, dock: D4}
+  rover: {model: ugv_rover, dock: D4}
 
 # Random seeds, so a run can be repeated (used from step 4 on).
 seeds:

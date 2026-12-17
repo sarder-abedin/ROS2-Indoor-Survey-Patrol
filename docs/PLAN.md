@@ -299,7 +299,7 @@ S1 as built (2026-12-16, not yet run in Gazebo): `survey_patrol/hardware.py` rea
 files take from it the lidar's mount (MOLA, drone_frames), the lidar's rate, beams and range
 (the slice), the camera's lens place, picture sizes and fields of view (survey_camera), and
 Nav2's robot_radius and top speeds. Only a lidar straight above base_link is accepted for now:
-MOLA gets only its height. The rover's section is read from step U on.
+MOLA gets only its height. The rover's section is read from step U on (below).
 
 S2 as built (2026-12-16, not yet run on a real robot):
 
@@ -320,8 +320,8 @@ S2 as built (2026-12-16, not yet run on a real robot):
   for it, drives, and writes `dispatch/dispatch.yaml`; the ground PC then writes the report. In
   simulation the folder is shared; between real machines it is copied (step N). The visit
   order stays on the rover: it needs the rover's Nav2 planner to know what can be reached.
-* **The rover has no real mode yet:** `./run real rover` refuses and says why. Its code drives
-  the simulated Aion R1 through PX4; the UGV Rover has none (0.8). It comes with step U.
+* **The rover had no real mode yet:** its code drove the simulated Aion R1 through PX4; the UGV
+  Rover has none (0.8). Step U gave it one (below).
 * **The drone's real mode waits for H0:** `hardware.yaml` names no lidar driver and no camera
   driver yet, so `./run real drone` stops before it starts and lists them.
 
@@ -330,6 +330,33 @@ pilot run, so "each set runs from a recording" waits for the real drone (X2). No
 simulation runs as before (gen1), `DRY_RUN=1 ./run real drone` lists only the drone's parts with
 no Gazebo part, and `./run real drone` on a PC with no drone stops before it starts, with the
 list of what is missing.
+
+U as built (2026-12-17, not yet run in Gazebo):
+
+* **The rover is the UGV Rover, built from `hardware.yaml`** (`models/ugv_rover/model.sdf.in`,
+  `hardware.rover_sdf`): a body box between six wheels, the four corner wheels driven by
+  Gazebo's DiffDrive (skid steering), their joint states, an IMU, the 2D lidar above the body
+  (it must not see its own robot) and the camera. The rover section gained what the model and
+  Nav2 need: the wheels' separation, base and radius, the body over the wheels, the margin and
+  keep_away; `hardware.py` checks that these fit together.
+* **No PX4 and no MAVROS for the rover.** `sim.sh` starts PX4 for the drone only and spawns the
+  rover on its dock through Gazebo's create service. The `link_rover` part and `slam_to_px4` on
+  the rover are gone; the readiness check watches the rover's IMU and wheels.
+* **One path for the speeds, the same in both modes:** Nav2 -> `/rover/cmd_vel` ->
+  `rover_pilot` (within the limits, 0 when Nav2 stops for 0.5 s) -> `/rover/base/cmd_vel` ->
+  DiffDrive in Gazebo, the base driver on the real rover. The base gives back
+  `/rover/joint_states` and `/rover/imu/data`. G3's emergency stop goes into `rover_pilot`.
+* **Every rover value from `hardware.yaml`:** the sensors' frames, the wheel odometry's radius,
+  separation and rate, Nav2's footprint and speeds, the dispatcher's body, lidar place and
+  viewing room. The base can reverse now (Nav2 vx_min -0.2).
+* **`./run real rover`** runs the rover's parts with its drivers. `hardware.yaml` names none yet
+  (the base, the lidar, the camera: step H0, 0.8 item 2), so it stops and lists them.
+* Removed: the Aion R1 model, `drive.Driver` (the PX4 driving logic) and `rover_scan` (the new
+  model sets the lidar's frame itself).
+
+U's test: the simulation runs as before on gen1 with `SURVEY=0` and a good rover map: the rover
+drives its visits on the new model. With `SURVEY=1` the rover's own SLAM survey still runs (P10,
+step R removes it).
 
 After S1 comes step C (the user, 2026-12-16): remove code that is not used or not needed.
 Each removal is checked first: nothing in the run, the tests or the docs uses it.

@@ -41,7 +41,8 @@ def model(name):
     if os.path.isfile(os.path.join(folder, "model.sdf.in")):     # built from hardware.yaml
         from survey_patrol import hardware
         template = open(os.path.join(folder, "model.sdf.in")).read()
-        root = ET.fromstring(hardware.drone_sdf(hardware.load(), template))
+        build = hardware.drone_sdf if name == "x500_survey" else hardware.rover_sdf
+        root = ET.fromstring(build(hardware.load(), template))
     else:
         root = ET.parse(os.path.join(folder, "model.sdf")).getroot()
     sensors = {s.get("name"): s for s in root.iter("sensor")}
@@ -68,7 +69,31 @@ def test_drone_model_has_its_sensors():
 
 
 def test_rover_model_has_its_sensors():
-    root, sensors, includes = model("r1_rover_survey")
-    assert "r1_rover" in includes and "model://lidar_2d_v2" in includes
-    assert "camera" in {s.get("type") for s in sensors.values()}
-    assert not any("OdometryPublisher" in (p.get("filename") or "") for p in root.iter("plugin"))
+    # the Waveshare UGV Rover, built from hardware.yaml (step U): no PX4, no included model
+    root, sensors, includes = model("ugv_rover")
+    assert includes == set()
+    assert {s.get("type") for s in sensors.values()} == {"imu", "gpu_lidar", "camera"}
+    frames = {s.find("gz_frame_id").text for s in sensors.values()}
+    assert frames == {"rover/base_link", "rover/lidar_link", "rover/camera_link"}
+    plugins = {p.get("filename") for p in root.iter("plugin")}
+    assert {"gz-sim-diff-drive-system", "gz-sim-joint-state-publisher-system",
+            "gz-sim-pose-publisher-system"} == plugins
+    # SDF 1.9: every frame name once (links, joints)
+    names = [e.get("name") for e in root.iter() if e.tag in ("link", "joint")]
+    assert len(names) == len(set(names))
+
+
+def test_the_rovers_lidar_sees_over_its_own_body():
+    # Gazebo's lidar sees every visual, its own robot's too: the body and the wheels stay below
+    # its beam (hardware.py rover_sdf)
+    root, sensors, _ = model("ugv_rover")
+    lidar_z = float(next(ln for ln in root.iter("link") if ln.get("name") == "lidar_link")
+                    .find("pose").text.split()[2])
+    for link in root.iter("link"):
+        for visual in link.iter("visual"):
+            z = float((link.find("pose").text if link.find("pose") is not None
+                       else "0 0 0").split()[2]) + float(visual.find("pose").text.split()[2])
+            box = visual.find("geometry/box/size")
+            half = float(box.text.split()[2]) / 2 if box is not None else \
+                float(visual.find("geometry/cylinder/radius").text)
+            assert z + half < lidar_z, link.get("name")

@@ -5,9 +5,11 @@ real robots.
     hardware.mount(hw, path)        a sensor's mount: (x, y, z) m and (roll, pitch, yaw) rad
     hardware.guesses()              the values still marked "guess", as "drone.lidar_3d.mount"
     hardware.drone_sdf(hw, text)    the drone's Gazebo model from its template (model.sdf.in)
+    hardware.rover_sdf(hw, text)    the rover's Gazebo model from its template (model.sdf.in)
+    hardware.footprint(hw)          the rover's footprint for Nav2: its body and the margin
     hardware.nav2_params(...)       a Nav2 settings file with the robot's size and limits
     hardware.drivers(hw, machine)   the real sensors' `ros2 launch` arguments, and what is missing
-    hardware.real_link(hw, machine) MAVROS's fcu_url and PX4's system id on the real robot
+    hardware.real_link(hw, machine) MAVROS's fcu_url and PX4's system id on the real drone
     hardware.real_problems(...)     what stops `./run real <machine>` (step S2)
 
 The file is found at $SURVEY_HARDWARE, else $SURVEY_REPO/hardware.yaml, else next to this
@@ -37,7 +39,7 @@ def path():
     return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(here))), FILE)
 
 
-# What the code reads now (step S1: the drone). Each entry: a dotted path and its kind.
+# What the code reads. Each entry: a dotted path and its kind.
 REQUIRED = {
     "drone.body.width_with_props": "positive",
     "drone.body.position_margin": "not_negative",
@@ -65,22 +67,45 @@ REQUIRED = {
     "drone.imu.real_topic": "topic",
     "drone.flight_controller.real_port": "text",
     "drone.flight_controller.real_system_id": "count",
+    "rover.base.wheel_separation": "positive",
+    "rover.base.wheel_base": "positive",
+    "rover.base.wheel_radius": "positive",
+    "rover.body.length": "positive",
+    "rover.body.width": "positive",
+    "rover.body.height": "positive",
+    "rover.body.mass": "positive",
+    "rover.body.position_margin": "not_negative",
+    "rover.body.keep_away": "not_negative",
+    "rover.limits.speed": "positive",
+    "rover.limits.yaw_rate": "positive",
+    "rover.lidar_2d.mount": "mount",
+    "rover.lidar_2d.rate": "positive",
+    "rover.lidar_2d.samples": "count",
+    "rover.lidar_2d.range": "range",
+    "rover.lidar_2d.noise": "not_negative",
+    "rover.camera.mount": "mount",
+    "rover.camera.width": "count",
+    "rover.camera.height": "count",
+    "rover.camera.horizontal_fov": "fov",
 }
 
 # The sensors that a ROS 2 driver gives on the real robot (step S2), and what the robot software
 # reads from each: the topics the simulation's bridge gives (scripts/settings.py bridge). The
-# rangefinder and the optical flow sensor are wired to PX4, not to the onboard computer.
+# drone's rangefinder and optical flow sensor are wired to PX4, not to the onboard computer. The
+# rover has no PX4: its base driver takes the speeds and gives the wheels and the IMU (step U).
 REAL_SENSORS = {
     "drone": {
-        "lidar_3d": "/drone/points (PointCloud2) in frame drone/lidar3d_link",
-        "camera": "/drone/camera/image_raw and /drone/camera/depth in frame drone/camera_link",
+        "lidar_3d": "publish /drone/points (PointCloud2) in frame drone/lidar3d_link",
+        "camera": "publish /drone/camera/image_raw and /drone/camera/depth in frame "
+                  "drone/camera_link",
+    },
+    "rover": {
+        "base": "take /rover/base/cmd_vel (Twist) and publish /rover/joint_states (the driven "
+                "wheels' turn rates) and /rover/imu/data (Imu, frame rover/base_link)",
+        "lidar_2d": "publish /rover/scan (LaserScan) in frame rover/lidar_link",
+        "camera": "publish /rover/camera/image_raw in frame rover/camera_link",
     },
 }
-# Why the rover has no real mode yet (docs/PLAN.md 0.8): the code drives the simulated Aion R1
-# through PX4; the Waveshare UGV Rover has no PX4 (an ESP32 takes the speeds).
-ROVER_NOT_YET = ("the rover's software still drives the simulated Aion R1 through PX4; the "
-                 "Waveshare UGV Rover has no PX4. Its real mode comes with step U (its model "
-                 "and its base driver on cmd_vel), docs/PLAN.md 0.8")
 
 
 def _get(hw, dotted):
@@ -145,11 +170,34 @@ def problems(hw):
         p = _problem(kind, v)
         if p:
             out.append(f"{dotted} = {v!r}: {p}")
-    lidar = hw.get("drone", {}).get("lidar_3d", {}).get("mount")
-    if not out and any(abs(float(v)) > 1e-9 for i, v in enumerate(lidar) if i != 2):
+    if out:
+        return out
+    lidar = hw["drone"]["lidar_3d"]["mount"]
+    if any(abs(float(v)) > 1e-9 for i, v in enumerate(lidar) if i != 2):
         # MOLA gets only the lidar's height (LIDAR_POSE_Z, drone_slam.launch.py)
         out.append(f"drone.lidar_3d.mount = {lidar!r}: only a lidar straight above base_link, "
                    "level and facing forward, is supported now ([0, 0, z, 0, 0, 0])")
+    return out + rover_problems(hw)
+
+
+def rover_problems(hw):
+    """The rover's values that do not fit together (its Gazebo model and Nav2 need them to)."""
+    base, body = hw["rover"]["base"], hw["rover"]["body"]
+    lidar = hw["rover"]["lidar_2d"]["mount"]
+    out = []
+    if base["wheel_separation"] >= body["width"]:
+        out.append("rover.base.wheel_separation must be less than rover.body.width (the width "
+                   "is measured over the wheels)")
+    if base["wheel_base"] + 2 * base["wheel_radius"] > body["length"]:
+        out.append("rover.base.wheel_base + 2 x wheel_radius must not be more than "
+                   "rover.body.length (the length is measured over the wheels)")
+    if not 2 * base["wheel_radius"] + CHASSIS_MIN_M + LIDAR_CLEAR_M <= lidar[2] <= body["height"]:
+        out.append(f"rover.lidar_2d.mount: its height {lidar[2]:g} m must be above the wheels "
+                   f"and the body (at least 2 x wheel_radius + {CHASSIS_MIN_M + LIDAR_CLEAR_M:g}"
+                   " m) and not above rover.body.height")
+    if any(abs(float(v)) > 1e-9 for v in lidar[3:]):
+        out.append(f"rover.lidar_2d.mount = {lidar!r}: only a level lidar facing forward is "
+                   "supported now (roll, pitch, yaw 0)")
     return out
 
 
@@ -191,14 +239,14 @@ def drivers(hw, machine):
         text = str(hw.get(machine, {}).get(sensor, {}).get("driver", "none")).strip()
         if text.lower() in ("", "none"):
             missing.append(f"{machine}.{sensor}.driver is not set: write the `ros2 launch` "
-                           f"arguments of its ROS 2 driver; it must publish {gives}")
+                           f"arguments of its ROS 2 driver; it must {gives}")
         else:
             out.append((sensor, shlex.split(text)))
     return out, missing
 
 
 def real_link(hw, machine):
-    """(fcu_url, system id) of the real robot's PX4 for MAVROS."""
+    """(fcu_url, system id) of the real drone's PX4 for MAVROS."""
     fc = hw[machine]["flight_controller"]
     return fc["real_port"], fc["real_system_id"]
 
@@ -212,11 +260,11 @@ def serial_device(fcu_url):
 
 def real_problems(hw, machine, exists=os.path.exists):
     """What stops `./run real <machine>`: every problem, as text; empty when it can start."""
-    if machine == "rover":
-        return [ROVER_NOT_YET]
-    if machine != "drone":
+    if machine not in REAL_SENSORS:
         return []
     _, out = drivers(hw, machine)
+    if machine == "rover":     # no PX4: its base driver opens the serial port itself
+        return out
     device = serial_device(real_link(hw, machine)[0])
     if device and not exists(device):
         out.append(f"{machine}.flight_controller.real_port: {device} is not there (is PX4 "
@@ -258,6 +306,110 @@ def drone_sdf(hw, template):
     return Template(template).substitute(fields)
 
 
+# The rover's Gazebo model (rover_sdf): what hardware.yaml does not say, chosen here
+WHEEL_MASS_KG = 0.05          # each of the six wheels
+MAX_WHEEL_WIDTH_M = 0.05
+CHASSIS_MIN_M = 0.02          # the body box at least this tall
+# the body's top this far below the lidar's beam: the lidar must not see its own robot
+# (Gazebo's lidar sees every visual)
+LIDAR_CLEAR_M = 0.03
+
+
+def _box_inertia(mass, x, y, z):
+    return (mass * (y * y + z * z) / 12, mass * (x * x + z * z) / 12, mass * (x * x + y * y) / 12)
+
+
+def rover_sdf(hw, template):
+    """The rover's model.sdf from its template: a box body between the wheels, six wheels (the
+    four at the corners driven, as on the UGV Rover), the 2D lidar, the camera and an IMU, all
+    from hardware.yaml's rover section. base_link is the centre of the body, on the floor."""
+    rover = hw["rover"]
+    base, body, lidar, cam = rover["base"], rover["body"], rover["lidar_2d"], rover["camera"]
+    r, sep = float(base["wheel_radius"]), float(base["wheel_separation"])
+    wheel_w = min(MAX_WHEEL_WIDTH_M, float(body["width"]) - sep)
+    box_l = float(body["length"])
+    box_w = sep - wheel_w
+    box_bottom = r
+    box_top = float(lidar["mount"][2]) - LIDAR_CLEAR_M
+    box_h = box_top - box_bottom
+    box_mass = float(body["mass"]) - 6 * WHEEL_MASS_KG
+    ixx, iyy, izz = _box_inertia(box_mass, box_l, box_w, box_h)
+    wheel_i = WHEEL_MASS_KG * (3 * r * r + wheel_w * wheel_w) / 12
+    fields = {
+        "box_pose": f"0 0 {box_bottom + box_h / 2:.6g} 0 0 0",
+        "box_size": f"{box_l:.6g} {box_w:.6g} {box_h:.6g}",
+        "box_mass": f"{box_mass:.6g}",
+        "box_ixx": f"{ixx:.6g}", "box_iyy": f"{iyy:.6g}", "box_izz": f"{izz:.6g}",
+        "wheel_radius": f"{r:.6g}", "wheel_width": f"{wheel_w:.6g}",
+        "wheel_mass": f"{WHEEL_MASS_KG:g}", "wheel_ixx": f"{wheel_i:.6g}",
+        "wheel_iyy": f"{WHEEL_MASS_KG * r * r / 2:.6g}",
+        "wheel_separation": f"{sep:.6g}",
+        "max_speed": f"{float(rover['limits']['speed']):g}",
+        "max_turn": f"{math.radians(float(rover['limits']['yaw_rate'])):.6g}",
+        "lidar_pose": _pose(hw, "rover.lidar_2d"),
+        "lidar_rate": f"{lidar['rate']:g}",
+        "lidar_samples": str(lidar["samples"]),
+        "lidar_range_min": f"{lidar['range'][0]:g}",
+        "lidar_range_max": f"{lidar['range'][1]:g}",
+        "lidar_noise": f"{lidar['noise']:g}",
+        "camera_pose": _pose(hw, "rover.camera"),
+        "camera_hfov": f"{math.radians(float(cam['horizontal_fov'])):.6g}",
+        "camera_width": str(cam["width"]),
+        "camera_height": str(cam["height"]),
+    }
+    half_base = float(base["wheel_base"]) / 2
+    wheels = []
+    for side, y in (("left", sep / 2), ("right", -sep / 2)):
+        for place, x in (("front", half_base), ("middle", 0.0), ("rear", -half_base)):
+            wheels.append(Template(WHEEL).substitute(
+                fields, name=f"wheel_{side}_{place}", pose=f"{x:.6g} {y:.6g} {r:.6g} 0 0 0"))
+    fields["wheels"] = "".join(wheels)
+    return Template(template).substitute(fields)
+
+
+# One wheel of the rover and its joint (rover_sdf). The joint has the wheel's name (DiffDrive and
+# the joint states use it), the link <name>_link: SDF 1.9 wants every frame name once. The
+# cylinder lies along y; the joint turns about +y, so on both sides a positive turn rate drives
+# the rover forward.
+WHEEL = """
+    <link name="${name}_link">
+      <pose relative_to="base_link">${pose}</pose>
+      <inertial>
+        <mass>${wheel_mass}</mass>
+        <inertia>
+          <ixx>${wheel_ixx}</ixx><iyy>${wheel_iyy}</iyy><izz>${wheel_ixx}</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="collision">
+        <pose>0 0 0 1.5708 0 0</pose>
+        <geometry><cylinder><radius>${wheel_radius}</radius><length>${wheel_width}</length></cylinder></geometry>
+        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>
+      </collision>
+      <visual name="visual">
+        <pose>0 0 0 1.5708 0 0</pose>
+        <geometry><cylinder><radius>${wheel_radius}</radius><length>${wheel_width}</length></cylinder></geometry>
+        <material><diffuse>0.1 0.1 0.1 1</diffuse></material>
+      </visual>
+    </link>
+    <joint name="${name}" type="revolute">
+      <parent>base_link</parent>
+      <child>${name}_link</child>
+      <axis><xyz>0 1 0</xyz></axis>
+    </joint>
+"""
+
+
+def footprint(hw):
+    """The rover's footprint for Nav2: its body (length and width over the wheels) and the
+    position margin, as [[x, y], ...] around base_link. This is the hard limit: a cell with an
+    obstacle under it is a collision."""
+    body = hw["rover"]["body"]
+    x = round(float(body["length"]) / 2 + float(body["position_margin"]), 4)
+    y = round(float(body["width"]) / 2 + float(body["position_margin"]), 4)
+    return [[x, y], [x, -y], [-x, -y], [-x, y]]
+
+
 def camera_lens(hw, robot):
     """The colour lens's place on base_link: the camera's mount plus its lens offset (m)."""
     xyz, _ = mount(hw, f"{robot}.camera")
@@ -274,18 +426,24 @@ def robot_radius(hw, robot):
 
 def nav2_params(text, hw, robot):
     """A Nav2 settings file (YAML text) with the robot's size and limits from hardware.yaml:
-    the costmaps' robot_radius and inflation_radius (robot_radius + keep_away), the controller's
-    top speeds. Other settings are kept."""
+    the costmaps' size (the drone: a robot_radius; the rover: its footprint) and their
+    inflation_radius (the size's outer radius + keep_away), the controller's top speeds. Other
+    settings are kept."""
     params = yaml.safe_load(text)
     root = params["/**"]
     speed = float(hw[robot]["limits"]["speed"])
     turn = math.radians(float(hw[robot]["limits"]["yaw_rate"]))
-    radius = robot_radius(hw, robot)
+    keep_away = float(hw[robot]["body"]["keep_away"])
     for costmap in ("local_costmap", "global_costmap"):
         costmap_params = root[costmap][costmap]["ros__parameters"]
-        costmap_params["robot_radius"] = round(radius, 4)
-        costmap_params["inflation_layer"]["inflation_radius"] = round(
-            radius + float(hw[robot]["body"]["keep_away"]), 4)
+        if robot == "rover":
+            corners = footprint(hw)
+            costmap_params["footprint"] = str(corners)
+            outer = math.hypot(*corners[0])
+        else:
+            outer = robot_radius(hw, robot)
+            costmap_params["robot_radius"] = round(outer, 4)
+        costmap_params["inflation_layer"]["inflation_radius"] = round(outer + keep_away, 4)
     follow = root["controller_server"]["ros__parameters"]["FollowPath"]
     follow["vx_max"] = speed
     follow["vx_min"] = max(float(follow["vx_min"]), -speed)
