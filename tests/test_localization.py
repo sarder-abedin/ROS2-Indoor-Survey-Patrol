@@ -59,7 +59,8 @@ def look(true_pose, believed_pose, size=ROOM, spread=0.05):
     share = L.share_on_walls(points, near, (-BORDER, -BORDER), RES)
     pins = L.pinning(points, tight, (-BORDER, -BORDER), RES, li["tight_m"], li["keep_away_m"],
                      li["min_points"])
-    return L.judge(share, len(points), spread, pins, li), share, pins
+    turn = L.best_turn(points, believed_pose[:2], near, (-BORDER, -BORDER), RES)
+    return L.judge(share, len(points), spread, pins, li, turn), share, pins
 
 
 def test_the_limits_come_from_the_hardware_file():
@@ -107,6 +108,26 @@ def test_a_wrong_pose_puts_the_scan_beside_the_walls():
     # kidnapped: the rover was carried 1 m and turned; AMCL still believes the old pose
     (state, _), share, _ = look((4.0, 3.0, 0.8), (3.0, 2.0, 0.3))
     assert share < lim()["share_lost"] and state == L.LOST
+
+
+def test_a_rover_turned_by_hand_is_lost():
+    """Run 2026-12-18: turned 90 deg while driving, AMCL kept its heading; part of the scan
+    still fell on walls, so the share alone said only unsure."""
+    (state, why), share, _ = look((3.0, 2.0, 0.3 + math.pi / 2), (3.0, 2.0, 0.3))
+    assert state == L.LOST and "heading is wrong" in why
+    # a small heading error is not called wrong by the turn test
+    cells, w, h = room()
+    near = L.near_walls(cells, w, h, RES, lim()["near_m"])
+    ranges, a0, da = scan_from(3.0, 2.0, 0.3)
+    pts = L.scan_in_map(ranges, a0, da, 0.05, 12.0, (3.0, 2.0, 0.3))
+    deg, turned = L.best_turn(pts, (3.0, 2.0), near, (-BORDER, -BORDER), RES)
+    assert abs(deg) >= L.TURN_MIN_DEG and turned < 1.0 - lim()["turn_margin"]
+
+
+def test_a_scan_that_fits_as_well_turned_is_not_called_wrong():
+    # a long aisle seen from its middle fits the same turned 180 deg: nothing is clearly better
+    (state, why), _, _ = look((20.0, 1.2, 0.0), (20.0, 1.2, 0.0), size=AISLE, spread=0.1)
+    assert state == L.SURE and "heading" not in why
 
 
 def test_a_blocked_lidar_is_lost():

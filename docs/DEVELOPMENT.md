@@ -193,6 +193,11 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-18, step L, the turn test: the rover turned 90 deg by hand at another place had 40 %
+  of its points on walls, so it was only unsure and drove on 28 s while AMCL was 2 to 7.6 m and
+  90 deg off. The check now also turns the scan round the lidar: when it fits clearly better
+  turned, AMCL's heading is wrong and the rover is lost. Checked on the true layouts (gen1 to
+  gen3, 2259 poses): no right pose called lost; 30 to 90 deg turns all lost.
 - 2026-12-18, step L: the covered lidar now passes (lost after 1.4 s, all 30 s, sure 2.5 s after,
   AMCL 0.00 m off). The rover turned 90 deg by hand while driving: lost and stood still, but
   the dispatcher waited for Nav2's goal (no "a person must check it", Nav2 kept trying). The

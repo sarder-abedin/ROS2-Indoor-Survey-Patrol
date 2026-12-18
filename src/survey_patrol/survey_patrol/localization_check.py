@@ -94,7 +94,9 @@ class LocalizationCheck(Node):
             f"the scan cannot fix); lost below "
             f"{self.lim['share_lost']:.0%}, under {self.lim['min_points']} points, or no scan "
             f"for {self.lim['scan_timeout_s']:g} s; points inside the rover's footprint "
-            f"({2 * self.lim['body'][3]:.2f} x {2 * self.lim['body'][4]:.2f} m) left out")
+            f"({2 * self.lim['body'][3]:.2f} x {2 * self.lim['body'][4]:.2f} m) left out; lost "
+            f"when the scan turned {L.TURN_MIN_DEG} deg or more fits {self.lim['turn_margin']:.0%} "
+            f"better (AMCL's heading wrong)")
 
     def on_amcl(self, msg):
         self.spread = L.spread_m(msg.pose.covariance)
@@ -132,7 +134,8 @@ class LocalizationCheck(Node):
         if self.spread is not None:
             self.spreads.append(self.spread)
         self.last_scan_s = self.now_s()
-        state, self.reason = L.judge(share, len(points), self.spread, pins, self.lim)
+        turn = L.best_turn(points, (t.x, t.y), self.near, self.origin, self.res)
+        state, self.reason = L.judge(share, len(points), self.spread, pins, self.lim, turn)
         self.update(state)
 
     def tick(self):
