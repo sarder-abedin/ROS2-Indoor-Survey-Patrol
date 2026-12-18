@@ -193,6 +193,8 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-18, step L passed on gen1: the turned rover was lost 1.8 s after the turn ("the scan
+  fits 79% turned +90 deg and 17% at AMCL's heading"), and the dispatch stopped at once.
 - 2026-12-18, step L, the turn test: the rover turned 90 deg by hand at another place had 40 %
   of its points on walls, so it was only unsure and drove on 28 s while AMCL was 2 to 7.6 m and
   90 deg off. The check now also turns the scan round the lidar: when it fits clearly better
