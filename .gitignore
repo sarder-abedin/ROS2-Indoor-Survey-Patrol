@@ -239,3 +239,7 @@ data/
 src/survey_patrol_bringup/worlds/generated/*/*.sdf
 src/survey_patrol_bringup/models/x500_survey/model.sdf
 src/survey_patrol_bringup/models/ugv_rover/model.sdf
+.vscode/browse.vc.db
+.vscode/browse.vc.db.lock
+.vscode/c_cpp_properties.json
+.vscode/settings.json
