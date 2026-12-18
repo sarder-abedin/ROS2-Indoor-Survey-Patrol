@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
-"""Forced-failure test of the rover's localization check (step L), simulation only.
+"""Forced-failure tests, simulation only: the rover's localization check (step L) and the
+emergency stop of both robots (step G3).
 
   python3 tools/break_place.py cover [S]      a small box round the rover's lidar for S s
                                               (default 60), as a hand or a cloth over it
   python3 tools/break_place.py uncover        removes that box (if cover was stopped early)
   python3 tools/break_place.py move DX DY DEG moves the rover by DX, DY m (world) and turns it
+  python3 tools/break_place.py block ROBOT [D] [S]
+                                              a solid box D m (default 0.3) in front of the
+                                              moving rover or drone, for S s (default 20)
 
-The box does not move with the rover, so cover first waits until the rover stands still (on
-its dock, or at a close-up), then puts the box on.
+cover: the box does not move with the rover, so cover first waits until the rover stands still
+(on its dock, or at a close-up), then puts the box on. The box is only seen (no collision).
 Expected (docs/CHECKLIST.md, step L): cover -> "localization: ... -> lost" within 2 s, the rover
 stays still and the dispatch stops; move or turn -> the state leaves "sure" within 2 s.
-The box is only seen (no collision).
+
+block: waits until the robot drives (0.15 m/s or more), then puts a solid box across its way,
+as a person or a cart stepping out: so close that Nav2 cannot steer round it in time, only the
+emergency stop can stop the robot before it. It follows the robot for S s and prints the
+smallest gap between the box and the robot's outline (hardware.yaml) and what the collision
+monitor logged. Expected (docs/CHECKLIST.md, step G3): the gap stays above 0.01 m (the robot
+never touches the box) and the log has "Robot to approach" or "Robot to stop".
 """
 import math
 import re
@@ -41,9 +51,9 @@ def gz(service, reqtype, req, reptype="gz.msgs.Boolean"):
         sys.exit(f"Gazebo refused {service}: {out.strip() or 'no answer (is the simulation up?)'}")
 
 
-def rover_name():
+def rover_name(robot="rover"):
     return subprocess.run([sys.executable, str(repo() / "scripts" / "settings.py"), "vehicle",
-                           "rover", "gz_model"], capture_output=True, text=True,
+                           robot, "gz_model"], capture_output=True, text=True,
                           check=True).stdout.strip()
 
 
@@ -107,6 +117,88 @@ def move(name, dx, dy, deg):
           f" to ({x + dx:.2f}, {y + dy:.2f}), turned {deg:+.0f} deg")
 
 
+BLOCK = "path_block"
+LOGS = {"rover": "drive_rover.log", "drone": "flight_drone.log"}   # the collision monitor's part
+
+
+def gap_to_box(robot, body, pose, box):
+    """The smallest gap (m) between the robot's outline at pose (x, y, yaw) and the box
+    (x, y, yaw, half length, half width); 0 when they overlap. The rover's outline is its body
+    rectangle, the drone's a circle across the props (hardware.yaml)."""
+    x, y, yaw = pose
+    bx, by, byaw, hx, hy = box
+    if robot == "drone":
+        r = float(body["width_with_props"]) / 2
+        outline = [(x + r * math.cos(a * math.pi / 18), y + r * math.sin(a * math.pi / 18))
+                   for a in range(36)] + [(x, y)]
+    else:
+        lx, ly = float(body["length"]) / 2, float(body["width"]) / 2
+        edge = [(lx * t / 5, ly * s) for t in range(-5, 6) for s in (-1, 1)] + \
+               [(lx * s, ly * t / 5) for t in range(-5, 6) for s in (-1, 1)] + [(0.0, 0.0)]
+        outline = [(x + u * math.cos(yaw) - v * math.sin(yaw),
+                    y + u * math.sin(yaw) + v * math.cos(yaw)) for u, v in edge]
+    best = math.inf
+    for px, py in outline:
+        dx, dy = px - bx, py - by
+        u = abs(dx * math.cos(byaw) + dy * math.sin(byaw)) - hx
+        v = abs(-dx * math.sin(byaw) + dy * math.cos(byaw)) - hy
+        best = min(best, math.hypot(max(u, 0.0), max(v, 0.0)))
+    return best
+
+
+def block(robot, ahead, seconds):
+    """A solid box across the moving robot's way, `ahead` m from its outline; the smallest gap
+    while it stays (see the module's docstring)."""
+    name, body = rover_name(robot), yaml.safe_load((repo() / "hardware.yaml").read_text())[robot]
+    print(f"waiting until the {robot} drives ...", flush=True)
+    last, t_last = rover_pose(name, wait=True), time.monotonic()
+    while True:
+        time.sleep(0.3)
+        now, t = rover_pose(name, wait=True), time.monotonic()
+        speed = math.hypot(now[0] - last[0], now[1] - last[1]) / (t - t_last)
+        if speed >= 0.15:
+            break
+        last, t_last = now, t
+    heading = math.atan2(now[1] - last[1], now[0] - last[0])     # where it goes (the drone
+    reach = (float(body["width_with_props"]) / 2 if robot == "drone"    # flies sideways too)
+             else float(body["length"]) / 2)
+    hx, hy = 0.1, 0.4                            # a 0.2 m thick, 0.8 m wide box across the way
+    bx = now[0] + (reach + ahead + hx) * math.cos(heading)
+    by = now[1] + (reach + ahead + hx) * math.sin(heading)
+    bz = now[2] if robot == "drone" else 0.5     # the drone's height; on the floor, 1 m high
+    size = f"{2 * hx} {2 * hy} 1.0"
+    geometry = f"<geometry><box><size>{size}</size></box></geometry>"
+    sdf = (f"<sdf version='1.9'><model name='{BLOCK}'><static>true</static><link name='l'>"
+           f"<collision name='c'>{geometry}</collision><visual name='v'>{geometry}</visual>"
+           f"</link></model></sdf>")
+    gz("create", "gz.msgs.EntityFactory",
+       f'sdf: "{sdf}" pose {{ position {{ x: {bx} y: {by} z: {bz} }} '
+       f'orientation {{ z: {math.sin(heading / 2)} w: {math.cos(heading / 2)} }} }}')
+    start = time.time()
+    print(f"{time.strftime('%H:%M:%S')} box {ahead:.2f} m in front of the {robot} (speed "
+          f"{speed:.2f} m/s) at ({bx:.2f}, {by:.2f}) for {seconds:.0f} s", flush=True)
+    smallest, box = math.inf, (bx, by, heading, hx, hy)
+    try:
+        while time.time() - start < seconds:
+            x, y, _, yaw = rover_pose(name)
+            smallest = min(smallest, gap_to_box(robot, body, (x, y, yaw), box))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        gz("remove", "gz.msgs.Entity", f'name: "{BLOCK}" type: MODEL')
+    print(f"box removed; smallest gap to it {smallest:.2f} m: "
+          + ("TOUCHED (the emergency stop did not stop it)" if smallest <= 0.01
+             else "the robot did not touch it"))
+    log = Path.home() / "survey_logs" / "latest" / LOGS[robot]
+    lines = []
+    if log.is_file():
+        for line in log.read_text(errors="replace").splitlines():
+            stamp = re.search(r"\[(\d{10}\.\d+)\] \[\w+\.collision_monitor\]", line)
+            if stamp and float(stamp.group(1)) >= start - 1 and "Robot to" in line:
+                lines.append(line[line.index("Robot to"):])
+    print(f"collision monitor ({log}): " + ("; ".join(lines) if lines else "no 'Robot to' line"))
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] == ["cover"] and len(args) <= 2:
@@ -116,6 +208,9 @@ def main():
         print("walls removed")
     elif args[:1] == ["move"] and len(args) == 4:
         move(rover_name(), *map(float, args[1:]))
+    elif args[:1] == ["block"] and len(args) in (2, 3, 4) and args[1] in LOGS:
+        rest = [float(a) for a in args[2:]] + [0.3, 20.0][len(args) - 2:]
+        block(args[1], *rest)
     else:
         sys.exit(__doc__)
 

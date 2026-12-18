@@ -445,7 +445,8 @@ U as built (2026-12-17; first runs 20261217_122302 and _125137 found one fault, 
 * **One path for the speeds, the same in both modes:** Nav2 -> `/rover/cmd_vel` ->
   `rover_pilot` (within the limits, 0 when Nav2 stops for 0.5 s) -> `/rover/base/cmd_vel` ->
   DiffDrive in Gazebo, the base driver on the real rover. The base gives back
-  `/rover/joint_states` and `/rover/imu/data`. G3's emergency stop goes into `rover_pilot`.
+  `/rover/joint_states` and `/rover/imu/data`. G3's emergency stop sits between Nav2 and
+  `rover_pilot` (Nav2 -> `cmd_vel_nav` -> collision monitor -> `cmd_vel` -> `rover_pilot`).
 * **The lidar odometry fits any lidar.** The first two runs: the rover drove and turned as
   commanded, but AMCL was 12 to 17 m off within a minute. The cause was the scan matcher: it used
   every 3rd beam, tuned on the old lidar (0.25 deg between beams). On the UGV Rover's lidar
@@ -523,7 +524,7 @@ warehouse. So the system was fitted to the runs we saw. The faults came from the
 | G1 | The drone avoids only what is in one height band: 1.5 to 2.3 m above its start | `drone_slam.launch.py` (`SLICE_BELOW_M`, `SLICE_ABOVE_M`), `nav2_drone.yaml` obstacle_layer on `/drone/scan` | A lamp, cable or object above or below the band is invisible to it |
 | G2 | The band is set from PX4's height, which comes from the barometer (B2) | `drone_slam.launch.py` | In run 20261211_094222 the height was 0.79 m wrong, so the band was at the wrong true height |
 | G3 | The rover avoids only what its 2D lidar sees, at one height | `nav2_rover.yaml` obstacle_layer on `/rover/localization/scan` | A shelf edge or a table top above the lidar is invisible to it while it drives |
-| G4 | No emergency stop: nothing stops a robot when something is very close | no `nav2_collision_monitor` in any config | Only the planner and the path follower avoid obstacles; if they are late, nothing else acts |
+| G4 | No emergency stop: nothing stops a robot when something is very close | no `nav2_collision_monitor` in any config (added in step G3) | Only the planner and the path follower avoid obstacles; if they are late, nothing else acts |
 | G5 | The drone goes only around obstacles, never over or under them | `nav2_drone.yaml`: a 2D planner | It cannot pass a low obstacle by climbing |
 | G6 | How close the robots come to solid objects is not measured | no check | Nobody knows if a run had a near miss |
 | H1 | Every test building is the same kind: a rectangle with racks and a partition wall | `make_layouts.py` | Nothing shows how the robots do in corridors, empty halls, rows of identical rooms, L or U shapes, small or cluttered spaces |
@@ -958,6 +959,52 @@ is inside a zone around its body. So it still works when the position is wrong.
 
 Test: an object put in the robot's path during a run (a test that places it in Gazebo): the robot
 stops before it touches the object, in each development warehouse.
+
+**As built (step G3, 2026-12-18; the run test is open):**
+
+* **Where it sits.** Nav2's collision monitor runs in each robot's Nav2 container, last in the
+  lifecycle manager's list (as in nav2_bringup). Nav2's controller and its behaviours (the
+  recoveries, and the dispatcher's unstick, which uses them) send their speeds to `cmd_vel_nav`.
+  The monitor sends a safe speed on `cmd_vel`. The pilot reads only `cmd_vel`. So no speed from
+  Nav2 gets to a pilot without the monitor. If the container stops, the pilot gets no command
+  and stops the robot after 0.5 s. A lost rover is stopped by `rover_pilot` (step L).
+* **What it reads.** The lidar directly, in the robot's own frame: not the map, not the position.
+  So it works when the position is wrong. The rover: its 2D scan. The drone: the points of its 3D
+  lidar from its lowest part to its highest part (`body.height` below the lidar's top), so it
+  sees objects that the 2D slice for Nav2 does not.
+* **One zone. All values come from `hardware.yaml`** (`hardware.collision_monitor`), so the same
+  rule works on any robot size, any lidar and any building:
+  - The outline: the body (rover: length x width; drone: a circle across the props) plus 3 x the
+    lidar's noise. No position margin: the monitor works in the robot's frame, where the position
+    error does not apply.
+  - The action "approach": the monitor moves the outline ahead along the commanded speed. If the
+    outline would reach a lidar point within the look-ahead time, the speed is cut to
+    distance / look-ahead, and to 0 at the zone. A move away from a close object is not blocked,
+    so a robot that stopped near a rack can still back out.
+  - The look-ahead = top speed / braking (the new `limits.braking`, a guess for both robots
+    today): the monitor never asks for harder braking than the robot can give.
+  - Points inside the outline itself are left out (the "self" exclusion zone): they are the robot
+    (the rover's pan-tilt, the drone's props) or something on the lidar. A covered lidar is step
+    L's job: the rover says lost and stops.
+  - No new scan for 5 lidar periods (0.5 s at 10 Hz): the robot stops. At least 3 points are
+    needed: one or two stray readings do not stop it.
+* **The zone lies inside Nav2's hard limit** (the body + `position_margin`). If it did not, Nav2
+  would plan paths that the monitor then blocks, and the robot would stand still for good.
+  `hardware.py` checks this. For the drone it made the position margin 0.10 m (3 x its lidar's
+  0.03 m noise); its Nav2 radius is now 0.45 m.
+* **Known gaps:**
+  - Moves up and down (take-off, landing) do not go through `cmd_vel`: the monitor does not
+    guard them (step G2 checks the space above and below).
+  - The drone's lidar sees 22.5 deg up and down from its own height. Near the drone, the lower
+    part of the zone's height is not seen (today: closer than 0.72 m). The lidar chosen in H0
+    must cover it.
+  - The rover's 2D lidar sees one height only (step G4).
+  - A real lidar can hit the robot outside its outline (a cable, a mast at the edge). Measure it
+    on the real robot (H0); the "self" zone can then get the real shape.
+* **Test:** `tools/break_place.py block rover` and `block drone`: a solid box 0.3 m in front of
+  the moving robot, so close that Nav2 cannot steer round it in time. It passes when the
+  smallest gap stays above 0.01 m and the log shows "Robot to approach" or "Robot to stop"; in
+  gen1, gen2 and gen3.
 
 #### Step G4 (G3): the rover sees above its lidar
 

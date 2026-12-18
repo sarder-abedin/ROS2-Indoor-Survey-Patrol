@@ -6,12 +6,14 @@
                                within its limits, stopped when Nav2 stops (rover_pilot.py)
 * Nav2, what its default navigate_to_pose behaviour tree needs (as drone_flight.launch.py):
     planner_server             plans on the saved map (/rover/map) plus /rover/scan
-    controller_server          MPPI, diff-drive: /rover/cmd_vel
+    controller_server          MPPI, diff-drive: /rover/cmd_vel_nav
     behavior_server            the recoveries the tree calls
     bt_navigator               /rover/navigate_to_pose, and /rover/goal_pose (RViz's
                                "2D Goal Pose" in ./run view rover)
-    lifecycle_manager          configures and activates the four
-  all five in one process (survey_patrol/nav2_container.py says why)
+    collision_monitor          the emergency stop (step G3): Nav2's speeds go to cmd_vel_nav,
+                               it passes a safe speed on cmd_vel (hardware.collision_monitor)
+    lifecycle_manager          configures and activates the four and the monitor
+  all in one process (survey_patrol/nav2_container.py says why)
 
 Settings: config/nav2_rover.yaml, with the rover's footprint and speed limits from hardware.yaml
 (hardware.nav2_params). /tf is not remapped (lesson 6). scripts/rover.sh starts this only after
@@ -47,7 +49,8 @@ def generate_launch_description():
     # $(find-pkg-share ...) in the file (bt_navigator's behaviour trees) needs substitution
     params = ParameterFile(nav2_file(share), allow_substs=True)
     common = dict(sim_clock.PARAMS)
-    nodes = [nav2_container.container(NS, params, common)]
+    monitor = hardware.collision_monitor(hardware.load(), NS)   # the emergency stop (G3)
+    nodes = [nav2_container.container(NS, params, common, monitor)]
     # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)
     nodes.append(Node(package="survey_patrol", executable="nav2_watch", namespace=NS,
                       output="screen"))

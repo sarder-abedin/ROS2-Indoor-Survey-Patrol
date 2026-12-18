@@ -6,12 +6,15 @@
                                speed commands to PX4 at the fixed height, lands on request
 * Nav2, what its default navigate_to_pose behaviour tree needs:
     planner_server             plans on /drone/map (slam_toolbox) plus the slice /drone/scan
-    controller_server          MPPI, holonomic (omni): /drone/cmd_vel
+    controller_server          MPPI, holonomic (omni): /drone/cmd_vel_nav
     behavior_server            the recoveries the tree calls (spin, back up, wait)
     bt_navigator               /drone/navigate_to_pose, and /drone/goal_pose (RViz's
                                "2D Goal Pose" in ./run view)
-    lifecycle_manager          configures and activates the four, as nav2_bringup does
-  all five in one process (survey_patrol/nav2_container.py says why)
+    collision_monitor          the emergency stop (step G3): Nav2's speeds go to cmd_vel_nav,
+                               it passes a safe speed on cmd_vel (hardware.collision_monitor)
+    lifecycle_manager          configures and activates the four and the monitor, as
+                               nav2_bringup does
+  all in one process (survey_patrol/nav2_container.py says why)
 
 Settings: config/nav2_drone.yaml. Unlike nav2_bringup's navigation_launch.py, /tf is not
 remapped: both robots share /tf, with their frames prefixed (lesson 6). scripts/drone.sh starts
@@ -50,7 +53,8 @@ def _nodes(context):
     # $(find-pkg-share ...) in the file (bt_navigator's behaviour trees) needs substitution
     params = ParameterFile(nav2_file(share), allow_substs=True)
     common = dict(sim_clock.PARAMS)
-    nodes = [nav2_container.container(NS, params, common)]
+    monitor = hardware.collision_monitor(hardware.load(), NS)   # the emergency stop (G3)
+    nodes = [nav2_container.container(NS, params, common, monitor)]
     # finishes Nav2's bringup if the lifecycle manager gave up (survey_patrol/nav2_watch.py)
     nodes.append(Node(package="survey_patrol", executable="nav2_watch", namespace=NS,
                       output="screen"))

@@ -21,9 +21,11 @@ The decision (repair_steps) has no ROS in it: tests/test_dispatch.py.
 
 import time
 
+from survey_patrol.nav2_container import NODE_NAMES
+
 UNCONFIGURED, INACTIVE, ACTIVE = 1, 2, 3          # lifecycle_msgs/State ids
 CONFIGURE, ACTIVATE = 1, 3                        # lifecycle_msgs/Transition ids
-SERVERS = ("controller_server", "planner_server", "behavior_server", "bt_navigator")
+SERVERS = tuple(NODE_NAMES)                       # the four servers and the collision monitor
 
 
 def repair_steps(states):

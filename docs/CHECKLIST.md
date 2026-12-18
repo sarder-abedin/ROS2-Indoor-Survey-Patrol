@@ -18,8 +18,8 @@ Updated with every pull request.
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
 | P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [x] gen1: all 3 close-ups centred (after PR #72) |
 | R | The rover makes no map; it finds its place with AMCL on the map made from the drone's survey | [x] from the dock | [x] gen1 SURVEY=1: map 94% within 0.10 m, AMCL 0.05 m |
-| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: normal run and covered lidar passed; turned rover: the dispatch now stops, and a wrong heading is lost (turn test; to run again) |
-| G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
+| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [x] gen1: normal run, covered lidar, turned rover (lost 1.8 s after the turn, the dispatch stopped) |
+| G3 | Emergency stop (collision monitor) on both robots | [x] | [ ] gen1 to gen3 |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
 | B | Battery: back to the dock with a reserve, the next flight goes on | [ ] | [ ] |
@@ -53,9 +53,29 @@ Updated with every pull request.
 - [x] Points inside the rover's footprint left out (the check and AMCL); AMCL not pushed while lost
 - [x] Run: its lidar covered (`tools/break_place.py cover`): lost after 1.4 s, stays lost while covered, sure 2.5 s after, "sure while more than 0.5 m off" 0.0 s
 - [x] The turn test: a scan that fits clearly better turned means AMCL's heading is wrong: lost (gen1 to gen3: 0 false, 100 % of 30 to 90 deg turns)
-- [ ] Run: the rover turned in Gazebo (`tools/break_place.py move 0 0 90`): lost within 2 s, the dispatch stops, the rover stands still
+- [x] Run: the rover turned in Gazebo (`tools/break_place.py move 0 0 90`): "the scan fits 79% turned +90 deg and 17% at AMCL's heading": lost 1.8 s after the turn, the dispatch stopped
 - [x] `tools/break_place.py`: the forced failures (a box round the lidar; move or turn the rover)
 - [ ] The drone's part (MOLA's match quality, step 5e)
+
+## G3 in detail
+
+- [x] Nav2's collision monitor in each robot's Nav2 container, last in the lifecycle manager's
+      list; `nav2_watch` watches it too
+- [x] Every Nav2 speed passes it: the controller and the behaviours publish `cmd_vel_nav`, the
+      monitor publishes `cmd_vel`, the pilots read `cmd_vel` (unchanged)
+- [x] Its settings from `hardware.yaml` (`hardware.collision_monitor`): the body + 3 x the lidar's
+      noise, action "approach", look-ahead = speed / braking (new `limits.braking`), the robot
+      itself left out, stop after 5 lidar periods with no scan
+- [x] The rover reads its 2D scan; the drone its 3D lidar between its lowest and highest part
+- [x] `hardware.py` checks that the zone lies inside Nav2's hard limit; the drone's
+      `position_margin` became 0.10 m
+- [x] `tools/break_place.py block ROBOT`: a solid box across the moving robot's way; the smallest
+      gap and the monitor's log lines
+- [ ] Run: `block rover` in gen1, gen2, gen3: smallest gap above 0.01 m, "Robot to approach" or
+      "Robot to stop" in the log
+- [ ] Run: `block drone` in gen1, gen2, gen3: the same
+- [ ] Run: a normal gen1 run (SURVEY=1) still finishes: the monitor does not stop the robots in
+      normal driving (no "invalid source" stops)
 
 ## S1 in detail
 
@@ -122,7 +142,7 @@ Updated with every pull request.
 - [x] No PX4 for the rover: `sim.sh` spawns it on its dock (Gazebo's create service); no
       `link_rover` part; the readiness check watches its IMU and wheels
 - [x] `rover_pilot`: Nav2's `cmd_vel` -> `/rover/base/cmd_vel` within `hardware.yaml`'s limits,
-      0 when Nav2 stops for 0.5 s; the one place every speed passes (G3 adds the stop there)
+      0 when Nav2 stops for 0.5 s; the one place every speed passes (G3's stop is just before it)
 - [x] Wheel odometry: radius, separation and rate from `hardware.yaml`; the EKF's IMU is the
       base's (`/rover/imu/data`), turn rate only
 - [x] The sensors' frames from their mounts; the lidar's frame set in the model, so

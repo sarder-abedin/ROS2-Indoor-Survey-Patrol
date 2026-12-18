@@ -1,7 +1,8 @@
 """The rover's pilot (step U): Nav2's speed commands to the rover's base. The rover has no PX4.
 The rule is drive.base_command; this node only moves messages.
 
-  in   cmd_vel               geometry_msgs/TwistStamped  Nav2 (controller and recoveries)
+  in   cmd_vel               geometry_msgs/TwistStamped  Nav2 (controller and recoveries),
+                             through the emergency stop (Nav2's collision monitor, step G3)
        odometry/filtered     nav_msgs/Odometry  robot_localization: the rover knows where it is
        localization/state    std_msgs/String  localization_check (step L): while "lost" the
                              rover stands still, whatever Nav2 commands
@@ -12,7 +13,8 @@ The rule is drive.base_command; this node only moves messages.
        pilot/state           std_msgs/String  waiting (no odometry yet), ready, driving, lost
                              (the scenario tab shows it; rover.sh and the dispatcher wait for it)
 
-It is the one place every speed of the rover passes: the emergency stop comes here (step G3).
+It is the one place every speed of the rover passes. The emergency stop is just before it: the
+collision monitor in the Nav2 container (survey_patrol/nav2_container.py).
 """
 
 import math

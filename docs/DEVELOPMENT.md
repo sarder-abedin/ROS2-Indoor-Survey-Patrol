@@ -193,6 +193,17 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-18, step G3 (emergency stop), built, the run test is open: Nav2's collision monitor on
+  both robots, between Nav2 and the pilot (Nav2 -> `cmd_vel_nav` -> monitor -> `cmd_vel` ->
+  pilot). It reads the lidar directly, not the map or the position. One zone, all from
+  `hardware.yaml`: the body + 3 x the lidar's noise, action "approach" (the speed is cut as the
+  robot nears an object, to 0 at the zone; moving away stays free), look-ahead = speed /
+  braking (new `limits.braking`), the robot's own points left out, a stop after 0.5 s with no
+  scan. The drone reads its 3D lidar between its lowest and highest part. The zone must lie
+  inside Nav2's hard limit (`hardware.py` checks it), so the drone's `position_margin` is now
+  0.10 m. Test tool: `tools/break_place.py block rover|drone`.
+- 2026-12-18, step L passed on gen1: the turned rover was lost 1.8 s after the turn ("the scan
+  fits 79% turned +90 deg and 17% at AMCL's heading"), and the dispatch stopped at once.
 - 2026-12-18, step L, the turn test: the rover turned 90 deg by hand at another place had 40 %
   of its points on walls, so it was only unsure and drove on 28 s while AMCL was 2 to 7.6 m and
   90 deg off. The check now also turns the scan round the lidar: when it fits clearly better
@@ -817,7 +828,16 @@ Newest first:
 
 ### Next step
 
-0. Step L, the last check: `git pull`, `./run setup`, `./run WAREHOUSE=gen1 SURVEY=0`. When the
+0. Step G3, the emergency stop: `git pull`, `./run setup` (it installs nav2_collision_monitor),
+   then `./run WAREHOUSE=gen1 SURVEY=1` to the end. While the drone explores, in a second
+   terminal: `python3 tools/break_place.py block drone`. When the rover drives to its first
+   asset: `python3 tools/break_place.py block rover`. Each prints the smallest gap to the box
+   (it must stay above 0.01 m) and the collision monitor's lines ("Robot to approach" or
+   "Robot to stop"). The run must still finish, with no "Robot to stop due to invalid source"
+   in normal driving: `grep -h "collision_monitor" ~/survey_logs/latest/drive_rover.log
+   ~/survey_logs/latest/flight_drone.log | grep -v "Possible reasons" | tail -20`. Then the same in
+   gen2 and gen3.
+   Before (done): step L, the last check: `git pull`, `./run setup`, `./run WAREHOUSE=gen1 SURVEY=0`. When the
    rover drives to its first asset, in a second terminal: `python3 tools/break_place.py move 0 0
    90` (it prints the time). Within 2 s of that time the log must say "sure -> lost" (or
    unsure), and `mission.log` must say "rover: lost ... the dispatch stops" at the same moment;

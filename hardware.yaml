@@ -34,8 +34,9 @@ drone:
   body:
     motor_to_motor: 0.50                    # datasheet (X500: 500 mm wheelbase)
     width_with_props: 0.70                  # guess: measure across the propeller tips
-    position_margin: 0.05                   # choice: for the position error; with the props it
-                                            # is Nav2's hard limit (robot_radius)
+    position_margin: 0.10                   # choice: for the position error; with the props it
+                                            # is Nav2's hard limit (robot_radius). At least 3 x
+                                            # lidar_3d.noise: the emergency stop's zone (G3)
     keep_away: 0.40                         # choice: Nav2 keeps this much further away, as a
                                             # cost only (inflation), so a drone that ends up
                                             # close can still plan its way out
@@ -44,6 +45,9 @@ drone:
   limits:
     speed: 0.5                              # choice: slow indoors (today's Nav2 vx_max)
     yaw_rate: 34.4                          # choice: 0.6 rad/s (today's Nav2 wz_max)
+    braking: 1.0                            # guess: m/s2 the drone can brake at (PX4's
+                                            # MPC_ACC_HOR is higher); sets the emergency stop's
+                                            # look-ahead: speed / braking (step G3)
     flight_height: 2.0                      # choice: the survey height (scenario.yaml has it too)
     battery_reserve: 0.30                   # choice: go back to the dock below 30 %
   computer:
@@ -108,13 +112,16 @@ rover:
     height: 0.20                            # guess: measure, floor to the top of the lidar
     mass: 2.190                             # datasheet: with the pan-tilt (1.874 without it)
     position_margin: 0.05                   # choice: for the position error; with the body it
-                                            # is Nav2's hard limit (the footprint)
+                                            # is Nav2's hard limit (the footprint). At least 3 x
+                                            # lidar_2d.noise: the emergency stop's zone (G3)
     keep_away: 0.20                         # choice: Nav2 keeps this much further away, as a
                                             # cost only (inflation)
   limits:
     speed: 0.5                              # choice: slow indoors (the datasheet's top speed was
                                             # not found: check it is not lower)
     yaw_rate: 45                            # guess
+    braking: 1.0                            # guess: m/s2 the rover can brake at; sets the
+                                            # emergency stop's look-ahead: speed / braking (G3)
     battery_reserve: 0.20                   # choice
   computer:
     name: Raspberry Pi 5                    # datasheet: the ROS 2 kit's host (a Jetson kit exists)

@@ -198,3 +198,63 @@ def test_the_rover_model_follows_the_file(tmp_path, monkeypatch):
     assert "<wheel_separation>0.24</wheel_separation>" in sdf
     assert '<pose relative_to="base_link">0.05 0 0.25 0 0 0</pose>' in sdf
     assert "<samples>720</samples>" in sdf
+
+
+def _inside(points, x, y):
+    return all(abs(px) <= x + 1e-9 and abs(py) <= y + 1e-9 for px, py in points)
+
+
+def test_the_emergency_stop_gets_the_rovers_outline_and_braking():
+    # step G3: the zone is the body (no position margin) plus 3 x the lidar's noise; a point
+    # inside the body itself is the rover; the look-ahead is speed / braking
+    hw = hardware.load()
+    hw["rover"]["body"].update(length=0.40, width=0.30, position_margin=0.05)
+    hw["rover"]["lidar_2d"].update(noise=0.01, rate=10)
+    hw["rover"]["limits"].update(speed=0.4, braking=0.8)
+    p = hardware.collision_monitor(hw, "rover")
+    assert yaml.safe_load(p["body.points"]) == [[0.23, 0.18], [0.23, -0.18], [-0.23, -0.18],
+                                                [-0.23, 0.18]]
+    assert yaml.safe_load(p["self.points"]) == [[0.2, 0.15], [0.2, -0.15], [-0.2, -0.15],
+                                                [-0.2, 0.15]]
+    assert p["body.action_type"] == "approach" and p["body.time_before_collision"] == 0.5
+    assert p["source_timeout"] == 0.5 and p["self.enabled"] is True
+    assert p["observation_sources"] == ["scan"] and p["scan.exclusion_zones"] == ["self"]
+    # between Nav2 and the pilot, and reading the lidar, not the map or the position
+    assert (p["cmd_vel_in_topic"], p["cmd_vel_out_topic"]) == ("cmd_vel_nav", "cmd_vel")
+    assert (p["base_frame_id"], p["odom_frame_id"]) == ("rover/base_link", "rover/odom")
+    # the zone lies inside Nav2's hard limit, so no path Nav2 plans is blocked by it
+    assert _inside(yaml.safe_load(p["body.points"]), *hardware.footprint(hw)[0])
+
+
+def test_the_emergency_stop_reads_the_drones_3d_lidar_at_its_own_height():
+    hw = hardware.load()
+    hw["drone"]["body"].update(width_with_props=0.8, height=0.4, position_margin=0.1)
+    hw["drone"]["lidar_3d"].update(noise=0.02, mount=[0, 0, 0.3, 0, 0, 0], range=[0.2, 40.0])
+    p = hardware.collision_monitor(hw, "drone")
+    assert p["body.type"] == "circle" and p["body.radius"] == pytest.approx(0.46)
+    assert p["self.radius"] == pytest.approx(0.4)
+    assert p["points.type"] == "pointcloud" and p["points.topic"] == "points"
+    assert p["points.min_height"] == pytest.approx(-0.1)    # 0.4 m below the lidar's top
+    assert p["points.max_height"] == pytest.approx(0.36)
+    assert p["points.min_range"] == 0.2
+    assert p["body.radius"] <= hardware.robot_radius(hw, "drone")
+
+
+@pytest.mark.parametrize("robot, lidar", [("drone", "lidar_3d"), ("rover", "lidar_2d")])
+def test_a_position_margin_smaller_than_the_stop_zone_is_a_problem(robot, lidar):
+    hw = hardware.load()
+    hw[robot][lidar]["noise"] = 0.05
+    hw[robot]["body"]["position_margin"] = 0.1
+    found = hardware.problems(hw)
+    assert any(f.startswith(f"{robot}.body.position_margin") and "step G3" in f for f in found)
+
+
+def test_every_nav2_speed_passes_the_emergency_stop():
+    from survey_patrol import nav2_container as C
+    assert C.NODE_NAMES[-1] == "collision_monitor"
+    assert set(C.SPEED_SOURCES) == {"controller_server", "behavior_server"}
+    code = open(os.path.join(REPO, "src", "survey_patrol", "survey_patrol",
+                             "nav2_container.py")).read()
+    assert '("cmd_vel", "cmd_vel_nav")' in code
+    package = open(os.path.join(REPO, "src", "survey_patrol_bringup", "package.xml")).read()
+    assert "<exec_depend>nav2_collision_monitor</exec_depend>" in package
