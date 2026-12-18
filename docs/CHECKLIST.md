@@ -18,7 +18,7 @@ Updated with every pull request.
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
 | P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [x] gen1: all 3 close-ups centred (after PR #72) |
 | R | The rover makes no map; it finds its place with AMCL on the map made from the drone's survey | [x] from the dock | [x] gen1 SURVEY=1: map 94% within 0.10 m, AMCL 0.05 m |
-| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: first run showed the AMCL-spread rule too strict; fixed (pinning), to run again |
+| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: normal run and covered lidar passed; the moved rover to test |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
@@ -49,8 +49,10 @@ Updated with every pull request.
 - [x] `rover_pilot` stops while lost; the dispatcher drives on while unsure, takes pictures only when sure
 - [x] `tools/where_sure.py`: where the scan alone fixes the place (gen1 69 %, gen2 73 %, gen3 76 %)
 - [x] `truth_check` scores the state against the truth
-- [ ] Run: a normal gen1 dispatch stays sure (no stop)
-- [ ] Run: the rover moved in Gazebo, and its lidar blocked: lost within 2 s, it stands still
+- [x] Run: a normal gen1 dispatch stays sure (no stop): every asset, docked, sure while more than 0.5 m off 0.0 s
+- [x] Run: its lidar covered (`tools/break_place.py cover`): lost, the dispatch stops, the rover stands still
+- [ ] Run: the rover moved in Gazebo (`tools/break_place.py move 0 0 90`): the state leaves sure within 2 s
+- [x] `tools/break_place.py`: the forced failures (a box round the lidar; move or turn the rover)
 - [ ] The drone's part (MOLA's match quality, step 5e)
 
 ## S1 in detail
