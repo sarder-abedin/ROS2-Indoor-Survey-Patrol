@@ -198,7 +198,9 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
   about 30 % of the points were within 0.28 m of the map's walls. That is the right answer for
   unknown things round the rover, but not a covered lidar. `cover` now puts a box a few cm round
   the lidar itself, once the rover stands still (run 20261218_101632: box at 10:16:57 on the
-  dock; at 10:17:02 "rover: lost ... the dispatch stops, the rover stands still").
+  dock; lost at 10:16:59; at 10:17:02 "rover: lost ... the dispatch stops, the rover stands
+  still"). Open: at 10:17:03 the state was "sure" again (100 % of the points on walls) while
+  the box was still on: being checked.
 - 2026-12-17, step L, first run on gen1 (20261217_141841): the dispatch stopped at pump_2,
   although the rover stood 0.014 m from its true place. The rule needed AMCL's spread within
   0.20 m; after a 28 m aisle it was 1.2 m and took 70 s standing still to shrink. AMCL's spread
@@ -804,8 +806,9 @@ Newest first:
 0. Step L, the last check: `./run WAREHOUSE=gen1 SURVEY=0`; while the rover drives, in a second
    terminal `python3 tools/break_place.py move 0 0 90` (turns the rover 90 deg in place). Within
    2 s the state must leave "sure". Done: the normal run (every asset, docked, sure while more
-   than 0.5 m off 0.0 s) and the covered lidar (`python3 tools/break_place.py cover`: lost, the
-   dispatch stops, the rover stands still).
+   than 0.5 m off 0.0 s). The covered lidar (`python3 tools/break_place.py cover`): lost, the
+   dispatch stops, the rover stands still, but "sure" again 4 s later with the box still on:
+   being checked.
    Before (done): step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
    must stay on its dock while the drone flies. After the landing the rover tab says the
    `shared:` lines, a `start_place:` line and "AMCL on .../shared/rover_map.yaml at x ...", then

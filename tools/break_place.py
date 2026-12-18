@@ -47,11 +47,15 @@ def rover_name():
                           check=True).stdout.strip()
 
 
-def rover_pose(name):
-    """x, y, z, yaw of the rover in Gazebo's world, from 'gz model -p'."""
+def rover_pose(name, wait=False):
+    """x, y, z, yaw of the rover in Gazebo's world, from 'gz model -p'; with wait, until the
+    rover is in Gazebo."""
     out = subprocess.run(["gz", "model", "-m", name, "-p"], capture_output=True, text=True).stdout
     rows = [list(map(float, r.split())) for r in re.findall(r"\[([-\d.e ]+)\]", out)]
     rows = [r for r in rows if len(r) == 3]
+    if len(rows) < 2 and wait:
+        time.sleep(1.0)
+        return rover_pose(name, wait)
     if len(rows) < 2:
         sys.exit(f"no pose for '{name}' from 'gz model -p':\n{out}")
     (x, y, z), (_, _, yaw) = rows[0], rows[1]
@@ -65,9 +69,9 @@ def cover(name, seconds):
     mx, my, mz = lidar["mount"][:3]
     half = max(2 * lidar["range"][0], 0.05)      # m from the lidar to each side of the box
     print("waiting until the rover stands still (on its dock or at a close-up) ...", flush=True)
-    last = rover_pose(name)
+    last = rover_pose(name, wait=True)
     while True:
-        x, y, z, yaw = rover_pose(name)
+        x, y, z, yaw = rover_pose(name, wait=True)
         turn = abs(math.remainder(yaw - last[3], 2 * math.pi))
         if math.hypot(x - last[0], y - last[1]) < 0.01 and turn < math.radians(1):
             break
