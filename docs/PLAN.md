@@ -183,7 +183,8 @@ works in any layout. At every scan:
     it waits up to 2 x the 2 s hold for `sure`, else the stop is recorded "not sure of its
     place" with no picture.
   - `lost`: `rover_pilot` stops the rover (its state says "lost"); the dispatch stops where the
-    rover is, and a person checks it.
+    rover is, and a person checks it. A Nav2 goal under way is cancelled at once (Nav2 and its
+    recoveries would go on trying).
   - While `unsure` (not while `lost`), `localization_check` asks AMCL to update without motion
     (`request_nomotion_update`, once a second). While lost the scan does not fit the map, and
     AMCL forced to use it moves to a wrong place. A lost rover becomes sure again when its scan
@@ -203,6 +204,10 @@ works in any layout. At every scan:
   pose 0.70 m and 6 deg to a wall. There the box's points were on the wall: "sure" for 55 s
   while 0.7 m off. Both causes are fixed above (the footprint left out; AMCL not pushed while
   lost).
+- Tested (2026-12-18, gen1, `tools/break_place.py`): the lidar covered for 30 s on the dock:
+  lost after 1.4 s, lost all the time, sure 2.5 s after the cover was taken off, AMCL 0.00 m
+  off. The rover turned 90 deg by hand while driving: lost ("20 % of the points on the map's
+  walls") and it stood still, but the dispatch waited for Nav2's goal: now cancelled at once.
 - Not done: a kidnapped rover finds its place again (global localization, step R items 1 and
   2); the drone's part of step L (MOLA's match quality, with step 5e). A rover moved more than
   0.6 m (the slide's reach) but still on walls reads `unsure`, not `lost`: it then drives on
