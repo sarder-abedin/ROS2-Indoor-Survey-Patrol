@@ -13,6 +13,13 @@ Three measures, at every lidar scan, all from the map, the lidar and the rover's
             flat: the scan cannot tell where the rover is along it.
   spread    AMCL's own spread (2 sigma, the larger axis). Only an estimate from AMCL's settings,
             so it is used only along a direction the scan cannot fix.
+  turn      the scan turned round the lidar (best_turn()): every heading TURN_MIN_DEG or more
+            from AMCL's, in TURN_STEP_DEG steps. When the scan fits clearly better turned
+            (share_sure or more, and turn_margin more than at AMCL's heading), AMCL's heading
+            is wrong: lost. Run 2026-12-18 (the rover turned 90 deg by hand): 40 % at AMCL's
+            heading, so only unsure; the rover drove on 28 s while AMCL was 2 to 7.6 m and
+            90 deg off. Where the scan fits as well turned (a symmetric aisle, a square room)
+            nothing is clearly better, and the check says nothing.
 
 Three states:
 
@@ -39,6 +46,8 @@ The limits (limits()) come from hardware.yaml, not from a run:
   share_sure, share_lost: PROPOSALS (0.5 and 0.25), not from the sensor or the size: how much of
                 what the lidar sees is on the map depends on what was moved since the survey
                 (people, pallets). The run logs the share, so the limits can be checked.
+  turn_margin   PROPOSAL (0.25, the gap between share_lost and share_sure): how much better a
+                turned scan must fit to call AMCL's heading wrong
 A state gets worse when its reason holds for hold_s, and better when it holds for back_s: one
 scan blurred in a fast turn does not stop the rover, one good scan does not start it again.
 """
@@ -53,6 +62,10 @@ SURE, UNSURE, LOST = "sure", "unsure", "lost"
 RANK = {SURE: 0, UNSURE: 1, LOST: 2}
 OCCUPIED = 65                 # map_server's trinary map: 100 occupied, 0 free, -1 unknown
 DIRECTIONS = 8                # slid along every 22.5 deg: an aisle is at most 11.25 deg from one
+TURN_STEP_DEG = 5             # the scan turned in these steps (best_turn)
+# the scan turned from this far from AMCL's heading: a smaller heading error lowers the share,
+# which the share limits catch
+TURN_MIN_DEG = 15
 
 
 def limits(hw, resolution_m):
@@ -66,6 +79,7 @@ def limits(hw, resolution_m):
         "min_points": max(1, int(lidar["samples"]) // 10),
         "share_sure": 0.5,
         "share_lost": 0.25,
+        "turn_margin": 0.25,
         "hold_s": 1.0,
         "back_s": 2.0,
         "scan_timeout_s": 1.0,
@@ -154,12 +168,32 @@ def pinning(points, tight, origin_xy, resolution_m, tight_m, keep_away_m, min_po
     return out
 
 
-def judge(share, points, spread, pins, lim):
+def best_turn(points, centre_xy, near, origin_xy, resolution_m):
+    """(turn_deg, share) of the best fit of the scan (points N x 2, map frame) turned round
+    centre_xy (the lidar at AMCL's pose) by TURN_MIN_DEG .. 360 - TURN_MIN_DEG; None without
+    points."""
+    if not len(points):
+        return None
+    turns = np.radians(np.arange(TURN_MIN_DEG, 360 - TURN_MIN_DEG + 1, TURN_STEP_DEG))
+    c, s = np.cos(turns)[:, None], np.sin(turns)[:, None]
+    dx, dy = points[:, 0] - centre_xy[0], points[:, 1] - centre_xy[1]
+    turned = np.stack([centre_xy[0] + c * dx - s * dy, centre_xy[1] + s * dx + c * dy], axis=-1)
+    shares = on_cells(turned, near, origin_xy, resolution_m).mean(axis=1)
+    i = int(np.argmax(shares))
+    deg = round(math.degrees(turns[i]))
+    return (deg - 360 if deg > 180 else deg), float(shares[i])
+
+
+def judge(share, points, spread, pins, lim, turn=None):
     """(state, reason) of one scan. spread None: AMCL has not reported one yet. pins: pinning()
-    of this scan."""
+    of this scan; turn: best_turn() of it."""
     if points < lim["min_points"]:
         return LOST, f"the lidar sees almost nothing beyond the rover's footprint ({points} " \
                      f"points, fewer than {lim['min_points']})"
+    if turn is not None and turn[1] >= lim["share_sure"] \
+            and turn[1] - share >= lim["turn_margin"]:
+        return LOST, f"the scan fits {turn[1]:.0%} turned {turn[0]:+.0f} deg and {share:.0%} " \
+                     f"at AMCL's heading: AMCL's heading is wrong"
     if share < lim["share_lost"]:
         return LOST, f"{share:.0%} of the lidar's points on the map's walls (lost below " \
                      f"{lim['share_lost']:.0%})"

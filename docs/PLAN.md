@@ -168,6 +168,11 @@ works in any layout. At every scan:
   the count has a narrow peak: the scan fixes the position along it, and the peak's middle is
   how far AMCL's pose is off. Where walls only run along it (a long aisle seen from its middle,
   an open hall), the count stays flat: the scan cannot fix the position along it.
+- **Turn**: the scan is turned round the lidar, every 5 deg from 15 deg off AMCL's heading.
+  When it fits clearly better turned (50 % or more, and 25 % more than at AMCL's heading),
+  AMCL's heading is wrong: `lost`. Where it fits as well turned (a symmetric aisle), nothing is
+  clearly better and the check says nothing. The 25 % is a proposal (the gap between the lost
+  and sure limits).
 - **Spread**: AMCL's 2 sigma (larger axis). It is AMCL's own estimate from its settings, not a
   measurement, so it is used only along a direction the scan cannot fix.
 - `sure`: at least 50 % on walls, and the position known within `keep_away`, by the scan in
@@ -208,6 +213,11 @@ works in any layout. At every scan:
   lost after 1.4 s, lost all the time, sure 2.5 s after the cover was taken off, AMCL 0.00 m
   off. The rover turned 90 deg by hand while driving: lost ("20 % of the points on the map's
   walls") and it stood still, but the dispatch waited for Nav2's goal: now cancelled at once.
+  Turned again at another place: 40 % on walls, so only `unsure`; the rover drove on 28 s while
+  AMCL was 2 to 7.6 m and 90 deg off (AMCL then found the place by itself). Hence the turn test
+  above. On the true layouts (gen1 to gen3, 2259 poses, perfect scans): the right pose is never
+  called lost; turned 30, 45 or 90 deg: lost at 100 % of the poses (17 to 79 % before); turned
+  180 deg: 95 to 100 % (the rest look the same turned round).
 - Not done: a kidnapped rover finds its place again (global localization, step R items 1 and
   2); the drone's part of step L (MOLA's match quality, with step 5e). A rover moved more than
   0.6 m (the slide's reach) but still on walls reads `unsure`, not `lost`: it then drives on
