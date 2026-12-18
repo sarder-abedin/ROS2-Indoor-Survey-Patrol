@@ -8,10 +8,14 @@ next to AMCL (launch/rover_localization.launch.py). The rules: survey_patrol/loc
   out  localization/state    std_msgs/String (latched)  sure, unsure, lost. rover_pilot stops the
                              rover while lost; the dispatcher takes a close-up only when sure
   calls
-       request_nomotion_update  std_srvs/Empty  AMCL's: once a second while not sure. AMCL
-                             updates only after the rover moved (update_min_d), and a rover
-                             stopped because it is lost does not move: without this it could
-                             never become sure again
+       request_nomotion_update  std_srvs/Empty  AMCL's: once a second while unsure. AMCL
+                             updates only after the rover moved (update_min_d); a rover standing
+                             unsure would wait for nothing. Not while lost: the scan does not
+                             fit the map then, and AMCL forced to use it moves to a wrong place
+                             (run 20261218_101632: a box over the lidar, AMCL moved 0.7 m and the
+                             points on the box looked like a wall). A lost rover becomes sure
+                             again when its scan fits the map at AMCL's pose (the cover is
+                             taken off), else a person must check it
 
 Each change of state is one log line with its reason; every 10 s a line with the share of the
 lidar's points on the walls, how often the scan fixed the place in every direction, and AMCL's
@@ -89,7 +93,8 @@ class LocalizationCheck(Node):
             f"sliding it at {self.lim['tight_m']:.2f} m; or by AMCL's spread along a direction "
             f"the scan cannot fix); lost below "
             f"{self.lim['share_lost']:.0%}, under {self.lim['min_points']} points, or no scan "
-            f"for {self.lim['scan_timeout_s']:g} s")
+            f"for {self.lim['scan_timeout_s']:g} s; points inside the rover's footprint "
+            f"({2 * self.lim['body'][3]:.2f} x {2 * self.lim['body'][4]:.2f} m) left out")
 
     def on_amcl(self, msg):
         self.spread = L.spread_m(msg.pose.covariance)
@@ -118,7 +123,7 @@ class LocalizationCheck(Node):
     def place(self, msg, tf):
         t, q = tf.transform.translation, tf.transform.rotation
         points = L.scan_in_map(msg.ranges, msg.angle_min, msg.angle_increment, msg.range_min,
-                               msg.range_max, (t.x, t.y, yaw_of(q)))
+                               msg.range_max, (t.x, t.y, yaw_of(q)), self.lim["body"])
         share = L.share_on_walls(points, self.near, self.origin, self.res)
         pins = L.pinning(points, self.tight, self.origin, self.res, self.lim["tight_m"],
                          self.lim["keep_away_m"], self.lim["min_points"])
@@ -141,7 +146,8 @@ class LocalizationCheck(Node):
             self.update(L.LOST)
 
     def ask_amcl(self):
-        if self.hold is not None and self.hold.state != L.SURE and self.nomotion.service_is_ready():
+        unsure = self.hold is not None and self.hold.state == L.UNSURE
+        if unsure and self.nomotion.service_is_ready():
             self.nomotion.call_async(Empty.Request())
 
     def update(self, state):

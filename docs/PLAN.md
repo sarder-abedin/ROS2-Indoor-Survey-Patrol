@@ -148,11 +148,17 @@ along the aisles (`tools/aisle_check.py`). Then on the real rover in step X3.
 - Run on gen1 (SURVEY=1, 2026-12-17): the rover map lies on the true warehouse (94% of its wall
   cells within 0.10 m; the rover's own SLAM map had 81%); AMCL 0.05 m off at the end.
 
-**As built (step L, the rover; 2026-12-17, changed after the first gen1 run):**
+**As built (step L, the rover; 2026-12-17, changed after the first gen1 run and after the
+covered-lidar test):**
 `localization_check` runs next to AMCL (`survey_patrol/localization.py` has the rules, without
 ROS). Everything comes from the map, the lidar and the rover's size (`hardware.yaml`), so it
 works in any layout. At every scan:
 
+- **Own footprint**: points inside the rover's footprint (Nav2's hard limit: the body plus the
+  position margin, `hardware.lidar_body`) are left out. No wall can be there, so such a point is
+  the rover itself (its mast, the pan-tilt) or something on the lidar (a cover, dirt). AMCL
+  leaves them out too (`laser_min_range`: the largest circle round the lidar inside the
+  footprint, `hardware.lidar_min_range`).
 - **On walls**: the scan is placed at AMCL's pose (at the scan's own time) and the share of its
   points within `near_m` of a wall is counted (`near_m` = 3 x the lidar's noise + one map cell
   + `keep_away`).
@@ -166,7 +172,8 @@ works in any layout. At every scan:
   measurement, so it is used only along a direction the scan cannot fix.
 - `sure`: at least 50 % on walls, and the position known within `keep_away`, by the scan in
   every direction or, along a direction the scan cannot fix, by AMCL's spread. `lost`: below
-  25 % on walls, fewer points than a tenth of the lidar's beams (blocked or broken lidar), or no
+  25 % on walls, fewer points beyond the footprint than a tenth of the lidar's beams (blocked or
+  broken lidar), or no
   scan for 1 s. `unsure` otherwise. A state gets worse after 1 s, better after 2 s.
 - The 50 % and 25 % are proposals (they depend on how much was moved since the survey, not on
   the sensor or the size); the log gives the measured share every 10 s, to check them.
@@ -177,8 +184,10 @@ works in any layout. At every scan:
     place" with no picture.
   - `lost`: `rover_pilot` stops the rover (its state says "lost"); the dispatch stops where the
     rover is, and a person checks it.
-  - While not sure, `localization_check` asks AMCL to update without motion
-    (`request_nomotion_update`, once a second).
+  - While `unsure` (not while `lost`), `localization_check` asks AMCL to update without motion
+    (`request_nomotion_update`, once a second). While lost the scan does not fit the map, and
+    AMCL forced to use it moves to a wrong place. A lost rover becomes sure again when its scan
+    fits the map at AMCL's pose (the cover is taken off); else a person must check it.
 - `truth_check` logs the state with its error, and counts the seconds `sure` while more than
   0.5 m off (in the simulation only; this must stay 0).
 - `tools/where_sure.py` shows, for a layout, where the scan alone fixes the rover's place: 69 %,
@@ -189,6 +198,11 @@ works in any layout. At every scan:
   unsure). At pump_2 the true error was 0.014 m, but the spread took 70 s standing still to
   shrink, and the dispatch gave up after 60 s. The scan there fixes the place in every
   direction, so the new rule is sure at once.
+- Why it changed again (run 20261218_101632, `tools/break_place.py cover`: a box 6 cm round the
+  lidar on the dock): lost after 2 s, then AMCL, asked to update on the box's points, moved its
+  pose 0.70 m and 6 deg to a wall. There the box's points were on the wall: "sure" for 55 s
+  while 0.7 m off. Both causes are fixed above (the footprint left out; AMCL not pushed while
+  lost).
 - Not done: a kidnapped rover finds its place again (global localization, step R items 1 and
   2); the drone's part of step L (MOLA's match quality, with step 5e). A rover moved more than
   0.6 m (the slide's reach) but still on walls reads `unsure`, not `lost`: it then drives on

@@ -32,6 +32,10 @@ The limits (limits()) come from hardware.yaml, not from a run:
                 not bring the body to a wall
   min_points    a tenth of the lidar's beams: fewer, and the scan tells nothing (a blocked lidar;
                 a direction with fewer points that leave the walls when slid is not fixed)
+  body          the rover's footprint seen from the lidar (hardware.lidar_body): points inside
+                it are left out. They cannot be walls (Nav2 keeps the footprint clear), and
+                counted at a wrong pose next to a wall they looked like walls: run
+                20261218_101632, a box over the lidar, AMCL moved 0.7 m and the scan said sure
   share_sure, share_lost: PROPOSALS (0.5 and 0.25), not from the sensor or the size: how much of
                 what the lidar sees is on the map depends on what was moved since the survey
                 (people, pallets). The run logs the share, so the limits can be checked.
@@ -42,6 +46,8 @@ scan blurred in a fast turn does not stop the rover, one good scan does not star
 import math
 
 import numpy as np
+
+from survey_patrol import hardware
 
 SURE, UNSURE, LOST = "sure", "unsure", "lost"
 RANK = {SURE: 0, UNSURE: 1, LOST: 2}
@@ -63,6 +69,7 @@ def limits(hw, resolution_m):
         "hold_s": 1.0,
         "back_s": 2.0,
         "scan_timeout_s": 1.0,
+        "body": hardware.lidar_body(hw),
     }
 
 
@@ -85,11 +92,18 @@ def share_on_walls(points, near, origin_xy, resolution_m):
     return float(on_cells(points, near, origin_xy, resolution_m).mean()) if len(points) else 0.0
 
 
-def scan_in_map(ranges, angle_min, angle_increment, range_min, range_max, pose):
-    """The scan's points (N x 2) in the map frame; pose: the lidar's (x, y, yaw) in the map."""
+def scan_in_map(ranges, angle_min, angle_increment, range_min, range_max, pose, body=None):
+    """The scan's points (N x 2) in the map frame; pose: the lidar's (x, y, yaw) in the map.
+    body (limits()["body"]): the points inside the rover's own footprint are left out."""
     r = np.asarray(ranges, dtype=float)
     a = angle_min + angle_increment * np.arange(len(r))
     ok = np.isfinite(r) & (r >= range_min) & (r <= range_max)
+    if body is not None:
+        mx, my, myaw, fx, fy = body
+        lx, ly = np.where(ok, r, 0.0) * np.cos(a), np.where(ok, r, 0.0) * np.sin(a)
+        bx = mx + lx * math.cos(myaw) - ly * math.sin(myaw)
+        by = my + lx * math.sin(myaw) + ly * math.cos(myaw)
+        ok &= (np.abs(bx) > fx) | (np.abs(by) > fy)
     x, y, yaw = pose
     return np.stack([x + r[ok] * np.cos(a[ok] + yaw), y + r[ok] * np.sin(a[ok] + yaw)], axis=1)
 
@@ -144,8 +158,8 @@ def judge(share, points, spread, pins, lim):
     """(state, reason) of one scan. spread None: AMCL has not reported one yet. pins: pinning()
     of this scan."""
     if points < lim["min_points"]:
-        return LOST, f"the lidar sees almost nothing ({points} points, fewer than " \
-                     f"{lim['min_points']})"
+        return LOST, f"the lidar sees almost nothing beyond the rover's footprint ({points} " \
+                     f"points, fewer than {lim['min_points']})"
     if share < lim["share_lost"]:
         return LOST, f"{share:.0%} of the lidar's points on the map's walls (lost below " \
                      f"{lim['share_lost']:.0%})"

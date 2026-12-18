@@ -199,8 +199,13 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
   unknown things round the rover, but not a covered lidar. `cover` now puts a box a few cm round
   the lidar itself, once the rover stands still (run 20261218_101632: box at 10:16:57 on the
   dock; lost at 10:16:59; at 10:17:02 "rover: lost ... the dispatch stops, the rover stands
-  still"). Open: at 10:17:03 the state was "sure" again (100 % of the points on walls) while
-  the box was still on: being checked.
+  still"). But at 10:17:03 the state was "sure" again with the box still on: `truth_check` said
+  AMCL 0.70 m and 6 deg off, "sure while more than 0.5 m off: 55.5 s". Cause: while lost the
+  check asked AMCL to update; AMCL fitted the box's points (6 cm away) to a wall and moved there,
+  and at that pose the points were on the wall. Run 20261218_102451 (box on before the dispatch
+  started) stayed lost for all 30 s: 450 of 450 beams under 0.2 m. Fixed in general: points
+  inside the rover's footprint are left out by the check and by AMCL (`laser_min_range`, from
+  hardware.yaml); AMCL is asked to update only while unsure, not while lost.
 - 2026-12-17, step L, first run on gen1 (20261217_141841): the dispatch stopped at pump_2,
   although the rover stood 0.014 m from its true place. The rule needed AMCL's spread within
   0.20 m; after a 28 m aisle it was 1.2 m and took 70 s standing still to shrink. AMCL's spread
@@ -803,12 +808,15 @@ Newest first:
 
 ### Next step
 
-0. Step L, the last check: `./run WAREHOUSE=gen1 SURVEY=0`; while the rover drives, in a second
-   terminal `python3 tools/break_place.py move 0 0 90` (turns the rover 90 deg in place). Within
-   2 s the state must leave "sure". Done: the normal run (every asset, docked, sure while more
-   than 0.5 m off 0.0 s). The covered lidar (`python3 tools/break_place.py cover`): lost, the
-   dispatch stops, the rover stands still, but "sure" again 4 s later with the box still on:
-   being checked.
+0. Step L, the last checks: `git pull`, `./run setup`. In a second terminal start the block
+   below, then `./run WAREHOUSE=gen1 SURVEY=0`. The box goes on once the rover is sure on its
+   dock, for 30 s. It must say "-> lost" within 2 s, stay lost while covered, say "-> sure"
+   within 3 s after "box removed", and `grep "AMCL error" ~/survey_logs/latest/odom_rover.log`
+   must end with "sure while more than 0.5 m off: 0.0 s".
+   `T0=$(date +%s); until grep -h "localization: unsure -> sure" ~/survey_logs/latest/map_rover.log 2>/dev/null | awk -F'[][]' -v t=$T0 '$6+0 >= t' | grep -q .; do sleep 0.5; done; python3 tools/break_place.py cover 30`
+   Then, while the rover drives: `python3 tools/break_place.py move 0 0 90` (turned 90 deg in
+   place): within 2 s the state must leave "sure". Done: the normal run (every asset, docked,
+   sure while more than 0.5 m off 0.0 s).
    Before (done): step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
    must stay on its dock while the drone flies. After the landing the rover tab says the
    `shared:` lines, a `start_place:` line and "AMCL on .../shared/rover_map.yaml at x ...", then

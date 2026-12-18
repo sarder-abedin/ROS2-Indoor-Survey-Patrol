@@ -55,7 +55,7 @@ def look(true_pose, believed_pose, size=ROOM, spread=0.05):
     near = L.near_walls(cells, w, h, RES, li["near_m"])
     tight = L.near_walls(cells, w, h, RES, li["tight_m"])
     ranges, a0, da = scan_from(*true_pose, size=size)
-    points = L.scan_in_map(ranges, a0, da, 0.05, 12.0, believed_pose)
+    points = L.scan_in_map(ranges, a0, da, 0.05, 12.0, believed_pose, li["body"])
     share = L.share_on_walls(points, near, (-BORDER, -BORDER), RES)
     pins = L.pinning(points, tight, (-BORDER, -BORDER), RES, li["tight_m"], li["keep_away_m"],
                      li["min_points"])
@@ -113,6 +113,32 @@ def test_a_blocked_lidar_is_lost():
     assert L.judge(0.0, 0, 0.05, [], lim())[0] == L.LOST
 
 
+def test_a_covered_lidar_is_lost_even_where_its_points_look_like_a_wall():
+    """Run 20261218_101632: a box 6 cm round the lidar; AMCL, forced to update on it, moved its
+    pose 0.7 m to a wall, and there the box's points were on the wall: "sure" for 55 s."""
+    cells, w, h = room()
+    li = lim()
+    near = L.near_walls(cells, w, h, RES, li["near_m"])
+    ranges, a0, da = [0.06] * 450, -math.pi, 2 * math.pi / 450
+    at_wall = (0.1, 3.0, 0.0)                                # AMCL's wrong pose, by a wall
+    seen = L.scan_in_map(ranges, a0, da, 0.03, 12.0, at_wall)
+    assert L.share_on_walls(seen, near, (-BORDER, -BORDER), RES) == 1.0   # it looks fine
+    points = L.scan_in_map(ranges, a0, da, 0.03, 12.0, at_wall, li["body"])
+    assert len(points) == 0                                  # all on the rover's footprint
+    state, why = L.judge(0.0, len(points), 0.05, [], li)
+    assert state == L.LOST and "beyond the rover's footprint" in why
+
+
+def test_the_footprint_left_out_comes_from_the_hardware_file():
+    hw = hardware.load()
+    mx, my, _, fx, fy = hardware.lidar_body(hw)
+    assert [fx, fy] == hardware.footprint(hw)[0]
+    assert hardware.lidar_min_range(hw) == round(min(fx - abs(mx), fy - abs(my)), 3) > 0
+    # a point just outside the footprint is kept: a wall can be there
+    pts = L.scan_in_map([fx + 0.02], 0.0, 0.0, 0.03, 12.0, (-mx, -my, 0.0), lim()["body"])
+    assert len(pts) == 1
+
+
 def test_the_spread_is_two_sigma_of_the_larger_axis():
     cov = [0.0] * 36
     cov[0], cov[7] = 0.04, 0.01            # sigma 0.2 m along x, 0.1 m along y
@@ -135,6 +161,10 @@ def test_the_rover_stops_while_lost_and_takes_close_ups_only_when_sure():
     read = lambda *p: open(os.path.join(REPO, *p)).read()      # noqa: E731
     launch = read("src", "survey_patrol_bringup", "launch", "rover_localization.launch.py")
     assert 'executable="localization_check"' in launch
+    assert '"laser_min_range": hardware.lidar_min_range(' in launch     # AMCL leaves it out too
+    check = read("src", "survey_patrol", "survey_patrol", "localization_check.py")
+    assert "self.hold.state == L.UNSURE" in check          # AMCL is not pushed while lost
+    assert 'self.lim["body"]' in check
     pilot = read("src", "survey_patrol", "survey_patrol", "rover_pilot.py")
     assert "if self.odometry and not self.lost:" in pilot
     dispatcher = read("src", "survey_patrol", "survey_patrol", "dispatcher.py")

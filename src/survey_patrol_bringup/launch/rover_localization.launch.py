@@ -22,7 +22,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
-from survey_patrol import sim_clock
+from survey_patrol import hardware, sim_clock
 
 NS = "rover"
 
@@ -44,8 +44,10 @@ def _nodes(context):
     return [
         Node(package="nav2_map_server", executable="map_server", name="map_server", namespace=NS,
              output="screen", parameters=[nav2, map_params, common]),
+        # laser_min_range: AMCL leaves out what is on the rover (hardware.lidar_min_range)
         Node(package="nav2_amcl", executable="amcl", name="amcl", namespace=NS, output="screen",
-             parameters=[nav2, pose_params, common]),
+             parameters=[nav2, pose_params, common,
+                         {"laser_min_range": hardware.lidar_min_range(hardware.load())}]),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager",
              name="lifecycle_manager_localization", namespace=NS, output="screen",
              parameters=[common, {"autostart": True, "bond_timeout": 0.0,

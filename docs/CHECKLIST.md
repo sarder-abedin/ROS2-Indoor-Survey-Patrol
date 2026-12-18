@@ -18,7 +18,7 @@ Updated with every pull request.
 | U | The Waveshare UGV Rover in simulation, from `hardware.yaml`, driven on `cmd_vel` | [x] | [x] gen1, run 20261217_125753 |
 | P | The rover's wide-angle camera on its pan-tilt; the dispatcher aims it | [x] | [x] gen1: all 3 close-ups centred (after PR #72) |
 | R | The rover makes no map; it finds its place with AMCL on the map made from the drone's survey | [x] from the dock | [x] gen1 SURVEY=1: map 94% within 0.10 m, AMCL 0.05 m |
-| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: normal run passed; covered lidar: lost and stopped, but sure again after 4 s with the lidar still covered (to explain); the moved rover to test |
+| L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [ ] gen1: normal run passed; covered lidar: AMCL moved 0.7 m and the check said sure (fixed, to run again); the moved rover to test |
 | G3 | Emergency stop (collision monitor) on both robots | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
@@ -50,7 +50,8 @@ Updated with every pull request.
 - [x] `tools/where_sure.py`: where the scan alone fixes the place (gen1 69 %, gen2 73 %, gen3 76 %)
 - [x] `truth_check` scores the state against the truth
 - [x] Run: a normal gen1 dispatch stays sure (no stop): every asset, docked, sure while more than 0.5 m off 0.0 s
-- [ ] Run: its lidar covered (`tools/break_place.py cover`): lost, the dispatch stops, the rover stands still (run 20261218_101632: yes, but "sure" again 4 s later with the box still on: to explain)
+- [x] Points inside the rover's footprint left out (the check and AMCL); AMCL not pushed while lost
+- [ ] Run: its lidar covered (`tools/break_place.py cover`): lost, stays lost while covered, sure again when uncovered, "sure while more than 0.5 m off" 0.0 s
 - [ ] Run: the rover moved in Gazebo (`tools/break_place.py move 0 0 90`): the state leaves sure within 2 s
 - [x] `tools/break_place.py`: the forced failures (a box round the lidar; move or turn the rover)
 - [ ] The drone's part (MOLA's match quality, step 5e)

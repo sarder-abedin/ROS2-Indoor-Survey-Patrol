@@ -7,6 +7,8 @@ real robots.
     hardware.drone_sdf(hw, text)    the drone's Gazebo model from its template (model.sdf.in)
     hardware.rover_sdf(hw, text)    the rover's Gazebo model from its template (model.sdf.in)
     hardware.footprint(hw)          the rover's footprint for Nav2: its body and the margin
+    hardware.lidar_body(hw)         that footprint as the rover's 2D lidar sees it (step L)
+    hardware.lidar_min_range(hw)    AMCL's laser_min_range: the circle inside the footprint
     hardware.nav2_params(...)       a Nav2 settings file with the robot's size and limits
     hardware.drivers(hw, machine)   the real sensors' `ros2 launch` arguments, and what is missing
     hardware.real_link(hw, machine) MAVROS's fcu_url and PX4's system id on the real drone
@@ -438,6 +440,23 @@ def footprint(hw):
     x = round(float(body["length"]) / 2 + float(body["position_margin"]), 4)
     y = round(float(body["width"]) / 2 + float(body["position_margin"]), 4)
     return [[x, y], [x, -y], [-x, -y], [-x, y]]
+
+
+def lidar_body(hw):
+    """The rover's footprint (footprint()) as its 2D lidar sees it: (x, y, yaw) of the lidar on
+    base_link, then the footprint's half length and half width. No wall can be inside the
+    footprint (Nav2 keeps it clear), so a lidar point there is the rover itself (its mast, the
+    pan-tilt) or something on the lidar (a cover, dirt): not the building."""
+    (mx, my, _), (_, _, myaw) = mount(hw, "rover.lidar_2d")
+    fx, fy = footprint(hw)[0]
+    return (mx, my, myaw, fx, fy)
+
+
+def lidar_min_range(hw):
+    """AMCL's laser_min_range: the largest circle round the lidar inside the footprint (AMCL
+    takes a radius, not a rectangle), so AMCL too leaves out what is on the rover."""
+    mx, my, _, fx, fy = lidar_body(hw)
+    return round(max(0.0, min(fx - abs(mx), fy - abs(my))), 3)
 
 
 def camera_lens(hw, robot):
