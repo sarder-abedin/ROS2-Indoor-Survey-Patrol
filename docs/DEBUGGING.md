@@ -104,13 +104,13 @@ One file for each part:
 | `bridge_drone.log`, `bridge_rover.log` | ros_gz_bridge | "Creating GZ->ROS Bridge" lines: which Gazebo topic goes to which ROS topic |
 | `link_drone.log` | MAVROS (the drone only: the rover has no PX4) | the link to PX4 |
 | `slam_drone.log` | the drone's SLAM, EKF, slam_to_px4 | "Node not found", SLAM against PX4's position |
-| `flight_drone.log` | the drone's Nav2 and pilot | take-off, landing, holds |
+| `flight_drone.log` | the drone's Nav2, its emergency stop (collision monitor) and pilot | take-off, landing, holds; `grep collision_monitor`: "Robot to ..." (step G3) |
 | `survey_drone.log` | explore_lite, the survey, the recording (SURVEY=1 only) | frontiers, "survey done", the saved map |
 | `slam_drone.log` (truth_check) | the drone's true-pose check | `grep truth_check`: how far the SLAM pose is from Gazebo's (section 12) |
 | `odom_rover.log` | the rover's EKF, wheel_odometry, scan_odometry, truth_check | the rover's odometry and its position error (sections 4, 5) |
 | `map_rover.log` | the rover's map frame: with SURVEY=1 it waits for the drone's survey, builds the rover map, finds the rover's place (start_place); then map_server + AMCL and localization_check (step L) | the `shared:` and `start_place:` lines, "The shared map FAILED", "AMCL on ... at x" (section 12); `grep "localization:"`: sure / unsure / lost and why, the share on walls every 10 s (points inside the rover's footprint left out) |
 | `shared_map.log` | `python -m screening.shared_map` | shared-map errors (section 12) |
-| `drive_rover.log` | the rover's Nav2 (one component container) and rover_pilot | goals, behaviors (spin, drive_on_heading), the pilot's mode |
+| `drive_rover.log` | the rover's Nav2 and its emergency stop (collision monitor), in one component container, and rover_pilot | goals, behaviors (spin, drive_on_heading), the pilot's mode; `grep collision_monitor`: "Robot to ..." (step G3) |
 | `readiness.log` | the readiness check | which part is not ready yet |
 | `mission.log` | the ground PC's part: screening, the hand-over to the rover, the report | the same lines as the scenario tab (section 3) |
 | `dispatch_rover.log` | the rover's dispatch (`survey_patrol dispatcher`) | the visits, the close-ups, "Nav2 did not move the rover", the way back to the dock |
@@ -149,6 +149,23 @@ In each log a line starts with the node's name and level, e.g.
   something is truly near the rover. `Exceeded time allowance`: the turn did not finish in time;
   the rover turned too slowly or not at all. Lines with `drone.behavior_server` are the drone's;
   ignore them for the rover.
+
+### `grep -h "collision_monitor" ~/survey_logs/latest/drive_rover.log ~/survey_logs/latest/flight_drone.log | grep -v "Possible reasons" | tail -20`
+
+- **When:** a robot slows down or stops with no reason in the other logs, or after
+  `tools/break_place.py block` (step G3).
+- **Output:**
+  ```
+  [rover.collision_monitor]: Robot to approach for 0.500000 seconds away from collision
+  [rover.collision_monitor]: Robot to continue normal operation
+  ```
+- **How to read it:** the emergency stop between Nav2 and the pilot. `Robot to approach`: an
+  object is in the robot's way; the speed is cut, to 0 at the zone round the body. `Robot to
+  continue normal operation`: the way is clear again. `Robot to stop due to invalid source`: no
+  new lidar data for 0.5 s (5 lidar periods), or no transform from the lidar to the robot: look
+  at the lidar (`ros2 topic hz /rover/scan`, `/drone/points`) and at the odometry. Many of these
+  in a normal run mean the lidar data arrive late (a busy computer). An `ERROR` at the start
+  (a parameter) means the bringup failed: `nav2_watch` then says which server is not active.
 
 ### `grep rover_pilot ~/survey_logs/latest/drive_rover.log | tail -20`
 

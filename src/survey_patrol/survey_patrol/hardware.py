@@ -10,6 +10,7 @@ real robots.
     hardware.lidar_body(hw)         that footprint as the rover's 2D lidar sees it (step L)
     hardware.lidar_min_range(hw)    AMCL's laser_min_range: the circle inside the footprint
     hardware.nav2_params(...)       a Nav2 settings file with the robot's size and limits
+    hardware.collision_monitor(...) the emergency stop's settings (Nav2's collision monitor, G3)
     hardware.drivers(hw, machine)   the real sensors' `ros2 launch` arguments, and what is missing
     hardware.real_link(hw, machine) MAVROS's fcu_url and PX4's system id on the real drone
     hardware.real_problems(...)     what stops `./run real <machine>` (step S2)
@@ -46,8 +47,10 @@ REQUIRED = {
     "drone.body.width_with_props": "positive",
     "drone.body.position_margin": "not_negative",
     "drone.body.keep_away": "not_negative",
+    "drone.body.height": "positive",
     "drone.limits.speed": "positive",
     "drone.limits.yaw_rate": "positive",
+    "drone.limits.braking": "positive",
     "drone.lidar_3d.mount": "mount",
     "drone.lidar_3d.rate": "positive",
     "drone.lidar_3d.horizontal_samples": "count",
@@ -80,6 +83,7 @@ REQUIRED = {
     "rover.body.keep_away": "not_negative",
     "rover.limits.speed": "positive",
     "rover.limits.yaw_rate": "positive",
+    "rover.limits.braking": "positive",
     "rover.lidar_2d.mount": "mount",
     "rover.lidar_2d.rate": "positive",
     "rover.lidar_2d.samples": "count",
@@ -190,7 +194,20 @@ def problems(hw):
         # MOLA gets only the lidar's height (LIDAR_POSE_Z, drone_slam.launch.py)
         out.append(f"drone.lidar_3d.mount = {lidar!r}: only a lidar straight above base_link, "
                    "level and facing forward, is supported now ([0, 0, z, 0, 0, 0])")
-    return out + rover_problems(hw)
+    return out + rover_problems(hw) + stop_zone_problems(hw)
+
+
+def stop_zone_problems(hw):
+    """The emergency stop's zone (collision_monitor) must lie inside Nav2's hard limit: else Nav2
+    plans paths that the emergency stop then blocks, and the robot stands still for good."""
+    out = []
+    for robot, lidar in (("drone", "lidar_3d"), ("rover", "lidar_2d")):
+        margin, needed = hw[robot]["body"]["position_margin"], stop_margin(hw, robot)
+        if margin < needed:
+            out.append(f"{robot}.body.position_margin = {margin:g}: must be at least "
+                       f"3 x {robot}.{lidar}.noise ({needed:g} m), the emergency stop's zone "
+                       "round the body (step G3)")
+    return out
 
 
 def rover_problems(hw):
@@ -471,6 +488,75 @@ def robot_radius(hw, robot):
     shelf must still be able to plan its way out."""
     body = hw[robot]["body"]
     return body["width_with_props"] / 2 + body["position_margin"]
+
+
+def stop_margin(hw, robot):
+    """The emergency stop's zone round the body: 3 x the lidar's noise (1 sigma), so a reading
+    of something the body touches always falls inside it."""
+    lidar = hw[robot]["lidar_3d" if robot == "drone" else "lidar_2d"]
+    return round(3 * float(lidar["noise"]), 4)
+
+
+def _box(x, y):
+    """A rectangle round base_link, half length x and half width y, as Nav2 writes polygons."""
+    x, y = round(x, 4), round(y, 4)
+    return str([[x, y], [x, -y], [-x, -y], [-x, y]])
+
+
+def collision_monitor(hw, robot):
+    """The emergency stop (step G3): ROS parameters for Nav2's collision monitor (Nav2 1.5.3).
+    It sits between Nav2 and the robot's pilot (cmd_vel_nav -> cmd_vel) and reads the lidar
+    directly, not the map or the position, so it works when the position is wrong.
+
+    One zone, "body": the robot's outline plus stop_margin(), action "approach". The monitor
+    moves the outline ahead along the commanded speed; when it would reach a lidar point within
+    time_before_collision, the speed is scaled down (to distance / time_before_collision), and
+    to 0 at the zone. A move away from something close is not held back.
+      time_before_collision = top speed / braking: the monitor never asks for harder braking
+                              than the robot can give (hardware.yaml limits.braking)
+      exclusion zone "self"  = the outline itself: a lidar point inside it is the robot (the
+                              rover's pan-tilt, the drone's props) or something on the lidar
+                              (step L calls that lost); it can never be a wall
+      source_timeout        = 5 lidar periods (0.5 s at 10 Hz): a busy computer can deliver a
+                              scan late; with no new scan for longer the monitor stops the robot
+      min_points            = 3: one or two stray readings do not stop the robot
+    The drone's source is the 3D lidar's points between its lowest and highest part (body.height
+    below the lidar's top to stop_margin above it), so it sees what the 2D slice misses."""
+    body, limits = hw[robot]["body"], hw[robot]["limits"]
+    margin = stop_margin(hw, robot)
+    lidar = hw[robot]["lidar_3d" if robot == "drone" else "lidar_2d"]
+    params = {
+        "base_frame_id": f"{robot}/base_link",
+        "odom_frame_id": f"{robot}/odom",
+        "cmd_vel_in_topic": "cmd_vel_nav",
+        "cmd_vel_out_topic": "cmd_vel",
+        "state_topic": "collision_monitor_state",
+        "transform_tolerance": 0.5,
+        "source_timeout": round(5.0 / float(lidar["rate"]), 3),
+        "base_shift_correction": True,
+        "polygons": ["body"],
+        "body.action_type": "approach",
+        "body.time_before_collision": round(float(limits["speed"]) / float(limits["braking"]), 3),
+        "body.min_points": 3,
+        "self.enabled": True,
+    }
+    if robot == "rover":
+        x, y = float(body["length"]) / 2, float(body["width"]) / 2
+        params.update({"body.type": "polygon", "body.points": _box(x + margin, y + margin),
+                       "self.type": "polygon", "self.points": _box(x, y),
+                       "observation_sources": ["scan"], "scan.type": "scan",
+                       "scan.topic": "scan", "scan.exclusion_zones": ["self"]})
+    else:
+        radius = float(body["width_with_props"]) / 2
+        (_, _, top), _ = mount(hw, "drone.lidar_3d")
+        params.update({"body.type": "circle", "body.radius": round(radius + margin, 4),
+                       "self.type": "circle", "self.radius": round(radius, 4),
+                       "observation_sources": ["points"], "points.type": "pointcloud",
+                       "points.topic": "points", "points.exclusion_zones": ["self"],
+                       "points.min_height": round(top - float(body["height"]), 4),
+                       "points.max_height": round(top + margin, 4),
+                       "points.min_range": float(lidar["range"][0])})
+    return params
 
 
 def nav2_params(text, hw, robot):

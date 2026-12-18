@@ -1,9 +1,10 @@
 """The drone's pilot (step 2): take-off, Nav2's speed commands to PX4 at a fixed height, landing.
 The logic is flight.Pilot; this node only moves messages.
 
-  in   cmd_vel                       geometry_msgs/TwistStamped  Nav2's controller (Nav2 1.5.3
-                                     publishes it stamped: enable_stamped_cmd_vel is true by
-                                     default, nav2_util/twist_publisher.hpp)
+  in   cmd_vel                       geometry_msgs/TwistStamped  Nav2's controller, through the
+                                     emergency stop (Nav2's collision monitor, step G3; Nav2
+                                     1.5.3 publishes it stamped: enable_stamped_cmd_vel is true
+                                     by default, nav2_util/twist_publisher.hpp)
        slam/px4_agrees               std_msgs/Bool  slam_to_px4: PX4 flies on the SLAM pose
        mavros/state                  mavros_msgs/State  armed, mode
        mavros/local_position/pose    geometry_msgs/PoseStamped  PX4's position and heading

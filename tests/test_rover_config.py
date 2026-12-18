@@ -86,7 +86,8 @@ def test_rover_launches_have_no_bond_and_no_tf_remap():
     # rover_drive's lifecycle manager is in the Nav2 container (survey_patrol/nav2_container.py)
     container = open(os.path.join(BRINGUP, "..", "survey_patrol", "survey_patrol",
                                   "nav2_container.py")).read()
-    assert '"bond_timeout": 0.0' in container and "remappings" not in container
+    assert '"bond_timeout": 0.0' in container and '"/tf"' not in container
+    assert container.count("remappings=") == 1 and '("cmd_vel", "cmd_vel_nav")' in container
     for name in ("rover_localization.launch.py", "rover_drive.launch.py"):
         text = open(os.path.join(BRINGUP, "launch", name)).read()
         assert '"bond_timeout": 0.0' in text or "nav2_container.container(" in text, name

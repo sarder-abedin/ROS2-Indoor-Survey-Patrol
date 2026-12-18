@@ -4,6 +4,7 @@ import io
 
 import pytest
 
+import break_place
 import ci_local
 import log_view
 import weights
@@ -70,3 +71,14 @@ def test_ci_localizes_colcon_and_python():
 
 def test_ci_last_result():
     assert ci_local.last_result("x\n==== 12 passed in 1.0s ====\n") == "12 passed in 1.0s"
+
+
+def test_break_place_measures_the_gap_between_the_robot_and_the_box():
+    # step G3: the block test's verdict (no touch) comes from this gap
+    body = {"length": 0.3, "width": 0.25, "width_with_props": 0.7}
+    box = (1.0, 0.0, 0.0, 0.1, 0.4)                 # 0.2 m thick, across the way, 1 m ahead
+    assert break_place.gap_to_box("rover", body, (0, 0, 0), box) == pytest.approx(0.75)
+    turned = break_place.gap_to_box("rover", body, (0, 0, 1.5708), box)   # sideways: 0.125
+    assert turned == pytest.approx(0.775, abs=1e-3)
+    assert break_place.gap_to_box("drone", body, (0, 0, 0), box) == pytest.approx(0.55)
+    assert break_place.gap_to_box("rover", body, (0.8, 0, 0), box) == 0.0

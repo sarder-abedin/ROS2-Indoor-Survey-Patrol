@@ -62,7 +62,9 @@ def test_flight_launch_has_no_bond_and_no_tf_remap():
     container = open(os.path.join(BRINGUP, "..", "survey_patrol", "survey_patrol",
                                   "nav2_container.py")).read()
     assert "nav2_container.container(" in text and '"bond_timeout": 0.0' in container
-    assert "remappings" not in text and "remappings" not in container  # lesson 6: no /tf remap
+    # lesson 6: no /tf remap; the one remap sends Nav2's speeds to the emergency stop (G3)
+    assert "remappings" not in text and '"tf"' not in container and '"/tf"' not in container
+    assert container.count("remappings=") == 1 and '("cmd_vel", "cmd_vel_nav")' in container
 
 
 def test_slice_is_at_the_flying_height():
