@@ -170,5 +170,6 @@ def test_the_rover_stops_while_lost_and_takes_close_ups_only_when_sure():
     dispatcher = read("src", "survey_patrol", "survey_patrol", "dispatcher.py")
     assert "if reached and not self.sure_here():" in dispatcher    # each close-up
     assert dispatcher.count("self.not_lost()") >= 2                # each goal, each escape
+    assert 'done.done() or self.located == "lost"' in dispatcher    # lost while driving
     setup = read("src", "survey_patrol", "setup.py")
     assert "localization_check = survey_patrol.localization_check:main" in setup

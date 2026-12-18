@@ -103,8 +103,8 @@ def move(name, dx, dy, deg):
     req = (f'name: "{name}" position {{ x: {x + dx} y: {y + dy} z: {z + 0.02} }} '
            f'orientation {{ z: {math.sin(yaw / 2)} w: {math.cos(yaw / 2)} }}')
     gz("set_pose", "gz.msgs.Pose", req)
-    print(f"rover moved from ({x:.2f}, {y:.2f}) to ({x + dx:.2f}, {y + dy:.2f}),"
-          f" turned {deg:+.0f} deg")
+    print(f"{time.strftime('%H:%M:%S')} rover moved from ({x:.2f}, {y:.2f})"
+          f" to ({x + dx:.2f}, {y + dy:.2f}), turned {deg:+.0f} deg")
 
 
 def main():

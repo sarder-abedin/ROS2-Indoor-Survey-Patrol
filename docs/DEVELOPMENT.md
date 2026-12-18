@@ -193,6 +193,10 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-18, step L: the covered lidar now passes (lost after 1.4 s, all 30 s, sure 2.5 s after,
+  AMCL 0.00 m off). The rover turned 90 deg by hand while driving: lost and stood still, but
+  the dispatcher waited for Nav2's goal (no "a person must check it", Nav2 kept trying). The
+  dispatcher now cancels the goal as soon as the rover is lost and stops the dispatch.
 - 2026-12-18, step L, forced failures: `tools/break_place.py`. First tries with walls 0.7 m
   round the rover gave "unsure", not "lost": the walls stood next to racks or a column, so
   about 30 % of the points were within 0.28 m of the map's walls. That is the right answer for
@@ -808,15 +812,11 @@ Newest first:
 
 ### Next step
 
-0. Step L, the last checks: `git pull`, `./run setup`. In a second terminal start the block
-   below, then `./run WAREHOUSE=gen1 SURVEY=0`. The box goes on once the rover is sure on its
-   dock, for 30 s. It must say "-> lost" within 2 s, stay lost while covered, say "-> sure"
-   within 3 s after "box removed", and `grep "AMCL error" ~/survey_logs/latest/odom_rover.log`
-   must end with "sure while more than 0.5 m off: 0.0 s".
-   `T0=$(date +%s); until grep -h "localization: unsure -> sure" ~/survey_logs/latest/map_rover.log 2>/dev/null | awk -F'[][]' -v t=$T0 '$6+0 >= t' | grep -q .; do sleep 0.5; done; python3 tools/break_place.py cover 30`
-   Then, while the rover drives: `python3 tools/break_place.py move 0 0 90` (turned 90 deg in
-   place): within 2 s the state must leave "sure". Done: the normal run (every asset, docked,
-   sure while more than 0.5 m off 0.0 s).
+0. Step L, the last check: `git pull`, `./run setup`, `./run WAREHOUSE=gen1 SURVEY=0`. When the
+   rover drives to its first asset, in a second terminal: `python3 tools/break_place.py move 0 0
+   90` (it prints the time). Within 2 s of that time the log must say "sure -> lost" (or
+   unsure), and `mission.log` must say "rover: lost ... the dispatch stops" at the same moment;
+   the rover stands still. Done: the normal run and the covered lidar.
    Before (done): step R: `git pull`, `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to the end. The rover
    must stay on its dock while the drone flies. After the landing the rover tab says the
    `shared:` lines, a `start_place:` line and "AMCL on .../shared/rover_map.yaml at x ...", then

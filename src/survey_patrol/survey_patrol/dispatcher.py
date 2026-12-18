@@ -187,8 +187,14 @@ class Dispatcher(Node):
         if not handle.accepted:
             return None, "the goal was rejected"
         done = handle.get_result_async()
-        if not self.wait(done.done, timeout_s):
+        # a rover lost while driving: Nav2's goal is cancelled at once (rover_pilot has already
+        # stopped it; Nav2 would go on trying, its recoveries too) and the dispatch stops
+        # (2026-12-18, the rover turned by hand: it stood still, but the dispatch waited)
+        finished = self.wait(lambda: done.done() or self.located == "lost", timeout_s)
+        if not done.done():
             handle.cancel_goal_async()
+            if finished:
+                raise Lost()
             return None, f"not done after {timeout_s:.0f} s"
         return done.result().status, done.result().result
 
