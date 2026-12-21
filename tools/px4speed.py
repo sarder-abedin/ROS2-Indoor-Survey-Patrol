@@ -5,7 +5,8 @@ A diagnosis aid for docs/PLAN.md 0.5b, V1 (the drone flew at twice the speed Nav
 then hit a rack). Run it with the PX4 virtual environment, times in Gazebo seconds (as in
 drone_truth.csv; PX4's log uses the same clock in the simulation):
 
-    .venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot FROM_S TO_S [STEP_S]
+    .venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot FROM_S TO_S [STEP_S] \
+        [--truth RUN/drone_truth.csv]
 
 or with a .ulg file in place of the PX4 folder. It prints, every STEP_S (0.25 s):
   asked    the speed in PX4's setpoint (trajectory_setpoint: drone_pilot's velocity command)
@@ -14,6 +15,11 @@ or with a .ulg file in place of the PX4 folder. It prints, every STEP_S (0.25 s)
            between two of its samples in that time; at the speeds flown here a step is a few cm
   PX4-EV   the distance between PX4's position and the SLAM position
   resets   PX4's position resets (a reset moves PX4's position at once)
+  age ms   how old the SLAM position was when PX4 got it (timestamp - timestamp_sample)
+  ratio    PX4's test ratio of the SLAM position (estimator_innovation_test_ratios ev_hpos):
+           above 1, PX4 refuses the sample and flies on its own estimate
+  used     1 when PX4 fuses the SLAM position (estimator_status_flags cs_ev_pos)
+  true     the true speed (simulation only, with --truth: drone_truth.csv, same clock)
 Then the largest of each, and what they show.
 """
 import glob
@@ -25,7 +31,7 @@ import numpy as np
 from pyulog import ULog
 
 TOPICS = ["trajectory_setpoint", "vehicle_local_position", "vehicle_visual_odometry",
-          "vehicle_attitude"]
+          "vehicle_attitude", "estimator_innovation_test_ratios", "estimator_status_flags"]
 
 
 def drone_log(where):
@@ -80,7 +86,27 @@ def tilt_deg(data, t):
     return math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (x * x + y * y)))))
 
 
-def rows(data, t0, t1, step):
+def truth_speed(path):
+    """{sim s: true speed} from drone_truth.csv (simulation only)."""
+    import csv
+    out = {}
+    with open(path) as handle:
+        for row in csv.DictReader(handle):
+            try:
+                out[float(row["t"])] = float(row["true_speed"])
+            except (KeyError, ValueError):
+                pass
+    return out
+
+
+def nearest(table, t, within=0.3):
+    if not table:
+        return float("nan")
+    key = min(table, key=lambda k: abs(k - t))
+    return table[key] if abs(key - t) <= within else float("nan")
+
+
+def rows(data, t0, t1, step, truth=None):
     t = t0
     while t <= t1 + 1e-9:
         asked = math.hypot(at(data, "trajectory_setpoint", "velocity[0]", t),
@@ -94,7 +120,13 @@ def rows(data, t0, t1, step):
         yield {"t": t, "asked": asked, "flown": flown, "ev_step": ev_step(data, t, t + step),
                "px4_ev": math.hypot(px4[0] - ev[0], px4[1] - ev[1]),
                "resets": at(data, "vehicle_local_position", "xy_reset_counter", t),
-               "tilt": tilt_deg(data, t)}
+               "tilt": tilt_deg(data, t),
+               "age": (at(data, "vehicle_visual_odometry", "timestamp", t)
+                       - at(data, "vehicle_visual_odometry", "timestamp_sample", t)) / 1e3,
+               "ratio": max(at(data, "estimator_innovation_test_ratios", "ev_hpos[0]", t),
+                            at(data, "estimator_innovation_test_ratios", "ev_hpos[1]", t)),
+               "used": at(data, "estimator_status_flags", "cs_ev_pos", t),
+               "true": nearest(truth or {}, t)}
         t += step
 
 
@@ -104,23 +136,30 @@ def largest(table, key):
 
 
 def main():
-    if len(sys.argv) not in (4, 5):
+    args = sys.argv[1:]
+    truth = None
+    if "--truth" in args:
+        i = args.index("--truth")
+        truth = truth_speed(args[i + 1])
+        del args[i:i + 2]
+    if len(args) not in (3, 4):
         sys.exit(__doc__)
-    t0, t1 = float(sys.argv[2]), float(sys.argv[3])
-    step = float(sys.argv[4]) if len(sys.argv) == 5 else 0.25
-    path = drone_log(sys.argv[1])
+    t0, t1 = float(args[1]), float(args[2])
+    step = float(args[3]) if len(args) == 4 else 0.25
+    path = drone_log(args[0])
     print("drone log:", path)
     data = read(path)
     frame = data.get("vehicle_visual_odometry", {}).get("pose_frame")
     if frame is not None and len(frame):
         print("SLAM position frame (pose_frame): %d (1 = NED, as PX4's own position; 2 = FRD: "
               "PX4-EV is then not a distance)" % int(frame[0]))
-    table = list(rows(data, t0, t1, step))
-    print("  sim s | asked m/s | flown m/s | EV step m | PX4-EV m | resets | tilt deg")
+    table = list(rows(data, t0, t1, step, truth))
+    print("  sim s | asked m/s | flown m/s | true m/s | EV step m | PX4-EV m | age ms | ratio |"
+          " used | resets | tilt deg")
     for r in table:
-        print("%7.2f | %9.2f | %9.2f | %9.3f | %8.2f | %6.0f | %8.1f"
-              % (r["t"], r["asked"], r["flown"], r["ev_step"], r["px4_ev"], r["resets"],
-                 r["tilt"]))
+        print("%7.2f | %9.2f | %9.2f | %8.2f | %9.3f | %8.2f | %6.0f | %5.2f | %4.0f | %6.0f |"
+              " %8.1f" % (r["t"], r["asked"], r["flown"], r["true"], r["ev_step"], r["px4_ev"],
+                          r["age"], r["ratio"], r["used"], r["resets"], r["tilt"]))
     print("largest:")
     for key, what in (("asked", "asked speed"), ("flown", "flown speed"),
                       ("ev_step", "step of the SLAM position"), ("px4_ev", "PX4 to SLAM")):
@@ -130,6 +169,9 @@ def main():
     resets = [r["resets"] for r in table if not math.isnan(r["resets"])]
     if resets:
         print(f"  PX4 position resets in the time: {resets[-1] - resets[0]:.0f}")
+    print("PX4-EV growing while 'used' is 1 and 'ratio' is below 1: PX4 takes the SLAM position "
+          "but trusts its own estimate more (the SLAM noise PX4 is told, or the age). 'used' 0 or "
+          "'ratio' above 1: PX4 refuses the SLAM position and flies on its IMU alone.")
     print("read it so: flown above asked with no step of the SLAM position: PX4 does not follow "
           "its setpoint (its speed control). A step of the SLAM position (or a reset) just before "
           "the speed rises: PX4 flies to catch up with a jump of the SLAM pose. Asked above the "

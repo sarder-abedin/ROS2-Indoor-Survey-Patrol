@@ -205,3 +205,15 @@ def test_both_px4_readers_watch_for_the_race():
         body = text[text.index("def watch_px4"):]
         assert "self.destroy_subscription(self.px4_sub)" in body, name
         assert callback in body, name
+
+
+def test_px4_gets_molas_own_pose_and_strays_no_more_than_the_margin():
+    # docs/PLAN.md 0.5b, V1: map -> base_link moves with PX4's own velocity between MOLA poses;
+    # sent to PX4 it told PX4 its own motion back. MOLA's pose only, at MOLA's moment.
+    text = read("src", "survey_patrol", "survey_patrol", "slam_to_px4.py")
+    send = text[text.index("def send"):text.index("def on_px4")]
+    assert "lookup_transform(self.mola_map, self.mola_base" in send
+    assert "self.map_frame, self.base_frame" not in text
+    launch = read("src", "survey_patrol_bringup", "launch", "drone_slam.launch.py")
+    assert '"keep_distance_m": float(HW[NS]["body"]["position_margin"])' in launch
+    assert '"mola_base_frame": MOLA_BASE_FRAME' in launch

@@ -1,10 +1,12 @@
 """The drone's flight logic (survey_patrol/flight.py) and the scenario's map lines, without ROS.
 These prove the logic does what was meant; only a real run proves that the drone flies."""
 import math
+
+import pytest
 from types import SimpleNamespace
 
 from survey_patrol import flight
-from survey_patrol.flight import Agreement, Pilot, body_to_local, known_area_m2, yaw_of
+from survey_patrol.flight import Agreement, Pilot, PoseHistory, body_to_local, known_area_m2, yaw_of
 from survey_patrol.readiness import MapGrowth
 
 
@@ -165,3 +167,14 @@ def test_holds_then_lands_when_px4_stops_following_slam():
     assert p.tick(13.9)[0][0] == "hold"          # 9.9 s: still holding
     assert p.tick(14.0) == (None, "land") and p.state == "landing"
     assert any("landing" in line for line in p.take_lines())
+
+
+def test_pose_history_gives_the_pose_at_the_slam_moment():
+    h = PoseHistory(keep_s=2.0, within_s=0.1)
+    assert h.at(0.0) is None
+    for i in range(30):                                  # 30 a second, moving 0.5 m/s
+        h.add(i / 30, (0.5 * i / 30, 0.0, 0.0))
+    assert h.at(0.5)[0] == pytest.approx(0.25, abs=0.01)  # not the newest pose (0.48 m)
+    assert h.at(5.0) is None                             # nothing near that moment
+    h.add(4.0, (2.0, 0.0, 0.0))
+    assert h.at(0.5) is None                             # older than keep_s: gone

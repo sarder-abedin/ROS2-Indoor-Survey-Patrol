@@ -36,7 +36,9 @@ drone:
     width_with_props: 0.70                  # guess: measure across the propeller tips
     position_margin: 0.10                   # choice: for the position error; with the props it
                                             # is Nav2's hard limit (robot_radius). At least 3 x
-                                            # lidar_3d.noise: the emergency stop's zone (G3)
+                                            # lidar_3d.noise: the emergency stop's zone (G3).
+                                            # Also how far PX4's position may stray from the
+                                            # SLAM pose before the pilot holds (PLAN 0.5b, V1)
     keep_away: 0.40                         # choice: Nav2 keeps this much further away, as a
                                             # cost only (inflation), so a drone that ends up
                                             # close can still plan its way out

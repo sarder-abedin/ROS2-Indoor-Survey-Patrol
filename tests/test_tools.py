@@ -1,6 +1,7 @@
 """log_view, weights and the local CI runner."""
 import hashlib
 import io
+import math
 
 import pytest
 
@@ -111,14 +112,16 @@ def test_px4speed_reads_asked_and_flown_speed_and_the_slam_step():
         "vehicle_local_position": {"timestamp": us, "vx": np.full(5, 0.6), "vy": np.full(5, 0.8),
                                    "x": np.zeros(5), "y": np.zeros(5),
                                    "xy_reset_counter": np.zeros(5)},
-        "vehicle_visual_odometry": {"timestamp": us,
+        "vehicle_visual_odometry": {"timestamp": us, "timestamp_sample": us - 30_000,
                                     "position[0]": np.array([0, 0.01, 0.02, 0.52, 0.53]),
                                     "position[1]": np.zeros(5)},
         "vehicle_attitude": {"timestamp": us, "q[0]": np.ones(5), "q[1]": np.zeros(5),
                              "q[2]": np.zeros(5), "q[3]": np.zeros(5)},
     }
-    table = list(px4speed.rows(data, 0.0, 0.4, 0.2))
+    table = list(px4speed.rows(data, 0.0, 0.4, 0.2, {0.0: 1.2, 1.0: 1.3}))
     assert [round(r["t"], 1) for r in table] == [0.0, 0.2, 0.4]
     assert table[0]["asked"] == pytest.approx(0.5) and table[0]["flown"] == pytest.approx(1.0)
     assert px4speed.largest(table, "ev_step")["t"] == pytest.approx(0.2)   # the 0.5 m jump
     assert table[1]["ev_step"] == pytest.approx(0.5) and table[0]["tilt"] == pytest.approx(0.0)
+    assert table[0]["age"] == pytest.approx(30.0) and table[0]["true"] == pytest.approx(1.2)
+    assert math.isnan(table[2]["true"]) and math.isnan(table[0]["ratio"])   # no data: NaN

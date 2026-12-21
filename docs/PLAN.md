@@ -243,10 +243,40 @@ The design errors (none is specific to this map):
 
 | # | Error | Fix (step) |
 |---|---|---|
-| V1 | Unknown why PX4 flew twice the commanded speed (hypothesis: PX4 chases MOLA's position jumps) | A tool reads PX4's log: asked speed, flown speed, the position PX4 was given and its jumps. Decide V3 from it. |
+| V1 | Unknown why PX4 flew twice the commanded speed (hypothesis: PX4 chases MOLA's position jumps) | A tool reads PX4's log (`tools/px4speed.py`). Found: not a jump. PX4 was sent its own motion back between MOLA poses, and the pilot allowed a 0.6 m gap where Nav2 keeps 0.10 m. Fix: MOLA's own pose to PX4; the gap limited to the position margin. Built. |
 | V2 | `position_margin` (0.10 m) is a guess; MOLA's measured error reached 0.15 m in turns | The margin from measured errors: MOLA's error (95 %) in turns + PX4's tracking error, from the runs' truth files; `hardware.py` refuses a margin below the measured value |
 | V3 | Nothing keeps the speed (and so the error) down in turns, near objects, or when the position is unsure | From V1: limit the speed where the error grows (turns, close to solids) and/or smooth what PX4 is given. Nav2's speed limit topic exists (`speed_limit`) |
 | V4 | A survey that ended because the drone lost its position is used anyway | The survey writes why it stopped (`survey/result.yaml`); the mission stops (no shared map, no screening, no dispatch, no report) and its tab says why. Built. |
+
+V1, first result (run 20261221_133258, sim 146 to 160 s, `tools/px4speed.py`): PX4 flew the
+speed it was asked (0.35 to 0.50 m/s) by its own estimate, and the SLAM position had no jump
+before the contact (steps of 0.013 to 0.05 m between samples). But from 155.75 s, in the turn
+round the rack end, PX4's own position slid away from the SLAM position: 0.01 m, then 0.10 m at
+156.0 s, 0.45 m at 157.5 s. PX4's speed estimate (0.22 to 0.49 m/s) was lower than the true
+speed (0.7 to 0.97 m/s), so PX4 flew faster than it knew. So the cause is not a jump of the
+SLAM pose: PX4's estimator did not follow the SLAM position in the turn. Open: does PX4 refuse
+the samples (test ratio above 1), or take them with too little weight, or are they too old?
+The tool now prints these (age, ratio, used, true speed). This is not map specific: any turn
+can do it, on the real drone too, and the pilot's check (PX4 more than its limit from the SLAM
+pose for 10 s) is too slow for it.
+
+V1, second result (sim 154 to 159 s, with PX4's estimator columns): PX4 used every SLAM
+sample (cs_ev_pos 1), its test ratio stayed below 0.34 (it refused none), and each sample was
+49 ms old (not late). So PX4 took the samples, but they did not pull it back. The cause is in
+our design, verified in the code: slam_to_px4 sent drone/map -> drone/base_link 30 times a
+second. Between two MOLA poses (about 10 a second) that transform moves with
+drone/odom -> drone/base_link, which robot_localization makes from PX4's own velocity. So two
+samples of three told PX4 its own motion back, and when PX4's speed estimate fell behind the
+true speed, the samples fell behind with it. A second error: the pilot held only when PX4 was
+0.6 m from the SLAM pose (keep_distance_m, a guess), but Nav2 keeps only 0.10 m of room for a
+position error (position_margin). The gap passed 0.10 m at 156.0 s, 2 s before the contact.
+
+V1 fix (built, not yet run): slam_to_px4 sends MOLA's own pose (drone/mola_map ->
+drone/mola_base_link), once per MOLA pose, with the time its scan was taken. It compares it
+with PX4's pose at that same moment, and PX4 may stray from it by no more than the position
+margin (hardware.yaml drone.body.position_margin): past that the pilot holds (and lands after
+10 s). This holds for any building and for the real drone (its SLAM pose goes to PX4 the same
+way).
 
 Order: V4 (no data needed) and V1 (the tool), then V2 and V3 from V1's numbers. Each is tested
 with a gen1 to gen3 run; the target: no contact (`near_solid` gap above 0) and the error

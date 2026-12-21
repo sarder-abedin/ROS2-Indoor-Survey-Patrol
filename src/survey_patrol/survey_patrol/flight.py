@@ -48,6 +48,28 @@ def body_to_local(vx, vy, yaw):
     return c * vx - s * vy, s * vx + c * vy
 
 
+class PoseHistory:
+    """PX4's poses of the last keep_s seconds, by the time they arrived: the pose at the moment
+    of a SLAM pose (its stamp is when its lidar scan was taken, some tens of ms before it is
+    known). Comparing the two at the same moment keeps the drone's motion out of the gap."""
+
+    def __init__(self, keep_s=2.0, within_s=0.1):
+        self.keep_s, self.within_s = keep_s, within_s
+        self.poses = []                # (t, pose), oldest first
+
+    def add(self, t, pose):
+        self.poses.append((t, pose))
+        while self.poses and t - self.poses[0][0] > self.keep_s:
+            self.poses.pop(0)
+
+    def at(self, t):
+        """The pose nearest to t, or None if none is within within_s of it."""
+        if not self.poses:
+            return None
+        near_t, pose = min(self.poses, key=lambda item: abs(item[0] - t))
+        return pose if abs(near_t - t) <= self.within_s else None
+
+
 class Agreement:
     """PX4's own position (x, y, yaw) stays within distance_m / yaw_rad of the SLAM pose for
     hold_s in a row: then PX4 uses the SLAM pose. After that, the looser keep_distance_m /
