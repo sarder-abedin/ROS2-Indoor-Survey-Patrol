@@ -90,3 +90,11 @@ def test_break_place_reads_the_body_sizes_it_uses_from_hardware_yaml():
     assert float(break_place.body_of("rover")["length"]) > 0
     body = {**break_place.body_of("drone"), **break_place.body_of("rover")}
     assert break_place.gap_to_box("drone", body, (0, 0, 0), (5, 0, 0, 0.1, 0.4)) > 0
+
+
+def test_break_place_counts_a_drone_above_the_box_as_clear():
+    body = break_place.body_of("drone")
+    box = (0, 0, 0, 0.1, 0.4)
+    # right over the box in plan view: touching at its height, clear 1.5 m above it
+    assert break_place.gap_3d("drone", body, (0, 0, 0), box, 1.0, 1.0, 0.5) == 0.0
+    assert break_place.gap_3d("drone", body, (0, 0, 0), box, 2.5, 1.0, 0.5) > 0.5
