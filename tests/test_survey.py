@@ -65,6 +65,7 @@ def test_survey_full_order():
     assert actions == ["done"] and s.state == "done"
     assert "map saved: /x/survey/map.yaml" in lines
     assert any("survey is done" in line for line in lines)
+    assert s.result() == {"complete": True, "why": "no unmapped edge left (explore_lite)"}
 
 
 def test_survey_timeout_stops_exploring():
@@ -97,6 +98,25 @@ def test_survey_px4_takes_over_saves_the_map_and_stops():
     s.map_saved(True, "m.yaml")
     actions, lines = run_survey(s)
     assert actions == ["done"] and any("stopped early" in line for line in lines)
+    assert s.result() == {"complete": False, "why": "PX4 took over"}
+
+
+def test_survey_landed_early_is_not_complete():
+    # the pilot lands the drone when PX4 stops following the SLAM pose (a lost position): the
+    # map may be wrong after that moment, so the result says the survey is not complete
+    s = Survey(floor_m2=1000.0)
+    s.start(0.0)
+    s.pilot("landing")
+    assert run_survey(s)[0] == ["save_map"]
+    s.map_saved(True, "m.yaml")
+    assert s.result() == {"complete": False, "why": "the drone lands"}
+
+
+def test_survey_time_up_is_complete():
+    s = Survey(floor_m2=1000.0, timeout_s=60.0)
+    s.start(0.0)
+    run_survey(s, 60.0)
+    assert s.result()["complete"] is True
 
 
 def test_survey_ignores_late_and_repeated_events():

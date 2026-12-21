@@ -226,12 +226,38 @@ works in any layout. At every scan:
   0.6 m (the slide's reach) but still on walls reads `unsure`, not `lost`: it then drives on
   with the live lidar avoiding obstacles; the emergency stop (step G3) is the hard guard.
 
+## 0.5b Step V: the drone hit a rack (run 20261221_133258)
+
+What happened (gen1; Gazebo's truth, `drone_truth.csv`, sim time 146 to 161 s):
+
+* The drone turned round the end of rack RD at 0.97 m/s. Nav2 can ask for at most 0.58 m/s
+  (MPPI `vx_max` 0.5, `vy_max` 0.3): PX4 flew faster than it was asked.
+* MOLA's error grew from 0.03 m to 0.15 m in that turn (156 to 158 s), away from the rack. Nav2
+  saw 0.50 m to the rack face, more than its hard limit of 0.45 m (props 0.35 m +
+  `position_margin` 0.10 m). The true gap was 0.36 m: the props touched the rack.
+* The drone was thrown (true speed 2 to 5 m/s, heading +100 deg in 0.5 s). MOLA could not follow
+  (error 12.5 m); the pilot held, then landed after 10 s (correct). The mission went on with
+  the broken survey: shared map, screening, report "mission done" (wrong).
+
+The design errors (none is specific to this map):
+
+| # | Error | Fix (step) |
+|---|---|---|
+| V1 | Unknown why PX4 flew twice the commanded speed (hypothesis: PX4 chases MOLA's position jumps) | A tool reads PX4's log: asked speed, flown speed, the position PX4 was given and its jumps. Decide V3 from it. |
+| V2 | `position_margin` (0.10 m) is a guess; MOLA's measured error reached 0.15 m in turns | The margin from measured errors: MOLA's error (95 %) in turns + PX4's tracking error, from the runs' truth files; `hardware.py` refuses a margin below the measured value |
+| V3 | Nothing keeps the speed (and so the error) down in turns, near objects, or when the position is unsure | From V1: limit the speed where the error grows (turns, close to solids) and/or smooth what PX4 is given. Nav2's speed limit topic exists (`speed_limit`) |
+| V4 | A survey that ended because the drone lost its position is used anyway | The survey writes why it stopped (`survey/result.yaml`); the mission stops (no shared map, no screening, no dispatch, no report) and its tab says why. Built. |
+
+Order: V4 (no data needed) and V1 (the tool), then V2 and V3 from V1's numbers. Each is tested
+with a gen1 to gen3 run; the target: no contact (`near_solid` gap above 0) and the error
+inside the margin in every run.
+
 ## 0.6 The order from here
 
 5a (gen2, gen3) -> S1 (the hardware file, 0.9) -> C (remove unused code) -> W (the hard limit is
 the body) -> S2 (split by machine, 0.7) -> U (the UGV Rover in simulation, 0.8) -> P (the rover's
 camera on its pan-tilt) -> R
-(0.5) with L -> G3 (emergency stop, needed before any real test) -> H0 (the drone's computer
+(0.5) with L -> G3 (emergency stop, needed before any real test) -> V (the rack contact, 0.5b) -> H0 (the drone's computer
 and lidar, 0.8) -> N -> B -> F -> 5b .. 5e -> 2b, K -> G1, G2, G4 -> 6 .. 9 -> X1 .. X5 -> 10.
 
 Steps S, N, B and F need no hardware, so they are done in simulation while the hardware is

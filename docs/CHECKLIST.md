@@ -20,6 +20,7 @@ Updated with every pull request.
 | R | The rover makes no map; it finds its place with AMCL on the map made from the drone's survey | [x] from the dock | [x] gen1 SURVEY=1: map 94% within 0.10 m, AMCL 0.05 m |
 | L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [x] gen1: normal run, covered lidar, turned rover (lost 1.8 s after the turn, the dispatch stopped) |
 | G3 | Emergency stop (collision monitor) on both robots | [x] | [ ] gen1 to gen3 |
+| V | The drone hit a rack: why PX4 flew too fast; margin from measured error; speed where the error grows; stop on a lost survey | [ ] | [ ] |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
 | D | Deployment parts: discovery server, clock check, file copies (ground PC as the hub), real sites, `./run setup <machine>` | [x] | [ ] needs real machines (after H0) |
 | N | A Wi-Fi link that drops (simulated): each robot holds, lands or stops, and the mission goes on | [ ] | [ ] |
@@ -31,6 +32,15 @@ Updated with every pull request.
 | 6 .. 9 | Picture poses at their moment; asset error parts; fix the largest; train on several warehouses | [ ] | [ ] |
 | X1 .. X5 | Real tests: bench, carried by hand, rover, drone in a net, full mission | [ ] | [ ] |
 | 10 | The final test on the held-back maps | [ ] | [ ] |
+
+## V in detail (PLAN 0.5b)
+
+- [x] V4: the survey writes why it stopped (`survey/result.yaml`); the mission and the rover's map stop on a survey that did not end by itself, and say why (built, tested; not yet run)
+- [x] V1: `tools/px4speed.py`: asked vs flown speed, the position given to PX4 and its jumps (built, tested on made-up data)
+- [ ] V1 run: read the log of run 20261221_133258 (sim 146 to 160 s)
+- [ ] V2: the margin from measured errors; `hardware.py` checks it
+- [ ] V3: the speed where the error grows (from V1's result)
+- [ ] Run: gen1 to gen3, no contact, the error inside the margin
 
 ## D in detail (docs/DEPLOYMENT.md)
 

@@ -98,3 +98,27 @@ def test_break_place_counts_a_drone_above_the_box_as_clear():
     # right over the box in plan view: touching at its height, clear 1.5 m above it
     assert break_place.gap_3d("drone", body, (0, 0, 0), box, 1.0, 1.0, 0.5) == 0.0
     assert break_place.gap_3d("drone", body, (0, 0, 0), box, 2.5, 1.0, 0.5) > 0.5
+
+
+def test_px4speed_reads_asked_and_flown_speed_and_the_slam_step():
+    pytest.importorskip("pyulog")
+    import numpy as np
+    import px4speed
+    us = np.array([0, 100_000, 200_000, 300_000, 400_000])          # 0.1 s apart
+    data = {
+        "trajectory_setpoint": {"timestamp": us, "velocity[0]": np.full(5, 0.3),
+                                "velocity[1]": np.full(5, 0.4)},
+        "vehicle_local_position": {"timestamp": us, "vx": np.full(5, 0.6), "vy": np.full(5, 0.8),
+                                   "x": np.zeros(5), "y": np.zeros(5),
+                                   "xy_reset_counter": np.zeros(5)},
+        "vehicle_visual_odometry": {"timestamp": us,
+                                    "position[0]": np.array([0, 0.01, 0.02, 0.52, 0.53]),
+                                    "position[1]": np.zeros(5)},
+        "vehicle_attitude": {"timestamp": us, "q[0]": np.ones(5), "q[1]": np.zeros(5),
+                             "q[2]": np.zeros(5), "q[3]": np.zeros(5)},
+    }
+    table = list(px4speed.rows(data, 0.0, 0.4, 0.2))
+    assert [round(r["t"], 1) for r in table] == [0.0, 0.2, 0.4]
+    assert table[0]["asked"] == pytest.approx(0.5) and table[0]["flown"] == pytest.approx(1.0)
+    assert px4speed.largest(table, "ev_step")["t"] == pytest.approx(0.2)   # the 0.5 m jump
+    assert table[1]["ev_step"] == pytest.approx(0.5) and table[0]["tilt"] == pytest.approx(0.0)

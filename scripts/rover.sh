@@ -21,6 +21,7 @@ set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WHAT="${1:?usage: rover.sh odom|map|drive|dispatch}"
 cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
+
 LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}"
 RUN_SURVEY="$LOG/survey"
 # SURVEY_TIMEOUT_MIN can have a fraction (settings.py gives "30.0"): bash's $(( )) cannot read
@@ -135,7 +136,7 @@ case "$WHAT" in
             else
                 echo "The rover waits on its dock for the drone's survey (its map and recording) ..."
                 SECONDS=0
-                until [ -f "$RUN_SURVEY/map.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ]; do
+                until [ -f "$RUN_SURVEY/result.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ]; do
                     if [ "$SECONDS" -ge "$LIMIT" ]; then
                         echo "The drone's survey did not end within $LIMIT s: the rover has no map." \
                              "Look at the survey_drone lines." >&2
@@ -143,6 +144,10 @@ case "$WHAT" in
                     fi
                     sleep 5
                 done
+                if ! why="$(cfg survey_result "$RUN_SURVEY/result.yaml")"; then
+                    echo "The rover has no map: $why" >&2
+                    exit 1
+                fi
                 echo "The drone's survey is over: the rover's map from its data (all of it:" \
                      "$LOG/shared_map.log) ..."
                 map="$RUN_SURVEY/shared/rover_map.yaml"

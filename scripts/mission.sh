@@ -17,6 +17,7 @@ set -eo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG="${SURVEY_LOG_DIR:-$HOME/survey_logs/latest}"
 say() { echo "$(date +%H:%M:%S) $*"; }
+
 cfg() { python3 "$REPO/scripts/settings.py" "$@"; }
 
 if [ "${SURVEY:-0}" = 1 ]; then
@@ -56,7 +57,7 @@ if [ "${SURVEY:-0}" = 1 ] && [ -n "$REAL" ]; then
     say "mission: waiting for the drone's run (ssh $(target drone)) ..."
     DRONE_LOG="$(remote_log drone)"
     say "mission: waiting for the drone's survey to end ($DRONE_LOG) ..."
-    until remote_has drone "$DRONE_LOG/survey/map.yaml" \
+    until remote_has drone "$DRONE_LOG/survey/result.yaml" \
             && remote_has drone "$DRONE_LOG/survey/bag/metadata.yaml"; do
         if [ "$SECONDS" -ge "$limit" ]; then
             say "mission: no finished survey on the drone after $limit s: stopped"
@@ -67,6 +68,7 @@ if [ "${SURVEY:-0}" = 1 ] && [ -n "$REAL" ]; then
     say "mission: copying the drone's survey here ..."
     pull drone "$DRONE_LOG/survey" "$survey" \
         || { say "mission: the copy from the drone FAILED (ssh, Wi-Fi): stopped"; exit 1; }
+    why="$(cfg survey_result "$survey/result.yaml")" || { say "mission: STOPPED: $why"; exit 1; }
     read -r rx ry _ < <(cfg rover_start)
     say "mission: the shared map from the drone's data (all of it: $LOG/shared_map.log) ..."
     if ! (cd "$REPO" && source "$REPO/scripts/env.sh" \
@@ -84,13 +86,14 @@ elif [ "${SURVEY:-0}" = 1 ]; then
     say "mission: waiting for the survey to end (the drone tab) ..."
     SECONDS=0
     limit=$(awk -v m="${SURVEY_TIMEOUT_MIN:-30}" 'BEGIN { printf "%d", (m + 30) * 60 }')
-    until [ -f "$survey/map.yaml" ] && [ -f "$survey/bag/metadata.yaml" ]; do
+    until [ -f "$survey/result.yaml" ] && [ -f "$survey/bag/metadata.yaml" ]; do
         if [ "$SECONDS" -ge "$limit" ]; then
             say "mission: no finished survey after $limit s: stopped (look at the survey_drone lines)"
             exit 1
         fi
         sleep 5
     done
+    why="$(cfg survey_result "$survey/result.yaml")" || { say "mission: STOPPED: $why"; exit 1; }
     # the shared map (docs/PLAN.md step R): the map_rover part builds it once the drone's survey is
     # over; the screening checks the detections against its voxels, the dispatch drives on it
     say "mission: waiting for the shared map (the map_rover part) ..."

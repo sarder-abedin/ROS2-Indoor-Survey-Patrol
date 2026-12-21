@@ -29,6 +29,7 @@
     settings.py net <key>              one value of hardware.yaml's network section
     settings.py ssh <robot>            user@address of a robot's computer (scripts/transfer.sh)
     settings.py chrony <machine>       the clock settings of a real machine (./run setup)
+    settings.py survey_result <file>   exit 1 and the reason when a survey may not be used
     settings.py place                  what a run's warehouse.txt says: the warehouse, or
                                        site:<name> for a real run (SURVEY_MODE=real)
 
@@ -456,6 +457,23 @@ def load_for_run(run, path=None, environ=None):
     return load(path, overrides, environ)
 
 
+def survey_result(path):
+    """None when the survey at path (its result.yaml, written by survey_mission at its end) is
+    complete; else the reason it may not be used. A survey that did not end by itself (the
+    drone landed early: the pilot lands it when PX4 stops following the SLAM pose, a lost
+    position; or PX4 took over) may have a wrong map after that moment (docs/PLAN.md 0.5b)."""
+    try:
+        with open(path) as handle:
+            result = yaml.safe_load(handle) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        return f"no survey result ({exc})"
+    if result.get("complete") is True:
+        return None
+    return (f"the survey did not end by itself ({result.get('why', 'unknown')}): its map may "
+            "be wrong after that moment, so it is not used. Look at the flight_drone lines (a "
+            "lost position lands the drone), then run the survey again.")
+
+
 def survey_folder(map_yaml):
     """The survey folder of a map the rover drives on: <run>/survey for survey/map.yaml and for
     survey/shared/rover_map.yaml."""
@@ -563,8 +581,14 @@ def main(argv=None):
     sub.add_parser("ssh").add_argument("machine", choices=("drone", "rover"))
     sub.add_parser("chrony").add_argument("machine", choices=MACHINES)
     sub.add_parser("place")
+    sub.add_parser("survey_result").add_argument("path")
     sub.add_parser("spawn").add_argument("id", choices=("rover",))
     args = parser.parse_args(argv)
+    if args.cmd == "survey_result":
+        why = survey_result(args.path)
+        if why:
+            print(why)
+        return 1 if why else 0
     if args.cmd in ("realcheck", "drivers", "reallink", "netenv", "net", "ssh", "chrony"):
         try:
             hw = hardware.load()
