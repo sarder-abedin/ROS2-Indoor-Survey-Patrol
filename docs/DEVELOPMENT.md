@@ -855,12 +855,10 @@ Newest first:
 
 ### Next step
 
-0. Step V1: read the PX4 log of the run where the drone hit the rack (20261221_133258; the
-   drone's newest .ulg is that run's if no run came after it):
-   `git pull`, then `.venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot 146 160`.
-   If a later run came after it, give that run's .ulg file in place of the folder (`ls -lt
-   external/PX4-Autopilot/build/px4_sitl_default/rootfs/*/log/*/` lists them, newest first).
-   Send the output.
+0. Step V1, second read (PLAN 0.5b has the first result): `git pull`, then
+   `.venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot 154 159 --truth
+   ~/survey_logs/20261221_133258/drone_truth.csv` (give the .ulg file 12_33_11.ulg in place of
+   the folder if a run came after it). Send the output.
 1. Step D (deployment) needs no run in the simulation: check that the simulation still works as
    before with the G3 run below (`git pull`, `./run setup`). The real test waits for H0.
    Step G3, the emergency stop: `git pull`, `./run setup` (it installs nav2_collision_monitor),

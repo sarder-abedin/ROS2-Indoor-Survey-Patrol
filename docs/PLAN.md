@@ -248,6 +248,18 @@ The design errors (none is specific to this map):
 | V3 | Nothing keeps the speed (and so the error) down in turns, near objects, or when the position is unsure | From V1: limit the speed where the error grows (turns, close to solids) and/or smooth what PX4 is given. Nav2's speed limit topic exists (`speed_limit`) |
 | V4 | A survey that ended because the drone lost its position is used anyway | The survey writes why it stopped (`survey/result.yaml`); the mission stops (no shared map, no screening, no dispatch, no report) and its tab says why. Built. |
 
+V1, first result (run 20261221_133258, sim 146 to 160 s, `tools/px4speed.py`): PX4 flew the
+speed it was asked (0.35 to 0.50 m/s) by its own estimate, and the SLAM position had no jump
+before the contact (steps of 0.013 to 0.05 m between samples). But from 155.75 s, in the turn
+round the rack end, PX4's own position slid away from the SLAM position: 0.01 m, then 0.10 m at
+156.0 s, 0.45 m at 157.5 s. PX4's speed estimate (0.22 to 0.49 m/s) was lower than the true
+speed (0.7 to 0.97 m/s), so PX4 flew faster than it knew. So the cause is not a jump of the
+SLAM pose: PX4's estimator did not follow the SLAM position in the turn. Open: does PX4 refuse
+the samples (test ratio above 1), or take them with too little weight, or are they too old?
+The tool now prints these (age, ratio, used, true speed). This is not map specific: any turn
+can do it, on the real drone too, and the pilot's check (PX4 more than its limit from the SLAM
+pose for 10 s) is too slow for it.
+
 Order: V4 (no data needed) and V1 (the tool), then V2 and V3 from V1's numbers. Each is tested
 with a gen1 to gen3 run; the target: no contact (`near_solid` gap above 0) and the error
 inside the margin in every run.
