@@ -25,7 +25,7 @@ step 5a: MOLA gives the position, slam_toolbox is gone from the drone):
                                            height and tilt (the slice only)
     -> pointcloud_to_laserscan             a level slice at the flying height: /drone/scan
     -> flat_map (survey_patrol)            the map /drone/map, each scan at MOLA's pose
-  drone/map -> drone/base_link
+  drone/mola_map -> drone/mola_base_link (MOLA's own pose)
     -> slam_to_px4 (survey_patrol)         /drone/mavros/vision_pose/pose: PX4 fuses it
                                            (EKF2_EV_CTRL 9); /drone/slam/px4_agrees
   /drone/truth/pose (Gazebo) + the TF      simulation only (SURVEY_MODE sim)
@@ -153,7 +153,12 @@ def _nodes(context):
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node",
              namespace=NS, output="screen",
              parameters=[os.path.join(config, "ekf_drone.yaml")]),
-        Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen"),
+        # MOLA's own pose to PX4; PX4 may stray from it by no more than the position margin
+        # Nav2 keeps room for (docs/PLAN.md 0.5b, V1)
+        Node(package="survey_patrol", executable="slam_to_px4", namespace=NS, output="screen",
+             parameters=[{"mola_map_frame": MOLA_MAP_FRAME, "mola_base_frame": MOLA_BASE_FRAME,
+                          "agree_distance_m": float(HW[NS]["body"]["position_margin"]),
+                          "keep_distance_m": float(HW[NS]["body"]["position_margin"])}]),
         *mola_actions(),
         Node(package="survey_patrol", executable="mola_frames", namespace=NS, output="screen",
              parameters=[{"mola_map_frame": MOLA_MAP_FRAME, "mola_base_frame": MOLA_BASE_FRAME}]),

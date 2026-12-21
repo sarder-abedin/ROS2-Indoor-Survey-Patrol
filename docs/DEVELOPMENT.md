@@ -193,6 +193,14 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-21, step V1 fix (PLAN 0.5b), built, not yet run: the PX4 log showed that PX4 used
+  every SLAM sample, but the samples carried PX4's own motion: slam_to_px4 sent
+  drone/map -> drone/base_link, which moves with PX4's velocity between MOLA poses. Now it sends
+  MOLA's own pose (drone/mola_map -> drone/mola_base_link) once per MOLA pose, with the scan's
+  time, and compares it with PX4's pose at that moment (flight.PoseHistory). The pilot holds
+  when the two are more than the position margin apart (hardware.yaml
+  drone.body.position_margin, 0.10 m; it was 0.6 m), and lands after 10 s. `tools/px4speed.py`
+  has PX4's estimator columns and the true speed (`--truth`).
 - 2026-12-21, step V (PLAN 0.5b), V4 and V1 built, not yet run: in run 20261221_133258 the
   drone touched rack RD in a fast turn (0.97 m/s, its position 0.15 m off), lost its position
   and landed; the mission still made a map, screened it and wrote a report on it.
@@ -855,10 +863,12 @@ Newest first:
 
 ### Next step
 
-0. Step V1, second read (PLAN 0.5b has the first result): `git pull`, then
-   `.venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot 154 159 --truth
-   ~/survey_logs/20261221_133258/drone_truth.csv` (give the .ulg file 12_33_11.ulg in place of
-   the folder if a run came after it). Send the output.
+0. Step V1 fix: `git fetch -q origin claude/new-session-fllsjt && git checkout FETCH_HEAD`
+   (or `git pull` once it is in main), `./run setup`, then `./run WAREHOUSE=gen1 SURVEY=1` to
+   the end. Check: the drone takes off and explores; `grep -h "from the SLAM pose"
+   ~/survey_logs/latest/slam_drone.log | tail` has few or no lines in flight; after the run,
+   `.venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot 100 400 1 --truth
+   ~/survey_logs/latest/drone_truth.csv | tail -8`: "PX4 to SLAM" largest under 0.10 m.
 1. Step D (deployment) needs no run in the simulation: check that the simulation still works as
    before with the G3 run below (`git pull`, `./run setup`). The real test waits for H0.
    Step G3, the emergency stop: `git pull`, `./run setup` (it installs nav2_collision_monitor),

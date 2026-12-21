@@ -37,7 +37,9 @@ Updated with every pull request.
 
 - [x] V4: the survey writes why it stopped (`survey/result.yaml`); the mission and the rover's map stop on a survey that did not end by itself, and say why (built, tested; not yet run)
 - [x] V1: `tools/px4speed.py`: asked vs flown speed, the position given to PX4 and its jumps (built, tested on made-up data)
-- [ ] V1 run: read the log of run 20261221_133258 (sim 146 to 160 s)
+- [x] V1 run: read the log of run 20261221_133258: no jump of the SLAM pose; PX4 used every sample; the samples carried PX4's own motion
+- [x] V1 fix: slam_to_px4 sends MOLA's own pose at its moment; PX4 may stray from it by no more than the position margin (built, tested)
+- [ ] V1 fix run: gen1, `./run WAREHOUSE=gen1 SURVEY=1`: the drone takes off, explores, no "differ" hold in normal flight, PX4-EV under 0.10 m in turns (tools/px4speed.py)
 - [ ] V2: the margin from measured errors; `hardware.py` checks it
 - [ ] V3: the speed where the error grows (from V1's result)
 - [ ] Run: gen1 to gen3, no contact, the error inside the margin
