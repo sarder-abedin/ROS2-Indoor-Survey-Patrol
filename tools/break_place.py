@@ -121,6 +121,11 @@ BLOCK = "path_block"
 LOGS = {"rover": "drive_rover.log", "drone": "flight_drone.log"}   # the collision monitor's part
 
 
+def body_of(robot):
+    """The robot's body sizes: hardware.yaml <robot>.body."""
+    return yaml.safe_load((repo() / "hardware.yaml").read_text())[robot]["body"]
+
+
 def gap_to_box(robot, body, pose, box):
     """The smallest gap (m) between the robot's outline at pose (x, y, yaw) and the box
     (x, y, yaw, half length, half width); 0 when they overlap. The rover's outline is its body
@@ -149,7 +154,7 @@ def gap_to_box(robot, body, pose, box):
 def block(robot, ahead, seconds):
     """A solid box across the moving robot's way, `ahead` m from its outline; the smallest gap
     while it stays (see the module's docstring)."""
-    name, body = rover_name(robot), yaml.safe_load((repo() / "hardware.yaml").read_text())[robot]
+    name, body = rover_name(robot), body_of(robot)
     print(f"waiting until the {robot} drives ...", flush=True)
     last, t_last = rover_pose(name, wait=True), time.monotonic()
     while True:
