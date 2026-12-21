@@ -166,7 +166,7 @@ def test_the_rover_takes_the_latest_map_of_its_own_warehouse(tmp_path):
     s = settings.load(environ={"WAREHOUSE": "gen1"})
     assert "20261211_090000" in settings.rover_map(s, str(tmp_path))
     s = settings.load(environ={"WAREHOUSE": "gen2"})
-    with pytest.raises(SettingsError, match="no rover map of warehouse 'gen2'"):
+    with pytest.raises(SettingsError, match="no rover map of 'gen2'"):
         settings.rover_map(s, str(tmp_path))
 
 

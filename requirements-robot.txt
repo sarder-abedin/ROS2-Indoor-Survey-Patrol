@@ -1,0 +1,12 @@
+# The robots' Python libraries (./run setup drone | ./run setup rover, step 5): only what the
+# robot nodes import from pip. The YOLO detector and PyTorch run on the ground PC only
+# (requirements.txt). Same versions as requirements.txt: keep the two in step.
+# Google OR-Tools: the rover's visit order (step 6). Apache-2.0. Python 3.14 wheels.
+ortools==9.15.6755
+absl-py==2.5.1
+immutabledict==4.3.1
+pandas==3.1.2
+protobuf==6.33.6
+python-dateutil==4.0.0
+tzdata==2026.6
+typing-extensions==4.16.0

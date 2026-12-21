@@ -42,7 +42,7 @@ case "${1:-}" in
     mapcheck)   shift; exec python3 "$S/map_check.py" "$@" ;;
     shared)     shift; cd "$HERE"; exec "$S/ros.sh" python -m screening.shared_map "$@" ;;
     timing)     shift; cd "$HERE"; exec python3 -m screening.timing "$@" ;;
-    setup)      exec "$S/setup.sh" ;;
+    setup)      exec "$S/setup.sh" "${@:2}" ;;
     doctor)     exec "$S/doctor.sh" ;;
     ci)         shift; exec "$S/ros.sh" python3 "$HERE/tools/ci_local.py" "$@" ;;
     -h|--help|help) usage ;;

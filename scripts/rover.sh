@@ -118,26 +118,42 @@ case "$WHAT" in
         if [ "${SURVEY:-0}" = 1 ]; then
             # step R: the rover stands on its dock while the drone surveys; its map is made from
             # the drone's data afterwards (the rover's own SLAM slid along the aisles, P10)
-            echo "The rover waits on its dock for the drone's survey (its map and recording) ..."
-            SECONDS=0
-            until [ -f "$RUN_SURVEY/map.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ]; do
-                if [ "$SECONDS" -ge "$LIMIT" ]; then
-                    echo "The drone's survey did not end within $LIMIT s: the rover has no map." \
-                         "Look at the survey_drone lines." >&2
+            map="$RUN_SURVEY/shared/rover_map.yaml"
+            if [ "${SURVEY_MODE:-sim}" = real ]; then
+                # real machines: the ground PC builds the map from the drone's survey and copies
+                # it here (scripts/mission.sh); the drone's recording never comes to the rover
+                echo "The rover waits on its dock for its map from the ground PC ($map) ..."
+                SECONDS=0
+                until [ -f "$map" ]; do
+                    if [ "$SECONDS" -ge "$LIMIT" ]; then
+                        echo "No map from the ground PC within $LIMIT s: look at its mission" \
+                             "lines." >&2
+                        exit 1
+                    fi
+                    sleep 5
+                done
+            else
+                echo "The rover waits on its dock for the drone's survey (its map and recording) ..."
+                SECONDS=0
+                until [ -f "$RUN_SURVEY/map.yaml" ] && [ -f "$RUN_SURVEY/bag/metadata.yaml" ]; do
+                    if [ "$SECONDS" -ge "$LIMIT" ]; then
+                        echo "The drone's survey did not end within $LIMIT s: the rover has no map." \
+                             "Look at the survey_drone lines." >&2
+                        exit 1
+                    fi
+                    sleep 5
+                done
+                echo "The drone's survey is over: the rover's map from its data (all of it:" \
+                     "$LOG/shared_map.log) ..."
+                map="$RUN_SURVEY/shared/rover_map.yaml"
+                if ! (cd "$REPO" && python -m screening.shared_map "$LOG" --rover-at "$x" "$y") \
+                        >"$LOG/shared_map.log" 2>&1; then
+                    tail -n 8 "$LOG/shared_map.log"
+                    echo "The shared map FAILED (above): the rover has no map to drive on." >&2
                     exit 1
                 fi
-                sleep 5
-            done
-            echo "The drone's survey is over: the rover's map from its data (all of it:" \
-                 "$LOG/shared_map.log) ..."
-            map="$RUN_SURVEY/shared/rover_map.yaml"
-            if ! (cd "$REPO" && python -m screening.shared_map "$LOG" --rover-at "$x" "$y") \
-                    >"$LOG/shared_map.log" 2>&1; then
-                tail -n 8 "$LOG/shared_map.log"
-                echo "The shared map FAILED (above): the rover has no map to drive on." >&2
-                exit 1
+                grep -E '^shared:' "$LOG/shared_map.log" || true
             fi
-            grep -E '^shared:' "$LOG/shared_map.log" || true
             # the rover's place on that map from its lidar, near its dock (the odometry has
             # crept a little while it stood)
             echo "The rover finds its place on the map with its lidar ..."

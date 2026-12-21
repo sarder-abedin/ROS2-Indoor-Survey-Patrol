@@ -1,0 +1,26 @@
+# A real building for ./run real <machine> (docs/DEPLOYMENT.md). It takes the place of the Gazebo
+# warehouse's file: the simulation never reads it. Copy this folder for your building
+# (sites/<name>/site.yaml) and set `site: <name>` in scenario.yaml.
+#
+# THIS IS AN EXAMPLE: every place below is made up. Measure your own.
+#
+# The frame: x, y in metres on the floor, any origin and direction you choose (a corner of the
+# building is easy). The drone's map starts at the drone's dock, so the docks and the inspection
+# places must all be in this one frame.
+
+# The detector's classes, in the order it was trained with (data/dataset/data.yaml). The
+# screening names the assets with them; an inspection request must use one of them.
+classes: [pump, compressor, motor, panel, gauge, valve, extinguisher]
+
+# Where each robot starts (scenario.yaml fleet: drone on D1, rover on D4). heading_deg: the way the
+# robot faces at the start, from the x axis, anticlockwise.
+docks:
+  - {id: D1, at: [0.0, 0.0], heading_deg: 0}      # example: measure it
+  - {id: D4, at: [2.0, -1.5], heading_deg: 0}     # example: measure it
+
+# The inspection requests: what the rover goes to see after the survey. A person writes them (a
+# maintenance ticket, an alarm, a round). The screening finds the assets; a found asset of this
+# class within 1.5 m of `at` is visited, and its close-up is for a person to judge ("to review"):
+# the system takes the picture, it does not decide whether there is a fault.
+inspect:
+  - {class: pump, at: [12.0, 4.0], reason: "example: oil under the seal (ticket 0001)"}

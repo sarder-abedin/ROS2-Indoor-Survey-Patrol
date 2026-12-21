@@ -164,5 +164,18 @@ ground:
   gpu: AMD Radeon RX 9060 XT                # the user's PC; YOLO runs here
 
 network:
-  ros_discovery: not chosen                 # open (step N): Fast DDS discovery server or Zenoh
+  # Used on the real machines only (./run real <machine>, docs/DEPLOYMENT.md). The simulation runs
+  # on one PC and ignores this section. All three machines read the same file.
+  ros_discovery: discovery_server           # choice (step N): a Fast DDS discovery server on the
+                                            # ground PC; every node finds the others through it, so
+                                            # discovery needs no multicast over the Wi-Fi
+  ground_ip: 192.168.1.10                   # guess: the ground PC's address on the robots' Wi-Fi
+  subnet: 192.168.1.0/24                    # guess: the robots' network (the clock server allows it)
+  discovery_port: 11811                     # choice: Fast DDS's default port
+  ros_domain_id: 42                         # choice: keeps the mission apart from other ROS 2
+                                            # programs on the same network
+  drone_ssh: survey@192.168.1.11            # guess: user@address of the drone's computer; the ground
+                                            # PC copies files with rsync over ssh (key login)
+  rover_ssh: survey@192.168.1.12            # guess: user@address of the rover's computer
   time_source: ground                       # choice: chrony, the ground PC is the clock
+  max_clock_offset: 0.05                    # choice: s; a robot further off than this does not start

@@ -98,6 +98,13 @@ REQUIRED = {
     "rover.camera.width": "count",
     "rover.camera.height": "count",
     "rover.camera.horizontal_fov": "fov",
+    "network.ground_ip": "ipv4",
+    "network.subnet": "subnet",
+    "network.discovery_port": "port",
+    "network.ros_domain_id": "domain",
+    "network.drone_ssh": "ssh",
+    "network.rover_ssh": "ssh",
+    "network.max_clock_offset": "positive",
 }
 
 # The sensors that a ROS 2 driver gives on the real robot (step S2), and what the robot software
@@ -165,6 +172,24 @@ def _problem(kind, v):
             "must be a ROS topic name, like /drone/mavros/imu/data_raw"
     if kind == "text":
         return None if isinstance(v, str) and v.strip() else "must be a text"
+    if kind == "ipv4":
+        ok = isinstance(v, str) and re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}", v) and \
+            all(int(x) <= 255 for x in v.split("."))
+        return None if ok else "must be an IPv4 address, like 192.168.1.10"
+    if kind == "subnet":
+        ok = isinstance(v, str) and "/" in v and _problem("ipv4", v.split("/")[0]) is None \
+            and v.split("/")[1].isdigit() and 8 <= int(v.split("/")[1]) <= 30
+        return None if ok else "must be an IPv4 network, like 192.168.1.0/24"
+    if kind == "port":
+        return None if isinstance(v, int) and 1024 <= v <= 65535 else \
+            "must be a port number, 1024 .. 65535"
+    if kind == "domain":
+        # ROS 2's safe range for a domain id (ROS_DOMAIN_ID): 0 .. 101 on Linux
+        return None if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 101 else \
+            "must be a whole number, 0 .. 101"
+    if kind == "ssh":
+        return None if isinstance(v, str) and re.fullmatch(r"[a-z_][\w.-]*@[\w.-]+", v) else \
+            "must be user@address, like survey@192.168.1.11"
     if kind == "mount":
         ok = isinstance(v, list) and len(v) == 6 and all(_number(x) for x in v)
         if not ok:
@@ -309,6 +334,33 @@ def real_problems(hw, machine, exists=os.path.exists):
         out.append(f"{machine}.flight_controller.real_port: {device} is not there (is PX4 "
                    "connected? is it the right port?)")
     return out
+
+
+def network_env(hw):
+    """The environment of a real machine's ROS 2 nodes (scripts/env.sh, SURVEY_MODE=real): every
+    node is a "super client" of the Fast DDS discovery server on the ground PC (it learns about
+    every other node there, as `ros2 topic list` needs), in the mission's own domain."""
+    net = hw["network"]
+    return {"ROS_DISCOVERY_SERVER": f"{net['ground_ip']}:{net['discovery_port']}",
+            "ROS_SUPER_CLIENT": "TRUE",
+            "ROS_DOMAIN_ID": str(net["ros_domain_id"])}
+
+
+def ssh_target(hw, machine):
+    """user@address of a robot's computer, for the ground PC's copies (scripts/transfer.sh)."""
+    if machine not in ("drone", "rover"):
+        raise ValueError(f"no ssh target for {machine!r}: only the robots have one")
+    return hw["network"][f"{machine}_ssh"]
+
+
+def chrony_conf(hw, machine):
+    """The lines of /etc/chrony/conf.d/survey-patrol.conf (./run setup <machine>): the ground PC
+    serves the time to the robots' network, even with no internet; the robots take it from the
+    ground PC and step their clock at once when it is far off."""
+    net = hw["network"]
+    if machine == "ground":
+        return [f"allow {net['subnet']}", "local stratum 10"]
+    return [f"server {net['ground_ip']} iburst prefer", "makestep 0.1 -1"]
 
 
 def mount(hw, dotted):

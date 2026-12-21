@@ -33,7 +33,12 @@ HONESTY = ("Gazebo has no heat, leak or gauge needle. The fault table of scenari
            "or cleared). Everything else is real processing of the simulated sensors: the map "
            "(slam_toolbox), the assets and their positions (YOLO, depth, camera pose), the "
            "rover's position (AMCL), its paths (Nav2) and the visit order (Google OR-Tools).")
-RESULT_COLOUR = {"confirmed": "#c62828", "cleared": "#2e7d32", "not reached": "#6d6d6d"}
+REAL_SITE = ("A real site: the assets to visit come from the site's inspection requests "
+             "(sites/<site>/site.yaml), and each close-up is \"to review\": a person judges it. "
+             "The map, the assets, the rover's position, its paths and the visit order are the "
+             "system's own processing of the real sensors.")
+RESULT_COLOUR = {"confirmed": "#c62828", "cleared": "#2e7d32", "to review": "#f9a825",
+                 "not reached": "#6d6d6d"}
 
 
 def load(path, default=None):
@@ -118,9 +123,10 @@ def summary(assets, dispatch):
     """The numbers at the top of the page."""
     stops = (dispatch or {}).get("stops", [])
     count = {r: sum(1 for s in stops if s.get("result") == r)
-             for r in ("confirmed", "cleared", "not reached")}
+             for r in ("confirmed", "cleared", "to review", "not reached")}
     return {"assets": len(assets), "suspected": sum(1 for a in assets if a.get("suspect")),
             "confirmed": count["confirmed"], "cleared": count["cleared"],
+            "to_review": count["to review"],
             "not_checked": count["not reached"] + len((dispatch or {}).get("unreachable", [])),
             "order": (dispatch or {}).get("order", []),
             "planned_m": (dispatch or {}).get("planned_m"),
@@ -128,7 +134,8 @@ def summary(assets, dispatch):
             "back_on_dock": (dispatch or {}).get("back_on_dock")}
 
 
-def page(title, numbers, map_uri, assets, views, stops, closeups, unreachable, score_text):
+def page(title, numbers, map_uri, assets, views, stops, closeups, unreachable, score_text,
+         note=HONESTY):
     """The HTML page (text). views / closeups: {asset id: data URI}."""
     e = html.escape
     out = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{e(title)}"
@@ -143,6 +150,8 @@ def page(title, numbers, map_uri, assets, views, stops, closeups, unreachable, s
     boxes = [("assets found", numbers["assets"]), ("suspected", numbers["suspected"]),
              ("confirmed", numbers["confirmed"]), ("cleared", numbers["cleared"]),
              ("not checked", numbers["not_checked"])]
+    if numbers.get("to_review"):
+        boxes.insert(4, ("to review", numbers["to_review"]))
     out += [f"<div class='box'><div class='n'>{v}</div>{e(k)}</div>" for k, v in boxes]
     if numbers["order"]:
         line = " &rarr; ".join(e(i) for i in numbers["order"]) + " &rarr; dock"
@@ -153,7 +162,7 @@ def page(title, numbers, map_uri, assets, views, stops, closeups, unreachable, s
         if numbers["back_on_dock"] is not None:
             line += "; back on its dock" if numbers["back_on_dock"] else "; NOT back on its dock"
         out.append(f"<p><b>Rover's visit order</b> (OR-Tools on Nav2's path lengths): {line}</p>")
-    out.append(f"<p class='note'>{e(HONESTY)}</p>")
+    out.append(f"<p class='note'>{e(note)}</p>")
 
     out.append("<h2>Suspicious assets: the rover's close-ups</h2>")
     if not stops and not unreachable:
@@ -229,8 +238,11 @@ def main(argv=None):
         with open(os.path.join(survey, "screening.txt")) as handle:
             score = handle.read()
     title = f"Survey patrol report: run {os.path.basename(run)}"
+    place = os.path.join(run, "warehouse.txt")
+    real = os.path.isfile(place) and open(place).read().startswith("site:")
     text = page(title, summary(assets, dispatch), map_picture(survey, assets, dispatch), assets,
-                views, stops, closeups, (dispatch or {}).get("unreachable", []), score)
+                views, stops, closeups, (dispatch or {}).get("unreachable", []), score,
+                REAL_SITE if real else HONESTY)
     out = os.path.join(run, "report.html")
     with open(out, "w") as handle:
         handle.write(text)

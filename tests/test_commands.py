@@ -286,13 +286,15 @@ def test_run_real_rover_names_its_missing_drivers(sandbox):
     assert "new-session" not in calls.read_text()
 
 
-def test_the_ground_pc_runs_the_mission_only(sandbox):
+def test_the_ground_pc_runs_the_discovery_server_and_the_mission(sandbox):
     env, _ = sandbox
     done, parts = _parts(env, "real", "ground")
     assert done.returncode == 0, done.stderr
-    assert [p[1] for p in parts] == ["mission"]
-    done, _ = _parts(dict(env, DISPATCH="0"), "real", "ground")
-    assert done.returncode == 2 and "nothing runs on the ground" in done.stderr
+    assert [p[1] for p in parts] == ["discovery", "mission"]
+    # the drone and the rover find each other through the ground PC's discovery server, so it
+    # runs even with no dispatch
+    done, parts = _parts(dict(env, DISPATCH="0"), "real", "ground")
+    assert done.returncode == 0 and [p[1] for p in parts] == ["discovery"]
     done, _ = _parts(env, "real")
     assert done.returncode == 2 and "./run real drone|rover|ground" in done.stderr
 

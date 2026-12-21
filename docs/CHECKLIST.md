@@ -21,7 +21,8 @@ Updated with every pull request.
 | L | Each robot knows when it is unsure or lost, and stops | [x] the rover | [x] gen1: normal run, covered lidar, turned rover (lost 1.8 s after the turn, the dispatch stopped) |
 | G3 | Emergency stop (collision monitor) on both robots | [x] | [ ] gen1 to gen3 |
 | H0 | The drone's onboard computer and 3D lidar chosen; the rover's drivers; `hardware.yaml` updated | [ ] | - |
-| N | Three computers and a Wi-Fi link that drops (simulated) | [ ] | [ ] |
+| D | Deployment parts: discovery server, clock check, file copies (ground PC as the hub), real sites, `./run setup <machine>` | [x] | [ ] needs real machines (after H0) |
+| N | A Wi-Fi link that drops (simulated): each robot holds, lands or stops, and the mission goes on | [ ] | [ ] |
 | B | Battery: back to the dock with a reserve, the next flight goes on | [ ] | [ ] |
 | F | Flight safety: geofence, lost link, manual takeover, test cards | [ ] | [ ] |
 | 5b .. 5e | PX4 on MOLA's height; flat map from the 3D map; final poses; lost | [ ] | [ ] |
@@ -30,6 +31,19 @@ Updated with every pull request.
 | 6 .. 9 | Picture poses at their moment; asset error parts; fix the largest; train on several warehouses | [ ] | [ ] |
 | X1 .. X5 | Real tests: bench, carried by hand, rover, drone in a net, full mission | [ ] | [ ] |
 | 10 | The final test on the held-back maps | [ ] | [ ] |
+
+## D in detail (docs/DEPLOYMENT.md)
+
+- [x] `hardware.yaml` `network`: ground PC address, subnet, discovery port, domain, ssh logins, clock limit; checked by `hardware.py`
+- [x] ROS 2 between machines: Fast DDS discovery server on the ground PC (`network.sh server`, part `discovery`); `env.sh` sets its address in real mode only; the simulation stays on this PC
+- [x] `network.sh check <machine>` before a real start: the ground PC answers, the clock is within 0.05 s (chrony), ssh to both robots from the ground PC
+- [x] `transfer.sh`: the ground PC pulls and pushes over ssh (rsync), each copy under a temporary name and renamed, tried 4 times
+- [x] `mission.sh` real branch: pull the drone's survey, build the shared map on the ground PC, push it and the asset list to the rover, pull the rover's log and result
+- [x] `rover.sh map` real branch: waits for the map from the ground PC
+- [x] Real sites (`sites/<name>/site.yaml`): classes, docks, inspection requests; close-ups "to review"; screening without a score; the report says so
+- [x] `./run setup ground|drone|rover`: per-machine steps, `requirements-robot.txt`, chrony and ssh (step 8)
+- [ ] The `fastdds discovery` command on ROS 2 Lyrical (not run here)
+- [ ] Run on the three real machines (after H0): a full mission
 
 ## R in detail
 

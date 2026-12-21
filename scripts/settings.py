@@ -24,6 +24,16 @@
     settings.py drivers <machine>      the real sensor drivers: one `ros2 launch` argument list
                                        per line (shell-quoted)
     settings.py reallink drone         "fcu_url system_id" of the real drone's PX4
+    settings.py netenv                 `export NAME=value` lines of a real machine's ROS 2
+                                       discovery (hardware.yaml network; scripts/env.sh)
+    settings.py net <key>              one value of hardware.yaml's network section
+    settings.py ssh <robot>            user@address of a robot's computer (scripts/transfer.sh)
+    settings.py chrony <machine>       the clock settings of a real machine (./run setup)
+    settings.py place                  what a run's warehouse.txt says: the warehouse, or
+                                       site:<name> for a real run (SURVEY_MODE=real)
+
+SURVEY_MODE=real (./run real <machine>): the building is a real site (sites/<site>/site.yaml:
+its docks, the detector's classes and the inspection requests) in place of a Gazebo warehouse.
 
 A top-level setting of scenario.yaml (e.g. headless) is changed for one run by NAME=value in
 capitals: as an argument (./run HEADLESS=1, checked: a typo is refused) or in the environment
@@ -63,7 +73,10 @@ ROLES = {
 SCALARS = {"headless": bool, "gz_verbose": int,      # what NAME=value may change
            "flight_height_m": float, "survey": bool, "survey_timeout_min": float,
            "rover_map": str, "dispatch": bool, "warehouse": str, "final_test": bool,
-           "record_raw": bool}
+           "record_raw": bool, "site": str}
+SITES = os.path.join(REPO, "sites")   # real buildings (SURVEY_MODE=real): sites/<name>/site.yaml
+SITE_PREFIX = "site:"                  # a real run's warehouse.txt: site:<name>
+TO_REVIEW = "to review"                # a real close-up's result: a person judges the picture
 RUN_WAREHOUSE = "warehouse.txt"   # in a run's folder: the warehouse it ran in (scripts/session.sh)
 LOGS_ROOT = os.environ.get("SURVEY_LOGS_ROOT", os.path.expanduser("~/survey_logs"))
 # the drone's flying height: above the clutter, below the overhead pipes (4.5 m)
@@ -141,11 +154,14 @@ def load(path=None, overrides=(), environ=None):
     if not 1.0 <= settings["survey_timeout_min"] <= 240.0:
         raise SettingsError(f"survey_timeout_min {settings['survey_timeout_min']:g} is outside "
                             "1 .. 240 minutes.")
+    if environ.get("SURVEY_MODE", "sim") == "real":
+        return _load_site(settings, data, path)
     try:
         paths = make_warehouse.files(settings["warehouse"])
     except ValueError as exc:
         raise SettingsError(f"warehouse: {exc}.") from None
     spec = _read_yaml(paths["source"], "the warehouse's file")
+    settings["place"] = settings["warehouse"]
     if spec.get("held_back") and not settings["final_test"]:
         raise SettingsError(f"warehouse {settings['warehouse']!r} is HELD BACK for the final "
                             "test (docs/PLAN.md 1.3, step 10): it starts only with "
@@ -158,6 +174,63 @@ def load(path=None, overrides=(), environ=None):
         raise SettingsError(f"{path}: seeds must be a mapping of whole numbers.")
     settings["seeds"] = seeds
     return settings
+
+
+def site_files(name):
+    """The files of a real site, in the same keys as a warehouse's: one site.yaml holds its
+    docks, the classes and the inspection requests. ValueError when there is no such site."""
+    path = os.path.join(SITES, name, "site.yaml")
+    if not name or os.sep in name or name.startswith(".") or not os.path.isfile(path):
+        have = sorted(d for d in os.listdir(SITES)
+                      if os.path.isfile(os.path.join(SITES, d, "site.yaml"))) \
+            if os.path.isdir(SITES) else []
+        raise ValueError(f"no site {name!r} (have: {', '.join(have) or 'none'}; a site is "
+                         "sites/<name>/site.yaml)")
+    return {"source": path, "docks": path, "assets": path}
+
+
+def _load_site(settings, data, path):
+    """load() for a real run: the site in place of the warehouse (no Gazebo, no true assets)."""
+    try:
+        paths = site_files(settings["site"])
+    except ValueError as exc:
+        raise SettingsError(f"site: {exc}.") from None
+    spec = _read_yaml(paths["source"], "the site's file")
+    classes = spec.get("classes")
+    if not isinstance(classes, list) or not classes or \
+            not all(isinstance(c, str) for c in classes):
+        raise SettingsError(f"{paths['source']}: classes must be the detector's class names.")
+    settings["files"] = paths
+    settings["place"] = SITE_PREFIX + settings["site"]
+    settings["fleet"] = _fleet(data.get("fleet"), path, docks(paths["docks"]))
+    settings["faults"] = _inspections(spec.get("inspect") or [], paths["source"], classes)
+    seeds = data.get("seeds") or {}
+    if not isinstance(seeds, dict) or not all(isinstance(v, int) for v in seeds.values()):
+        raise SettingsError(f"{path}: seeds must be a mapping of whole numbers.")
+    settings["seeds"] = seeds
+    return settings
+
+
+def _inspections(requests, path, classes):
+    """A real site's inspection requests (site.yaml `inspect`), in the fault table's form. They
+    come from people (a maintenance ticket, an alarm), not from a simulated fault: the rover's
+    close-up is for a person to judge (result "to review")."""
+    if not isinstance(requests, list):
+        raise SettingsError(f"{path}: inspect must be a list.")
+    out = []
+    for i, r in enumerate(requests):
+        where = f"{path}: inspect[{i}]"
+        if not isinstance(r, dict) or set(r) != {"class", "at", "reason"}:
+            raise SettingsError(f"{where} needs exactly class, at and reason.")
+        if r["class"] not in classes:
+            raise SettingsError(f"{where}: class {r['class']!r} is not one of {classes}.")
+        try:
+            x, y = (float(v) for v in r["at"])
+        except (TypeError, ValueError):
+            raise SettingsError(f"{where}: at must be [x, y] in metres.") from None
+        out.append({"class": r["class"], "at": [x, y], "suspect": str(r["reason"]),
+                    "close_up": TO_REVIEW})
+    return out
 
 
 def docks(path=None):
@@ -330,11 +403,11 @@ def rover_map(settings, logs_root=None):
         runs = []
     # only a map of the same warehouse: another building's map would put the rover anywhere
     maps = [os.path.join(root, r, "survey", "shared", "rover_map.yaml") for r in runs
-            if r != "latest" and run_warehouse(os.path.join(root, r)) == settings["warehouse"]]
+            if r != "latest" and run_warehouse(os.path.join(root, r)) == settings["place"]]
     maps = [m for m in maps if os.path.isfile(m)]
     if not maps:
-        raise SettingsError(f"rover_map latest: no rover map of warehouse "
-                            f"{settings['warehouse']!r} in {root}/*/survey/shared/"
+        raise SettingsError(f"rover_map latest: no rover map of "
+                            f"{settings['place']!r} in {root}/*/survey/shared/"
                             "rover_map.yaml. Run a survey first (./run with survey: true), or "
                             "set rover_map to a rover_map.yaml.")
     return max(maps, key=os.path.getmtime)
@@ -370,6 +443,9 @@ def load_for_run(run, path=None, environ=None):
     if not run:
         return load(path, environ=environ)
     name = run_warehouse(run)
+    if name.startswith(SITE_PREFIX):     # a real run: its site, read in the real mode
+        env = dict(os.environ if environ is None else environ, SURVEY_MODE="real")
+        return load(path, [f"SITE={name[len(SITE_PREFIX):]}"], env)
     overrides = [f"WAREHOUSE={name}"]
     try:
         spec = _read_yaml(make_warehouse.files(name)["source"], "the warehouse's file")
@@ -432,6 +508,9 @@ def parts(settings, mode, machine=None):
                 out.append((rid, "dispatch_rover", rid, "rover.sh dispatch"))
     if sim:
         out.append(("scenario", "readiness", "sim", "ros.sh ros2 run survey_patrol readiness"))
+    if not sim and machine == "ground":
+        # the ROS 2 discovery server every real node finds the others through (step N)
+        out.append(("ground", "discovery", "ground", "network.sh server"))
     if settings["dispatch"] and (sim or machine == "ground"):
         # step 6 on the ground PC: the screening, the hand-over to the rover, the report
         out.append(("scenario" if sim else "ground", "mission", "ground", "mission.sh"))
@@ -479,9 +558,14 @@ def main(argv=None):
     for name in ("realcheck", "drivers"):
         sub.add_parser(name).add_argument("machine", choices=MACHINES)
     sub.add_parser("reallink").add_argument("machine", choices=("drone",))
+    sub.add_parser("netenv")
+    sub.add_parser("net").add_argument("key")
+    sub.add_parser("ssh").add_argument("machine", choices=("drone", "rover"))
+    sub.add_parser("chrony").add_argument("machine", choices=MACHINES)
+    sub.add_parser("place")
     sub.add_parser("spawn").add_argument("id", choices=("rover",))
     args = parser.parse_args(argv)
-    if args.cmd in ("realcheck", "drivers", "reallink"):
+    if args.cmd in ("realcheck", "drivers", "reallink", "netenv", "net", "ssh", "chrony"):
         try:
             hw = hardware.load()
         except hardware.HardwareError as exc:
@@ -495,6 +579,22 @@ def main(argv=None):
         if args.cmd == "drivers":
             for _, launch in hardware.drivers(hw, args.machine)[0]:
                 print(shlex.join(launch))
+            return 0
+        if args.cmd == "netenv":
+            for name, value in hardware.network_env(hw).items():
+                print(f"export {name}={shlex.quote(value)}")
+            return 0
+        if args.cmd == "net":
+            if args.key not in hw["network"]:
+                print(f"hardware.yaml: no network.{args.key}", file=sys.stderr)
+                return 2
+            print(hw["network"][args.key])
+            return 0
+        if args.cmd == "ssh":
+            print(hardware.ssh_target(hw, args.machine))
+            return 0
+        if args.cmd == "chrony":
+            print("\n".join(hardware.chrony_conf(hw, args.machine)))
             return 0
         url, system = hardware.real_link(hw, args.machine)
         print(url, system)
@@ -521,6 +621,8 @@ def main(argv=None):
         fleet = settings["fleet"]
         if args.cmd == "env":
             print("\n".join(env_lines(settings)))
+        elif args.cmd == "place":
+            print(settings["place"])
         elif args.cmd == "ids":
             print("\n".join(fleet))
         elif args.cmd == "rover_map":
@@ -545,7 +647,7 @@ def main(argv=None):
                 print("|".join(part))
         elif args.cmd == "check":
             robots = ", ".join(f"{v.id} ({v.model} on {v.dock})" for v in fleet.values())
-            print(f"settings ok: warehouse {settings['warehouse']}; {robots}; "
+            print(f"settings ok: {settings['place']}; {robots}; "
                   f"{len(settings['faults'])} fault(s) in the table")
         else:
             if args.id not in fleet:
