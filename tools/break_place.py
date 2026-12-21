@@ -18,7 +18,8 @@ stays still and the dispatch stops; move or turn -> the state leaves "sure" with
 block: waits until the robot drives (0.15 m/s or more), then puts a solid box across its way,
 as a person or a cart stepping out: so close that Nav2 cannot steer round it in time, only the
 emergency stop can stop the robot before it. It follows the robot for S s and prints the
-smallest gap between the box and the robot's outline (hardware.yaml) and what the collision
+smallest gap between the box and the robot's outline (hardware.yaml; in 3D, so passing over or
+under it is not a touch), its track near the box, and what the collision
 monitor logged. Expected (docs/CHECKLIST.md, step G3): the gap stays above 0.01 m (the robot
 never touches the box) and the log has "Robot to approach" or "Robot to stop".
 """
@@ -126,6 +127,16 @@ def body_of(robot):
     return yaml.safe_load((repo() / "hardware.yaml").read_text())[robot]["body"]
 
 
+def gap_3d(robot, body, pose, box, z, box_z, box_half_height):
+    """The smallest gap (m) between the robot and the box in 3D: the plan gap (gap_to_box) and
+    the height gap (the robot's body.height against the box's height), so a robot that passes
+    over or under the box is not counted as touching it."""
+    plan = gap_to_box(robot, body, pose, box)
+    half = float(body.get("height", 0.0)) / 2
+    up = max(0.0, abs(z - box_z) - box_half_height - half)
+    return math.hypot(plan, up)
+
+
 def gap_to_box(robot, body, pose, box):
     """The smallest gap (m) between the robot's outline at pose (x, y, yaw) and the box
     (x, y, yaw, half length, half width); 0 when they overlap. The rover's outline is its body
@@ -183,10 +194,21 @@ def block(robot, ahead, seconds):
     print(f"{time.strftime('%H:%M:%S')} box {ahead:.2f} m in front of the {robot} (speed "
           f"{speed:.2f} m/s) at ({bx:.2f}, {by:.2f}) for {seconds:.0f} s", flush=True)
     smallest, box = math.inf, (bx, by, heading, hx, hy)
+    print(f"box: {2 * hx:.1f} x {2 * hy:.1f} m, height {bz - 0.5:.2f} to {bz + 0.5:.2f} m; "
+          f"the {robot}'s track while within 0.5 m of it (time, x, y, height, speed, gap):",
+          flush=True)
+    last, t_last = now, time.monotonic()
     try:
         while time.time() - start < seconds:
-            x, y, _, yaw = rover_pose(name)
-            smallest = min(smallest, gap_to_box(robot, body, (x, y, yaw), box))
+            x, y, z, yaw = rover_pose(name)
+            t = time.monotonic()
+            gap = gap_3d(robot, body, (x, y, yaw), box, z, bz, 0.5)
+            speed = math.hypot(x - last[0], y - last[1]) / max(t - t_last, 1e-3)
+            last, t_last = (x, y, z, yaw), t
+            smallest = min(smallest, gap)
+            if gap < 0.5:
+                print(f"  {time.strftime('%H:%M:%S')} {x:7.2f} {y:7.2f} {z:5.2f} "
+                      f"{speed:4.2f} m/s  gap {gap:.2f} m", flush=True)
     except KeyboardInterrupt:
         pass
     finally:

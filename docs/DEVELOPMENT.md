@@ -193,6 +193,18 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-21, step V (PLAN 0.5b), V4 and V1 built, not yet run: in run 20261221_133258 the
+  drone touched rack RD in a fast turn (0.97 m/s, its position 0.15 m off), lost its position
+  and landed; the mission still made a map, screened it and wrote a report on it.
+  V4: `survey_mission` writes `survey/result.yaml` (`complete`, `why`). A survey that did not
+  end by itself (the drone landed early, or PX4 took over) is not used: the mission tab says
+  "mission: STOPPED: the survey did not end by itself (...)", and the rover's map part says
+  "The rover has no map: ...". The check is `settings.py survey_result`, used by
+  `mission.sh` (simulation and real) and `rover.sh`.
+  V1: `tools/px4speed.py` reads the drone's PX4 log: the speed asked, the speed flown, the
+  steps of the SLAM position given to PX4, PX4's resets. It tells why the drone flew faster
+  than Nav2 can ask. V2 (the margin from measured errors) and V3 (slower where the error
+  grows) wait for its numbers.
 - 2026-12-21, step D (deployment parts), built, not run on real machines (it needs H0):
   `./run real ground|drone|rover` now works across three machines. ROS 2 finds the other
   machines through a Fast DDS discovery server on the ground PC (part `discovery`,
@@ -843,7 +855,13 @@ Newest first:
 
 ### Next step
 
-0. Step D (deployment) needs no run in the simulation: check that the simulation still works as
+0. Step V1: read the PX4 log of the run where the drone hit the rack (20261221_133258; the
+   drone's newest .ulg is that run's if no run came after it):
+   `git pull`, then `.venv-px4/bin/python tools/px4speed.py external/PX4-Autopilot 146 160`.
+   If a later run came after it, give that run's .ulg file in place of the folder (`ls -lt
+   external/PX4-Autopilot/build/px4_sitl_default/rootfs/*/log/*/` lists them, newest first).
+   Send the output.
+1. Step D (deployment) needs no run in the simulation: check that the simulation still works as
    before with the G3 run below (`git pull`, `./run setup`). The real test waits for H0.
    Step G3, the emergency stop: `git pull`, `./run setup` (it installs nav2_collision_monitor),
    then `./run WAREHOUSE=gen1 SURVEY=1` to the end. While the drone explores, in a second

@@ -10,6 +10,7 @@
        explore/resume        std_msgs/Bool  false: explore_lite stops (time is up)
   calls
        map_saver/save_map    nav2_msgs/SaveMap  Nav2's map_saver: <out_dir>/map.yaml + map.pgm
+  writes <out_dir>/result.yaml at the end: complete (true/false) and why it ended
        navigate_to_pose      nav2_msgs/NavigateToPose  back to the dock: (0, 0) in the map, where
                              the robot started (its map starts at the robot)
        land                  std_srvs/Trigger  the pilot lands the drone
@@ -27,6 +28,8 @@ is the map's origin). The rover makes no survey of its own (step R, docs/PLAN.md
 import math
 import os
 import time
+
+import yaml
 
 import rclpy
 from action_msgs.msg import GoalStatus
@@ -151,6 +154,10 @@ class SurveyMission(Node):
         self.lander.call_async(Trigger.Request())
 
     def do_done(self):
+        # how the survey ended, for the parts after it (rover.sh map, mission.sh): they use the
+        # survey only when it is complete (docs/PLAN.md 0.5b, V4)
+        with open(os.path.join(self.out_dir, "result.yaml"), "w") as handle:
+            yaml.safe_dump(self.survey.result(), handle)
         self.finished = True
 
 

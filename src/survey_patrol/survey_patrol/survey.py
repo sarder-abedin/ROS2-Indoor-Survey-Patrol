@@ -16,6 +16,8 @@ from survey_patrol.flight import angle_diff
 # explore_lite's states (explore_lite_msgs/msg/ExploreStatus.msg, m-explore-ros2 326cf8a)
 EXPLORATION_COMPLETE = "exploration_complete"
 AREA_STEP_M2 = 100   # with no floor area (a real building): a line per 100 m2 mapped
+# why_stopped values of a survey that did not end by itself (Survey.result)
+EARLY = ("PX4 took over", "the drone lands")
 
 
 class Survey:
@@ -116,8 +118,8 @@ class Survey:
         self.lines.append(f"map saved: {where}" if ok else
                           "map NOT saved (map_saver failed: look at the drone tab)")
         self.state = "done"
-        self.lines.append("the survey stopped early" if self.why_stopped in (
-            "PX4 took over", "the drone lands") else "the survey is done")
+        self.lines.append("the survey stopped early" if self.why_stopped in EARLY
+                          else "the survey is done")
         self.actions.append("done")
 
     def dock_reached(self, ok):
@@ -155,6 +157,14 @@ class Survey:
                 self.actions.append("save_map")
         actions, self.actions = self.actions, []
         return actions
+
+    def result(self):
+        """{"complete": bool, "why": text} once the survey is done. Complete: it ended by itself
+        (nothing left to explore, or the time was up) and flew back to its dock. Not complete:
+        the drone landed early (the pilot lands it when PX4 stops following the SLAM pose, a lost
+        position) or PX4 took over: the map may be wrong after that moment, so nothing after the
+        survey may use it (docs/PLAN.md 0.5b, V4)."""
+        return {"complete": self.why_stopped not in EARLY, "why": self.why_stopped or "unknown"}
 
     def take_lines(self):
         lines, self.lines = self.lines, []

@@ -135,3 +135,13 @@ def test_the_rover_is_spawned_on_its_dock():
     assert f"x: {rover.x:g} y: {rover.y:g}" in req
     assert "z: 0.707107 w: 0.707107" in req
     assert req.split('"')[1].endswith(os.path.join("models", "ugv_rover", "model.sdf"))
+
+
+def test_survey_result_refuses_an_early_or_missing_survey(tmp_path):
+    path = tmp_path / "result.yaml"
+    assert "no survey result" in settings.survey_result(str(path))
+    path.write_text(yaml.safe_dump({"complete": True, "why": "time is up (30 min)"}))
+    assert settings.survey_result(str(path)) is None
+    path.write_text(yaml.safe_dump({"complete": False, "why": "the drone lands"}))
+    why = settings.survey_result(str(path))
+    assert "did not end by itself (the drone lands)" in why and "not used" in why
