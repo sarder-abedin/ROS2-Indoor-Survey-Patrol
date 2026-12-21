@@ -82,3 +82,11 @@ def test_break_place_measures_the_gap_between_the_robot_and_the_box():
     assert turned == pytest.approx(0.775, abs=1e-3)
     assert break_place.gap_to_box("drone", body, (0, 0, 0), box) == pytest.approx(0.55)
     assert break_place.gap_to_box("rover", body, (0.8, 0, 0), box) == 0.0
+
+
+def test_break_place_reads_the_body_sizes_it_uses_from_hardware_yaml():
+    # the block test crashed on a real run: it read the sizes from <robot>, not <robot>.body
+    assert float(break_place.body_of("drone")["width_with_props"]) > 0
+    assert float(break_place.body_of("rover")["length"]) > 0
+    body = {**break_place.body_of("drone"), **break_place.body_of("rover")}
+    assert break_place.gap_to_box("drone", body, (0, 0, 0), (5, 0, 0, 0.1, 0.4)) > 0
