@@ -56,7 +56,7 @@ bottom. To stop everything:
 | `./run` | Builds the workspace and starts the whole patrol. |
 | `./run NAME=value` | The same, with one setting changed, e.g. `./run HEADLESS=1`. |
 | `./run WAREHOUSE=gen1` | The same in another warehouse: `warehouse` (the first one) or `gen1` .. `gen3`. `gen4` and `gen5` are held back for the final test. |
-| `./run real drone` | On the drone's computer: only the drone's parts, with the drivers of `hardware.yaml` (`rover` on the rover's computer, `ground` on the ground PC). It checks the drivers (and the drone's PX4 port) first. |
+| `./run real drone` | On the drone's computer: only the drone's parts, with the drivers of `hardware.yaml` (`rover` on the rover's computer, `ground` on the ground PC). It checks the drivers, the network and the clock first. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). |
 | `./run stop` | Stops everything. |
 | `./run logs [N]` | The last N lines of every part, to paste into a chat. |
 | `./run view` | RViz on the running survey (the drone). |
@@ -70,6 +70,7 @@ bottom. To stop everything:
 | `./run screen [RUN]` | Finds the assets in the last survey's pictures and scores the list (step 4). |
 | `./run report [RUN]` | Writes the last run's HTML report again (step 6). `./run` writes it at the end of the dispatch. |
 | `./run setup` | Installs everything. Safe to run again. |
+| `./run setup ground` | On a real machine: installs only what it runs (`ground`, `drone` or `rover`), plus the clock and ssh ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). |
 | `./run doctor` | Checks the install and says what to fix. |
 | `./run ci` | The local tests. |
 

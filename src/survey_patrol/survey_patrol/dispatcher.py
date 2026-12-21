@@ -25,7 +25,8 @@ takes least time, then drives back to its dock. Runs in the rover's namespace (/
        out_dir/dispatch.yaml   what happened: the order, each stop, its result, the paths
        out_dir/closeups/       the rover's close-up picture of each visited asset
 
-What a close-up "shows" (confirmed or cleared) comes from THE FAULT TABLE of scenario.yaml
+What a close-up "shows" (confirmed or cleared) comes from THE FAULT TABLE of scenario.yaml. At a
+real site (sites/<site>/site.yaml) it is "to review": a person judges the picture
 (assets.yaml close_up): Gazebo has no heat, leak or gauge needle. The picture is the rover's real
 camera picture at that place. Everything else is real processing: the viewing places from the
 saved map (survey_patrol/dispatch.py), the paths from Nav2, the order from Google OR-Tools.
@@ -360,9 +361,10 @@ class Dispatcher(Node):
         code = {"rgb8": cv2.COLOR_RGB2BGR, "rgba8": cv2.COLOR_RGBA2BGR,
                 "bgra8": cv2.COLOR_BGRA2BGR}.get(msg.encoding)
         picture = cv2.cvtColor(picture, code) if code is not None else picture.copy()
-        colour = (0, 0, 220) if result == "confirmed" else (0, 160, 0)
+        colour = {"confirmed": (0, 0, 220), "cleared": (0, 160, 0)}.get(result, (0, 200, 255))
+        source = "a person judges" if result == "to review" else "fault table"
         cv2.rectangle(picture, (0, 0), (msg.width, 34), (0, 0, 0), -1)
-        cv2.putText(picture, f"{asset['id']}: {result} (fault table)", (8, 24),
+        cv2.putText(picture, f"{asset['id']}: {result} ({source})", (8, 24),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, colour, 2)
         folder = os.path.join(self.out_dir, "closeups")
         os.makedirs(folder, exist_ok=True)
@@ -507,18 +509,20 @@ class Dispatcher(Node):
                                dispatch.thin(paths.get((previous, 0)) or [])]
         report["driven_s"] = round(time.monotonic() - started)
         say("rover: back on its dock" if home else f"rover: not back on its dock ({why})")
-        found = [s for s in report["stops"] if s["result"] == "confirmed"]
-        cleared = [s for s in report["stops"] if s["result"] == "cleared"]
-        say(f"dispatch done: {len(found)} confirmed, {len(cleared)} cleared, "
-            f"{len(report['stops']) - len(found) - len(cleared) + len(report['unreachable'])} "
-            f"not checked, in {report['driven_s'] / 60:.0f} min")
+        count = {r: sum(1 for s in report["stops"] if s["result"] == r)
+                 for r in ("confirmed", "cleared", "to review")}
+        unchecked = len(report["stops"]) - sum(count.values()) + len(report["unreachable"])
+        review = f", {count['to review']} to review" if count["to review"] else ""
+        say(f"dispatch done: {count['confirmed']} confirmed, {count['cleared']} cleared{review}, "
+            f"{unchecked} not checked, in {report['driven_s'] / 60:.0f} min")
         return self.write(report, 0)
 
     def write(self, report, code):
         os.makedirs(self.out_dir, exist_ok=True)
         with open(os.path.join(self.out_dir, "dispatch.yaml"), "w") as handle:
             handle.write("# The rover's dispatch (step 6). Positions: the saved map (the drone's "
-                         "map frame). result: from the fault table.\n")
+                         "map frame). result: from the fault table (simulation) or 'to review' "
+                         "(a real site: a person judges the close-up).\n")
             yaml.safe_dump(report, handle, sort_keys=False, default_flow_style=None)
         return code
 

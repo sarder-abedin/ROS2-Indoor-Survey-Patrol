@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ROS 2 between the three real machines (./run real <machine>, docs/DEPLOYMENT.md). scripts/env.sh
+uses this file only when SURVEY_MODE=real; the simulation keeps config/fastdds_localhost.xml.
+
+Discovery: scripts/env.sh sets ROS_DISCOVERY_SERVER to the ground PC (hardware.yaml network) and
+ROS_SUPER_CLIENT=TRUE. Fast DDS then finds the other nodes through the discovery server that the
+ground PC runs (scripts/network.sh server), not by multicast: many Wi-Fi access points drop or
+slow multicast. The data itself still goes straight from node to node (UDP unicast).
+
+This file sets the transport only, as the simulation's file does, for the same reasons:
+* UDP only, no shared memory (a process killed hard leaves shared-memory locks behind);
+* 4 MiB socket buffers (images and point clouds; ./run doctor checks net.core.rmem_max).
+It sets no discovery protocol: a protocol written here would make Fast DDS ignore
+ROS_DISCOVERY_SERVER.
+-->
+<dds xmlns="http://www.eprosima.com">
+  <profiles>
+    <transport_descriptors>
+      <transport_descriptor>
+        <transport_id>udp_network</transport_id>
+        <type>UDPv4</type>
+        <sendBufferSize>4194304</sendBufferSize>
+        <receiveBufferSize>4194304</receiveBufferSize>
+      </transport_descriptor>
+    </transport_descriptors>
+    <participant profile_name="ros2_network" is_default_profile="true">
+      <rtps>
+        <userTransports>
+          <transport_id>udp_network</transport_id>
+        </userTransports>
+        <useBuiltinTransports>false</useBuiltinTransports>
+      </rtps>
+    </participant>
+  </profiles>
+</dds>

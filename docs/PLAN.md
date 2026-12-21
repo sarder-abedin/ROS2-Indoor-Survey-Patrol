@@ -64,8 +64,11 @@ Found by reading the code on 2026-12-16. Each gap is a design gap, not a value t
   (drivers in, the same nodes as today) and simulation (Gazebo, bridges, truth). Sensor mounts
   come from the robot description file (rule 9). Test: the robot launch runs from a recording
   with Gazebo stopped, and gives the same poses as in the live run.
-* **Step N (P2): three computers and a link that drops.** See 0.7: what runs on the ground PC,
-  the drone and the rover, what crosses the Wi-Fi, and the test.
+* **Step D (P2, built 2026-12-21): the deployment parts.** The discovery server on the ground
+  PC, the clock check, the file copies (the ground PC is the hub), the real sites and
+  `./run setup <machine>`. The steps for a real mission: [DEPLOYMENT.md](DEPLOYMENT.md).
+  Not run on real machines yet (it needs H0).
+* **Step N (P2): a link that drops.** See 0.7: the simulated Wi-Fi link and its test.
 * **Step B (P5): battery.** The mission watches PX4's battery state. It goes back to the dock
   with a reserve, and the next flight goes on from where the last one stopped (the map and the
   list of visited places are kept). Test: a simulated battery that allows half the building.
@@ -261,17 +264,20 @@ What goes over the Wi-Fi, and when:
 Clocks: the three computers keep one time (chrony, with the ground PC as the source), and each
 link to PX4 keeps its own time sync (MAVROS). Step 4's one clock becomes this on hardware.
 
-Changes to the code that this needs (none done yet):
+Changes to the code that this needs (steps S and D built them, except the simulated link):
 
 * The launch files and scripts are split by machine: `drone`, `rover`, `ground`, plus the
   simulation adapters (step S). `./run` in simulation starts all three sets on one PC.
 * `mission.sh` is split: the screening and the report go to the ground PC; the dispatcher's
   driving part goes to the rover, and the order is computed on the ground PC and sent as a
   file.
-* ROS 2 across the three machines: the discovery that works over Wi-Fi with drop-outs is chosen
-  in step N (candidates: Fast DDS with a discovery server on the ground PC, or Zenoh; not tried
-  on Lyrical). Each robot keeps its own topics inside its namespace; only the small topics above
-  cross the link.
+* ROS 2 across the three machines (step D, built): Fast DDS with a discovery server on the
+  ground PC (`hardware.yaml` network). Zenoh stays the alternative if the discovery server
+  does not hold over Wi-Fi drop-outs (step N tests it). Each robot keeps its own topics inside
+  its namespace.
+* Files between machines (step D, built): the ground PC pulls the drone's survey, builds the
+  shared map, pushes it and the asset list to the rover, and pulls the rover's result
+  (`scripts/transfer.sh`, rsync over ssh).
 
 Step N (rewritten): in simulation, each machine's set runs in its own network namespace on the
 user's PC, joined by a simulated Wi-Fi link that can add delay, lose packets and be cut

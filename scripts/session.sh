@@ -65,6 +65,11 @@ else
         echo "Nothing was started: fix hardware.yaml or the connections (above)." >&2
         exit 2
     fi
+    # the network to the other machines and the clock (docs/DEPLOYMENT.md)
+    if ! "$S/network.sh" check "$MACHINE" && [ -z "${DRY_RUN:-}" ]; then
+        echo "Nothing was started: fix the network (above; docs/DEPLOYMENT.md)." >&2
+        exit 2
+    fi
 fi
 
 if [ -z "${DRY_RUN:-}" ]; then
@@ -162,22 +167,20 @@ if [ -n "${DRY_RUN:-}" ]; then
         echo "tab ${entry%%|*}: part ${rest%%|*}: ${rest#*|}"
     done
     echo "logs: $LOG_DIR"
-    echo "warehouse: $WAREHOUSE"
+    echo "place: $(python3 "$S/settings.py" place)"
     exit 0
 fi
 
 mkdir -p "$LOG_DIR"
 ln -sfn "$LOG_DIR" "$HOME/survey_logs/latest"
-# the warehouse this run is in: the tools after the run (mapcheck, screen, shared) read it. A
-# real run has no Gazebo warehouse to score against.
-if [ "$MODE" = sim ]; then
-    echo "$WAREHOUSE" > "$LOG_DIR/warehouse.txt"
-fi
+# the building this run is in: the tools after the run (mapcheck, screen, shared) read it. A
+# real run writes site:<name> (its site file; no Gazebo warehouse to score against).
+python3 "$S/settings.py" place > "$LOG_DIR/warehouse.txt"
 # Everything a part needs from this start: the settings and where the logs go
 ENVS=(env "SURVEY_LOG_DIR=$LOG_DIR" "SURVEY_MODE=$MODE" "HEADLESS=$HEADLESS" "GZ_VERBOSE=$GZ_VERBOSE"
       "FLIGHT_HEIGHT_M=$FLIGHT_HEIGHT_M" "SURVEY_TIMEOUT_MIN=$SURVEY_TIMEOUT_MIN"
       "ROVER_MAP=$ROVER_MAP" "SURVEY=$SURVEY" "DISPATCH=$DISPATCH"
-      "WAREHOUSE=$WAREHOUSE" "FINAL_TEST=$FINAL_TEST" "RECORD_RAW=$RECORD_RAW")
+      "WAREHOUSE=$WAREHOUSE" "FINAL_TEST=$FINAL_TEST" "RECORD_RAW=$RECORD_RAW" "SITE=$SITE")
 "${TMUX_CMD[@]}" -f /dev/null new-session -d -s "$SESSION" -n "${TABS[0]}" -c "$REPO" \
     "$(printf '%q ' "${ENVS[@]}")${CMDS[0]}"
 # a tab whose program stopped stays on screen, so its error can be read

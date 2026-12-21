@@ -21,7 +21,9 @@ Writes into <run>/survey/:
   screening.txt the score: precision and recall against the true assets
   views.csv     one line per detection: camera, correction, class, point, status, asset
 
-Only the score reads the true assets (maps/warehouse_assets.yaml); the list never does.
+Only the score reads the true assets (maps/warehouse_assets.yaml); the list never does. A real
+site (SURVEY_MODE=real, sites/<site>/site.yaml) has no true assets: no score, and the assets to
+visit come from its inspection requests.
 """
 
 import argparse
@@ -214,6 +216,19 @@ def report(found, truth, unmatched_faults):
     return lines
 
 
+def real_summary(assets, unmatched):
+    """The screening's text for a real site: what was found and what the rover will visit. There
+    are no true assets to score against."""
+    todo = [a for a in assets if a.get("suspect")]
+    lines = [f"found {len(assets)} assets (a real site: no true assets, so no score)",
+             f"to visit: {len(todo)} (the site's inspection requests that matched an asset)"]
+    lines += [f"  {a['id']:16} {a['suspect']}" for a in todo]
+    for request in unmatched:
+        lines.append(f"inspection request: no {request['class']} found near {request['at']} "
+                     f"({request['suspect']}): the rover cannot visit it")
+    return lines
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("run", nargs="?", default=os.path.join(common.LOGS, "latest"),
@@ -297,7 +312,10 @@ def main(argv=None):
         note = f"  SUSPECT: {a['suspect']}" if "suspect" in a else ""
         print(f"  {a['id']:16} map ({a['at_map'][0]:6.2f}, {a['at_map'][1]:6.2f})  "
               f"warehouse ({a['at'][0]:5.1f}, {a['at'][1]:5.1f})  {a['views']:3} views{note}")
-    lines = report([dict(a, at_wh=a["at"]) for a in out["assets"]], truth, unmatched)
+    if truth.get("assets") is not None:
+        lines = report([dict(a, at_wh=a["at"]) for a in out["assets"]], truth, unmatched)
+    else:   # a real site (SURVEY_MODE=real): no true assets, so no score
+        lines = real_summary(out["assets"], unmatched)
     with open(os.path.join(survey, "screening.txt"), "w") as handle:
         handle.write("\n".join(lines) + "\n")
     print("")

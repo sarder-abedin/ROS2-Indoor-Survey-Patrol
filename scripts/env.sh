@@ -7,7 +7,10 @@
 #                                         ROS's apt vendor packages, already in step 1)
 #   3. the project's venv                (.venv: Python libraries, sees ROS's Python too)
 #   4. the workspace overlay             (install/setup.bash)
-#   5. ROS 2 discovery on this computer  (config/fastdds_localhost.xml, the same everywhere)
+#   5. ROS 2 discovery                   simulation: this computer only (config/
+#                                        fastdds_localhost.xml); SURVEY_MODE=real: the three
+#                                        machines, through the ground PC's discovery server
+#                                        (config/fastdds_network.xml, hardware.yaml network)
 #
 # What exists is loaded; what does not is listed in SURVEY_ENV_MISSING (./run doctor says how to
 # install it). Do not source it with `set -u`: ROS's own setup scripts read unset variables.
@@ -80,14 +83,27 @@ else
     SURVEY_ENV_MISSING+=" workspace"
 fi
 
-# 5. ROS 2 discovery: this computer only, room for 100 processes, UDP only (the XML says why).
-# Every part gets exactly this, whatever the user's shell had.
-export RMW_IMPLEMENTATION=rmw_fastrtps_cpp           # the XML is a Fast DDS file
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT  # ROS leaves discovery to the XML
-export FASTDDS_DEFAULT_PROFILES_FILE="$SURVEY_REPO/config/fastdds_localhost.xml"
+# 5. ROS 2 discovery. Every part gets exactly this, whatever the user's shell had.
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp           # the XML files are Fast DDS files
+export ROS_AUTOMATIC_DISCOVERY_RANGE=SYSTEM_DEFAULT  # ROS leaves discovery to Fast DDS
 unset ROS_LOCALHOST_ONLY ROS_STATIC_PEERS             # older switches that would fight the XML
-# Gazebo's own transport on this computer only (the simulator, `gz topic`, the bridges)
-export GZ_IP=127.0.0.1
+if [ "${SURVEY_MODE:-sim}" = real ]; then
+    # The real machines (docs/DEPLOYMENT.md): UDP over the Wi-Fi, discovery through the ground
+    # PC's discovery server, the mission's domain. From hardware.yaml's network section.
+    export FASTDDS_DEFAULT_PROFILES_FILE="$SURVEY_REPO/config/fastdds_network.xml"
+    if _net="$(python3 "$SURVEY_REPO/scripts/settings.py" netenv 2>/dev/null)"; then
+        eval "$_net"
+    else
+        SURVEY_ENV_MISSING+=" network"
+    fi
+    unset _net
+else
+    # The simulation: this computer only, room for 100 processes, UDP only (the XML says why)
+    export FASTDDS_DEFAULT_PROFILES_FILE="$SURVEY_REPO/config/fastdds_localhost.xml"
+    unset ROS_DISCOVERY_SERVER ROS_SUPER_CLIENT
+    # Gazebo's own transport on this computer only (the simulator, `gz topic`, the bridges)
+    export GZ_IP=127.0.0.1
+fi
 
 SURVEY_ENV_MISSING="${SURVEY_ENV_MISSING# }"
 export SURVEY_ENV_MISSING

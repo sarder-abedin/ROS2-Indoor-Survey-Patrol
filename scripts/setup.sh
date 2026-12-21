@@ -14,6 +14,13 @@
 #   6  model weights: downloaded once into weights/, checked by checksum (weights.lock)
 #   7  colcon build of the workspace, with the venv active
 #
+#   8  real machines only: the clock (chrony, in step with the ground PC) and ssh (the ground PC
+#      copies the files over it), from hardware.yaml's network section (docs/DEPLOYMENT.md)
+#
+#   ./run setup                     this PC runs the simulation: steps 1 to 7 (as before)
+#   ./run setup ground|drone|rover  a real machine: only what it runs. ground: 1 2 3 5 6 7 8 (no
+#                                   PX4 simulator); drone and rover: 1 2 3 5 7 8 (no PX4
+#                                   simulator, no YOLO, no PyTorch: requirements-robot.txt)
 #   SETUP_STEPS="5 7" ./run setup   only these steps (e.g. after a requirements change)
 #   DRY_RUN=1 ./run setup           print the commands, run nothing
 #   TORCH_BACKEND=cpu SETUP_STEPS=5 ./run setup    which PyTorch build (default: auto, then the
@@ -28,7 +35,17 @@ cd "$REPO"
 DISTRO=lyrical
 PX4_DIR="$REPO/external/PX4-Autopilot"
 PX4_VENV="$REPO/.venv-px4"
-STEPS="${SETUP_STEPS:-1 2 3 4 5 6 7}"
+MACHINE="${1:-}"
+case "$MACHINE" in
+    "") DEFAULT_STEPS="1 2 3 4 5 6 7" ;;
+    ground) DEFAULT_STEPS="1 2 3 5 6 7 8" ;;
+    drone|rover) DEFAULT_STEPS="1 2 3 5 7 8" ;;
+    *) echo "usage: ./run setup [ground|drone|rover]  (nothing: this PC runs the simulation)" >&2
+       exit 2 ;;
+esac
+STEPS="${SETUP_STEPS:-$DEFAULT_STEPS}"
+REQUIREMENTS=(-r requirements.txt -r requirements-dev.txt)
+case "$MACHINE" in drone|rover) REQUIREMENTS=(-r requirements-robot.txt) ;; esac
 CURRENT=""
 # uv (Astral, MIT/Apache-2.0): its release archive from GitHub, pinned by version and checksum
 # (the .sha256 files of the release). Ubuntu 26.04 has no uv package.
@@ -92,7 +109,7 @@ step() {  # step <n> <title>: true when the step is to be run
     case " $STEPS " in *" $1 "*) ;; *) return 1 ;; esac
     CURRENT="$1 ($2)"
     echo ""
-    echo "==== [$1/7] $2 ===="
+    echo "==== [step $1] $2 ===="
 }
 
 if [ "$(id -u)" = 0 ]; then
@@ -129,6 +146,11 @@ if step 1 "apt: ROS 2 Lyrical, build tools, PX4's build packages"; then
         "ros-$DISTRO-ros-base" ros-dev-tools python3-venv python3-dev tmux shellcheck libxml2-utils \
         build-essential ccache cmake file g++ gcc git libssl-dev libxml2-dev make ninja-build \
         rsync unzip zip libopencv-dev
+    # a real machine: the clock (chrony) and ssh (step 8)
+    case "$MACHINE" in
+        ground) run sudo apt-get install -y --no-install-recommends chrony openssh-client ;;
+        drone|rover) run sudo apt-get install -y --no-install-recommends chrony openssh-server ;;
+    esac
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -232,7 +254,7 @@ if step 5 "the project's Python venv (.venv)"; then
         local rocm=()
         case "$1" in rocm*) rocm=(--overrides requirements-rocm.txt) ;; esac
         run "$UV" pip install --python .venv/bin/python --torch-backend "$1" "${rocm[@]}" \
-            --excludes requirements-exclude.txt "${@:2}" -r requirements.txt -r requirements-dev.txt
+            --excludes requirements-exclude.txt "${@:2}" "${REQUIREMENTS[@]}"
     }
     asked="$TORCH_BACKEND"
     if ! venv_install "$TORCH_BACKEND" "${reinstall[@]}"; then
@@ -276,6 +298,29 @@ if step 7 "colcon build (with the venv active)"; then
         # both rclpy and the pip libraries
         run python -m colcon build --base-paths src --cmake-args -DCMAKE_BUILD_TYPE=Release
     )
+fi
+
+# ---------------------------------------------------------------------------------------------
+if step 8 "the clock (chrony) and ssh, for a real machine (hardware.yaml network)"; then
+    [ -n "$MACHINE" ] || fail "step 8 is for a real machine." "Run: ./run setup ground|drone|rover"
+    conf="/etc/chrony/conf.d/survey-patrol.conf"
+    lines="$(python3 scripts/settings.py chrony "$MACHINE")" \
+        || fail "hardware.yaml's network section has a problem (above)." "Fix it, then run setup again."
+    echo "  $conf:"
+    printf '    %s\n' "${lines//$'\n'/$'\n'    }"
+    if [ -z "${DRY_RUN:-}" ]; then
+        printf '# made by ./run setup %s (hardware.yaml network); made again on each setup\n%s\n' \
+            "$MACHINE" "$lines" | sudo tee "$conf" >/dev/null
+    fi
+    run sudo systemctl restart chrony
+    if [ "$MACHINE" = ground ]; then
+        echo "  The ground PC copies the robots' files over ssh, without a password. Once, for each robot:"
+        echo "    ssh-keygen -t ed25519      (only if ~/.ssh/id_ed25519 is missing)"
+        echo "    ssh-copy-id $(python3 scripts/settings.py ssh drone)"
+        echo "    ssh-copy-id $(python3 scripts/settings.py ssh rover)"
+    else
+        run sudo systemctl enable --now ssh
+    fi
 fi
 
 trap - ERR

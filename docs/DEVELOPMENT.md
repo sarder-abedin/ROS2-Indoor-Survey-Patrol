@@ -193,6 +193,21 @@ Step 1 files are listed in [Step 1: Where](#step-1-skeleton). The most important
 - `src/survey_patrol/survey_patrol/readiness.py`: says when everything is up.
 
 ### What changed
+- 2026-12-21, step D (deployment parts), built, not run on real machines (it needs H0):
+  `./run real ground|drone|rover` now works across three machines. ROS 2 finds the other
+  machines through a Fast DDS discovery server on the ground PC (part `discovery`,
+  `scripts/network.sh server`); `env.sh` sets its address only with SURVEY_MODE=real, so the
+  simulation stays on one PC. Before a real start, `network.sh check` tests the ground PC's
+  address, the clock (chrony, at most 0.05 s off) and, on the ground PC, ssh to both robots.
+  The ground PC is the hub for files (`scripts/transfer.sh`, rsync over ssh, copies renamed
+  when whole, tried 4 times): `mission.sh` pulls the drone's survey, builds the shared map
+  there, pushes it and the asset list to the rover, and pulls the rover's log and result;
+  `rover.sh map` waits for the pushed map. A real building is `sites/<name>/site.yaml`
+  (classes, docks, inspection requests; `site:` in scenario.yaml); its close-ups are "to review"
+  (a person judges), the screening gives no score, the report says so. `./run setup
+  ground|drone|rover` installs only that machine's parts (robots: `requirements-robot.txt`,
+  no YOLO or PyTorch), plus chrony and ssh from `hardware.yaml` (setup step 8). `./run setup`
+  with no name is unchanged. New: `docs/DEPLOYMENT.md`, `tests/test_deployment.py`.
 - 2026-12-18, step G3 (emergency stop), built, the run test is open: Nav2's collision monitor on
   both robots, between Nav2 and the pilot (Nav2 -> `cmd_vel_nav` -> monitor -> `cmd_vel` ->
   pilot). It reads the lidar directly, not the map or the position. One zone, all from
@@ -828,7 +843,9 @@ Newest first:
 
 ### Next step
 
-0. Step G3, the emergency stop: `git pull`, `./run setup` (it installs nav2_collision_monitor),
+0. Step D (deployment) needs no run in the simulation: check that the simulation still works as
+   before with the G3 run below (`git pull`, `./run setup`). The real test waits for H0.
+   Step G3, the emergency stop: `git pull`, `./run setup` (it installs nav2_collision_monitor),
    then `./run WAREHOUSE=gen1 SURVEY=1` to the end. While the drone explores, in a second
    terminal: `python3 tools/break_place.py block drone`. When the rover drives to its first
    asset: `python3 tools/break_place.py block rover`. Each prints the smallest gap to the box

@@ -36,6 +36,11 @@ dispatch: true
 # Its file has the docks, the true assets and the fault table.
 warehouse: warehouse
 
+# The real building, used by ./run real <machine> only (docs/DEPLOYMENT.md): sites/<site>/site.yaml
+# with its docks, the detector's classes and the inspection requests. The simulation uses
+# `warehouse` and ignores this.
+site: example
+
 # true: allows a held-back warehouse (gen4, gen5). Only for the final test (docs/PLAN.md 1.3,
 # step 10): a held-back warehouse is used for nothing else, or it no longer tests anything.
 final_test: false

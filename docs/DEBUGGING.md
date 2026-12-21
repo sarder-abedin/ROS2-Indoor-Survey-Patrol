@@ -28,7 +28,7 @@ Rules for all commands:
 1. [First steps](#1-first-steps)
 2. [The logs](#2-the-logs)
 3. [The scenario tab's rover lines](#3-the-scenario-tabs-rover-lines)
-3b. [`./run real <machine>` (step S2)](#3b-run-real-machine-step-s2)
+3b. [`./run real <machine>` (steps S2 and D)](#3b-run-real-machine-steps-s2-and-d-docsdeploymentmd)
 4. [The rover's position: truth_check](#4-the-rovers-position-truth_check)
 5. [The rover's odometry](#5-the-rovers-odometry)
 6. [PX4 and MAVROS](#6-px4-and-mavros)
@@ -220,7 +220,7 @@ What the dispatch's lines mean, and what to run next.
 | `could not reach <asset>: no close-up` | All 3 viewing places of the asset failed. The report shows it as "not checked". | The lines before it give the reasons. |
 | `dispatch done: 1 confirmed, 2 cleared, 1 not checked, in 7 min` | The result. The goal: every suspect checked, the rover back on its dock. | `./run logs 80` if assets were not checked. |
 
-## 3b. `./run real <machine>` (step S2)
+## 3b. `./run real <machine>` (steps S2 and D; docs/DEPLOYMENT.md)
 
 | Line | Meaning | Next |
 |---|---|---|
@@ -229,6 +229,13 @@ What the dispatch's lines mean, and what to run next.
 | `The driver package X is not installed` (in `drivers_drone.log`) | The driver named in `hardware.yaml` is not in this ROS 2 install. | Install it, or fix the name. |
 | `A sensor driver stopped (exit N)` | A driver ended: the drone's drivers stop, so the drone does not fly with a missing sensor. | The lines before it in `drivers_drone.log`. |
 | `hardware.yaml: rover.base.driver is not set: ...` | The real rover's base driver (the ESP32 board's) is not named in `hardware.yaml`. Nothing was started. | Step H0: write its `ros2 launch` arguments there. The line says what it must take and publish. |
+| `network: the ground PC (...) does not answer` | A robot cannot reach the ground PC. Nothing was started. | The Wi-Fi, and `network.ground_ip` in `hardware.yaml`. Start the ground PC first. |
+| `network: the clock is X s off the ground PC's` | chrony has not yet put the robot's clock in step. | Wait a minute, or `sudo chronyc makestep`. `chronyc sources` must show the ground PC with `*`. |
+| `network: no ssh to the rover (...) without a password` | The ground PC cannot copy files to that robot. | On the ground PC: `ssh-copy-id` with the login in the line (docs/DEPLOYMENT.md, setup step 3). |
+| `network: this PC does not have the ground PC's address` | `./run real ground` on a PC whose address is not `network.ground_ip`. | Set the PC's fixed address, or change `network.ground_ip` on all three machines. |
+| `mission: waiting for the rover's run` (no end) | The rover's `./run real rover` has not started, or it started more than 10 min before the ground PC. | Start the rover after the ground PC. |
+| `mission: the copy ... FAILED (ssh, Wi-Fi)` | 4 tries of the copy failed. | `ssh <login> true` from the ground PC; the Wi-Fi. |
+| The robots do not see each other's topics | ROS 2 discovery goes through the ground PC's server (part `discovery`). | On a robot in `./run shell`: `echo $ROS_DISCOVERY_SERVER` must be `<ground_ip>:<port>`; `ros2 node list` must list the other machine's nodes. |
 
 ## 4. The rover's position: truth_check
 
