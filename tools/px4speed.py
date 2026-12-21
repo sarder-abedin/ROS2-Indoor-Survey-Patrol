@@ -20,6 +20,10 @@ or with a .ulg file in place of the PX4 folder. It prints, every STEP_S (0.25 s)
            above 1, PX4 refuses the sample and flies on its own estimate
   used     1 when PX4 fuses the SLAM position (estimator_status_flags cs_ev_pos)
   true     the true speed (simulation only, with --truth: drone_truth.csv, same clock)
+  EV sd    the position error the SLAM sample says it has (sqrt of position_variance)
+  innov    what PX4's EKF found between the SLAM sample and its own estimate (ev_hpos), and
+  inn sd   how large it expected that to be (sqrt of its variance). PX4 moves its estimate by
+           about (1 - (EV sd / inn sd)^2) of innov per sample: near 0, it hardly follows
 Then the largest of each, and what they show.
 """
 import glob
@@ -31,7 +35,12 @@ import numpy as np
 from pyulog import ULog
 
 TOPICS = ["trajectory_setpoint", "vehicle_local_position", "vehicle_visual_odometry",
-          "vehicle_attitude", "estimator_innovation_test_ratios", "estimator_status_flags"]
+          "vehicle_attitude", "estimator_innovation_test_ratios", "estimator_status_flags",
+          "estimator_innovations", "estimator_innovation_variances"]
+# PX4's settings for external vision, printed from the log (their meaning: PX4's
+# src/modules/ekf2/params_*.yaml)
+PARAMS = ["EKF2_EV_CTRL", "EKF2_EV_NOISE_MD", "EKF2_EVP_NOISE", "EKF2_EVA_NOISE", "EKF2_EV_DELAY",
+          "EKF2_EV_GATE", "EKF2_HGT_REF", "EKF2_ACC_NOISE", "EKF2_GYR_NOISE"]
 
 
 def drone_log(where):
@@ -48,7 +57,10 @@ def drone_log(where):
 
 def read(path):
     data = {}
-    for message in ULog(path, TOPICS).data_list:
+    log = ULog(path, TOPICS)
+    settings = [f"{name} {log.initial_parameters.get(name, '?')}" for name in PARAMS]
+    print("PX4 settings:", ", ".join(settings))
+    for message in log.data_list:
         if message.multi_id == 0:
             data[message.name] = message.data
     missing = [name for name in TOPICS if name not in data]
@@ -126,7 +138,13 @@ def rows(data, t0, t1, step, truth=None):
                "ratio": max(at(data, "estimator_innovation_test_ratios", "ev_hpos[0]", t),
                             at(data, "estimator_innovation_test_ratios", "ev_hpos[1]", t)),
                "used": at(data, "estimator_status_flags", "cs_ev_pos", t),
-               "true": nearest(truth or {}, t)}
+               "true": nearest(truth or {}, t),
+               "ev_sd": math.sqrt(abs(at(data, "vehicle_visual_odometry",
+                                         "position_variance[0]", t))),
+               "innov": math.hypot(at(data, "estimator_innovations", "ev_hpos[0]", t),
+                                   at(data, "estimator_innovations", "ev_hpos[1]", t)),
+               "inn_sd": math.sqrt(abs(at(data, "estimator_innovation_variances",
+                                          "ev_hpos[0]", t)))}
         t += step
 
 
@@ -155,11 +173,12 @@ def main():
               "PX4-EV is then not a distance)" % int(frame[0]))
     table = list(rows(data, t0, t1, step, truth))
     print("  sim s | asked m/s | flown m/s | true m/s | EV step m | PX4-EV m | age ms | ratio |"
-          " used | resets | tilt deg")
+          " used | EV sd | innov | inn sd | tilt deg")
     for r in table:
-        print("%7.2f | %9.2f | %9.2f | %8.2f | %9.3f | %8.2f | %6.0f | %5.2f | %4.0f | %6.0f |"
-              " %8.1f" % (r["t"], r["asked"], r["flown"], r["true"], r["ev_step"], r["px4_ev"],
-                          r["age"], r["ratio"], r["used"], r["resets"], r["tilt"]))
+        print("%7.2f | %9.2f | %9.2f | %8.2f | %9.3f | %8.2f | %6.0f | %5.2f | %4.0f | %5.2f |"
+              " %5.2f | %6.2f | %8.1f"
+              % (r["t"], r["asked"], r["flown"], r["true"], r["ev_step"], r["px4_ev"], r["age"],
+                 r["ratio"], r["used"], r["ev_sd"], r["innov"], r["inn_sd"], r["tilt"]))
     print("largest:")
     for key, what in (("asked", "asked speed"), ("flown", "flown speed"),
                       ("ev_step", "step of the SLAM position"), ("px4_ev", "PX4 to SLAM")):
